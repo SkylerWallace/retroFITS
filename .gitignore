@@ -1,0 +1,41 @@
+# Local build, research, and packaging workspace
+/build/
+/outputs/
+/TODO.md
+/private/
+__pycache__/
+*.py[cod]
+/profiles/collection/portrait-tools.json
+/profiles/collection/uuu_capture_tifa.json
+
+# Visual Studio and local editor state
+/.vs/
+*.user
+*.suo
+Desktop.ini
+Thumbs.db
+
+# Compiled artifacts and local test data
+*.dll
+*.exe
+*.obj
+*.exp
+*.lib
+*.pdb
+*.ilk
+*.pch
+*.log
+*.sav
+*.pak
+*.utoc
+*.ucas
+*.rfpak
+*.rfutoc
+*.rfucas
+*.rfmap
+*.uuupose
+*.etl
+*.bundle
+*.zip
+*.7z
+*.rar

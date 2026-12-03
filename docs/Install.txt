@@ -1,0 +1,81 @@
+retroFITS for FINAL FANTASY VII REBIRTH
+Supported game versions: Steam for Windows 1.004 and 1.005 (build 23447986)
+
+Common game locations
+  Steam (Windows)
+    %ProgramFiles(x86)%\Steam\steamapps\common\FINAL FANTASY VII REBIRTH
+  Steam Deck
+    /home/deck/.local/share/Steam/steamapps/common/FINAL FANTASY VII REBIRTH
+  Epic Games Store (Windows)
+    %ProgramFiles%\Epic Games\FINAL FANTASY VII REBIRTH
+
+Installation
+
+Close Rebirth and extract the release ZIP. Copy D3DCompiler_43.dll into
+the game's End\Binaries\Win64 folder, next to ff7rebirth_.exe.
+If an earlier version of retroFITS or the Outfit Menu prototype is installed, replace its DLL.
+If another mod already uses that filename, keep its file in place.
+
+Outfit downloads are optional. Extract the archive before installing it.
+Vortex and manual installs both use End\Mods.
+Put each manually extracted outfit plugin under End\Mods. Keep its
+.uplugin and Content folder together. For example, keep BeachBabes.uplugin
+under End\Mods\BeachBabes with Content\Paks beside it. Use one release
+per plugin name. Keep any outfit profile named retroFITS.json beside the
+.uplugin. Install separately supplied profiles under End\Mods\.retroprofiles.
+The same plugin folder can contain 1.005 assets or supported
+older assets. The code uses Rebirth's built-in decoders to create compatible
+copies in End\Mods\.retrocache when needed.
+
+Loose packs under End\Content\Paks\~mods load through Rebirth.
+A build with stock outfit recipes also recognizes the matching original
+archives and registers them as separate FITS at startup.
+
+Use End\Mods\Replacements for stock replacements packaged for retroFITS
+with matching .rfpak, .rfutoc and .rfucas files. Equip the corresponding
+stock outfit in the FITS list.
+
+Using FITS
+
+Start the game. Load a save and open Materia & Equipment.
+Select a party member, move below Accessories to the FITS row, and confirm.
+Choose an outfit in the same list used for gear. If a row groups outfit
+variants, confirm to open the variants or press Back from the variant list
+to return to the family. The party stays visible while you browse. When you
+confirm an individual outfit, Rebirth
+rebuilds the selected character and its weapon in the pause scene. Custom
+outfits apply to field actors on the next native character spawn and are
+selected for the running session. A custom outfit uses the character's
+stock skeleton. Dresscode Blueprints supply the mesh and material pack.
+
+Weapon, Armor, Accessories, and FITS lists have room for up to ten
+visible choices. Lists with more choices scroll.
+
+The equipment screen shows ten stats in two columns. View More toggles
+to five additional stats in one full-width column.
+
+The picker includes Costa del Sol outfits for Cloud, Tifa, Aerith, and
+Yuffie when the corresponding variants are available in the game data.
+The category row updates on Confirm.
+
+Troubleshooting and uninstalling
+
+If FITS is missing from the menu, check the DLL location and game build.
+If an outfit is missing, check the .uplugin and Content folder layout and
+look for startup or outfit-loading messages in %TEMP%\retroFITS.log.
+An installed outfit with acquisition requirements may need to be unlocked.
+
+The compatibility converter accepts unsigned, unencrypted, single-partition
+Unreal Engine 4 IoStore packs with the supported legacy single-LOD mesh layout.
+
+To uninstall, close Rebirth and remove the D3DCompiler_43.dll you added.
+To update, close Rebirth and replace only the existing retroFITS DLL.
+When updating an older install, move profiles into End\Mods\.retroprofiles and
+keep one copy of each additive outfit under End\Mods. Use the updated
+package layout for stock replacements and standalone conversion recipes.
+The generated End\Mods\.retrocache can be rebuilt on the next launch.
+
+retroFITS uses Rebirth's native menu widgets and existing Windows
+runtime dependencies. It does not require a separate mod loader.
+It logs startup and FITS menu events to
+%TEMP%\retroFITS.log.

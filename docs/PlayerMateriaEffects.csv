@@ -1,0 +1,89 @@
+Materia row,English item,Help key
+M_MAG_001,Healing Materia,$Item_M_MAG_001_help
+M_MAG_002,Cleansing Materia,$Item_M_MAG_002_help
+M_MAG_003,Revival Materia,$Item_M_MAG_003_help
+M_MAG_004,Fire Materia,$Item_M_MAG_004_help
+M_MAG_005,Ice Materia,$Item_M_MAG_005_help
+M_MAG_006,Lightning Materia,$Item_M_MAG_006_help
+M_MAG_007,Wind Materia,$Item_M_MAG_007_help
+M_MAG_008,Poison Materia,$Item_M_MAG_008_help
+M_MAG_009,Binding Materia,$Item_M_MAG_009_help
+M_MAG_010,Time Materia,$Item_M_MAG_010_help
+M_MAG_011,Barrier Materia,$Item_M_MAG_011_help
+M_MAG_012,Subversion Materia,$Item_M_MAG_012_help
+M_MAG_101,Petrify Materia,$Item_M_MAG_101_help
+M_MAG_102,Gravity Materia,$Item_M_MAG_102_help
+M_MAG_103,Comet Materia,$Item_M_MAG_103_help
+M_MAG_104,Empowerment Materia,$Item_M_MAG_104_help
+M_MAG_105,Fortification Materia,$Item_M_MAG_105_help
+M_MAG_106,Disempowerment Materia,$Item_M_MAG_106_help
+M_MAG_107,Enervation Materia,$Item_M_MAG_107_help
+M_MAG_108,Fire and Ice Materia,$Item_M_MAG_108_help
+M_MAG_109,Lightning and Wind Materia,$Item_M_MAG_109_help
+M_MAG_110,Poison and Petrify Materia,$Item_M_MAG_110_help
+M_MAG_111,Reraise Materia,$Item_M_MAG_111_help
+M_SUP_001,Magnify Materia,$Item_M_SUP_001_help
+M_SUP_002,Elemental Materia,$Item_M_SUP_002_help
+M_SUP_003,Warding Materia,$Item_M_SUP_003_help
+M_SUP_004,HP Absorption Materia,$Item_M_SUP_004_help
+M_SUP_005,MP Absorption Materia,$Item_M_SUP_005_help
+M_SUP_006,Synergy Materia,$Item_M_SUP_006_help
+M_SUP_007,AP Up Materia,$Item_M_SUP_007_help
+M_SUP_101,Magic Focus Materia,$Item_M_SUP_101_help
+M_SUP_102,Magic Efficiency Materia,$Item_M_SUP_102_help
+M_SUP_103,Swiftcast Materia,$Item_M_SUP_103_help
+M_SUP_104,Auto-Cast Materia,$Item_M_SUP_104_help
+M_SUP_105,Level Boost Materia,$Item_M_SUP_105_help
+M_COM_001,Steal Materia,$Item_M_COM_001_help
+M_COM_002,Assess Materia,$Item_M_COM_002_help
+M_COM_003,Enemy Skill Materia,$Item_M_COM_003_help
+M_COM_004,Chakra Materia,$Item_M_COM_004_help
+M_COM_005,Prayer Materia,$Item_M_COM_005_help
+M_COM_006,ATB Boost Materia,$Item_M_COM_006_help
+M_COM_101,Morph Materia,$Item_M_COM_101_help
+M_COM_102,Spare Change Materia,$Item_M_COM_102_help
+M_COM_103,Item Economizer Materia,$Item_M_COM_103_help
+M_COM_104,Limit Siphon Materia,$Item_M_COM_104_help
+M_COM_105,Jump Materia,$Item_M_COM_105_help
+M_COM_106,Darkside Materia,$Item_M_COM_106_help
+M_COM_107,Gambler Materia,$Item_M_COM_107_help
+M_IND_001,HP Up Materia,$Item_M_IND_001_help
+M_IND_002,MP Up Materia,$Item_M_IND_002_help
+M_IND_003,Magic Up Materia,$Item_M_IND_003_help
+M_IND_004,Luck Up Materia,$Item_M_IND_004_help
+M_IND_005,Gil Up Materia,$Item_M_IND_005_help
+M_IND_006,EXP Up Materia,$Item_M_IND_006_help
+M_IND_007,Item Master Materia,$Item_M_IND_007_help
+M_IND_008,ATB Stagger Materia,$Item_M_IND_008_help
+M_IND_009,First Strike Materia,$Item_M_IND_009_help
+M_IND_010,Steadfast Block Materia,$Item_M_IND_010_help
+M_IND_011,Skill Master Materia,$Item_M_IND_011_help
+M_IND_014,ATB Assist Materia,$Item_M_IND_014_help
+M_IND_016,Provoke Materia,$Item_M_IND_016_help
+M_IND_101,,$Item_M_IND_101_help
+M_IND_102,,$Item_M_IND_102_help
+M_IND_103,,$Item_M_IND_103_help
+M_IND_104,Limit Support Materia,$Item_M_IND_104_help
+M_IND_105,Speed Up Materia,$Item_M_IND_105_help
+M_IND_106,Strength Up Materia,$Item_M_IND_106_help
+M_IND_107,Spirit Up Materia,$Item_M_IND_107_help
+M_IND_108,Vitality Up Materia,$Item_M_IND_108_help
+M_IND_109,Auto-Unique Ability Materia,$Item_M_IND_109_help
+M_IND_110,Auto-Weapon Ability Materia,$Item_M_IND_110_help
+M_IND_111,Precision Defense Focus Materia,$Item_M_IND_111_help
+M_IND_112,Synergy Support Materia,$Item_M_IND_112_help
+M_SUM_001,Chocobo & Moogle Materia,$Item_M_SUM_001_help
+M_SUM_002,Shiva Materia,$Item_M_SUM_002_help
+M_SUM_003,Ifrit Materia,$Item_M_SUM_003_help
+M_SUM_004,Leviathan Materia,$Item_M_SUM_004_help
+M_SUM_010,Ramuh Materia,$Item_M_SUM_010_help
+M_SUM_101,Titan Materia,$Item_M_SUM_101_help
+M_SUM_102,Phoenix Materia,$Item_M_SUM_102_help
+M_SUM_103,Alexander Materia,$Item_M_SUM_103_help
+M_SUM_104,Kujata Materia,$Item_M_SUM_104_help
+M_SUM_105,Bahamut Arisen Materia,$Item_M_SUM_105_help
+M_SUM_106,Odin Materia,$Item_M_SUM_106_help
+M_SUM_107,Gilgamesh Materia,$Item_M_SUM_107_help
+M_SUM_108,Posh Chocobo Materia,$Item_M_SUM_108_help
+M_SUM_109,Magic Pot Materia,$Item_M_SUM_109_help
+M_SUM_110,Moogle Trio Materia,$Item_M_SUM_110_help

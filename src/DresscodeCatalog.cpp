@@ -1,0 +1,417 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include "DresscodeCatalog.h"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <stdexcept>
+#include <string_view>
+
+namespace dresscode_catalog {
+namespace {
+
+void Require(bool valid) {
+    if (!valid) {
+        throw std::runtime_error("Malformed Dresscode registration");
+    }
+}
+
+std::string ToUtf8(const std::uint8_t* bytes, std::size_t count) {
+    Require(count <= INT_MAX);
+    std::wstring text(count, L'\0');
+    std::memcpy(text.data(), bytes, count * 2);
+    if (text.empty()) {
+        return {};
+    }
+    const auto size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
+                                          static_cast<int>(count), nullptr, 0, nullptr, nullptr);
+    Require(size > 0);
+    std::string result(size, '\0');
+    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(count),
+                        result.data(), size, nullptr, nullptr);
+    return result;
+}
+
+struct Cursor {
+    const std::vector<std::uint8_t>& data;
+    std::size_t position, end;
+
+    void Skip(std::size_t count) {
+        Require(position <= end && count <= end - position);
+        position += count;
+    }
+
+    template<class T>
+    T Take() {
+        const auto start = position;
+        Skip(sizeof(T));
+        T value;
+        std::memcpy(&value, data.data() + start, sizeof(value));
+        return value;
+    }
+
+    std::string String(std::size_t count, bool wide) {
+        const auto start = position;
+        Require(count <= (end - position) / (wide ? 2 : 1));
+        Skip(count * (wide ? 2 : 1));
+        return wide ? ToUtf8(data.data() + start, count)
+                    : std::string(reinterpret_cast<const char*>(data.data() + start), count);
+    }
+};
+
+std::vector<std::string> Names(Cursor names, std::size_t count) {
+    Require(count <= (names.end - names.position) / 2);
+    std::vector<std::string> result;
+    result.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto first = names.Take<std::uint8_t>();
+        const auto length = (static_cast<std::size_t>(first & 127) << 8) |
+                            names.Take<std::uint8_t>();
+        const bool wide = (first & 128) != 0;
+        if (wide && (names.position & 1)) {
+            names.Skip(1);
+        }
+        result.push_back(names.String(length, wide));
+    }
+    return result;
+}
+
+struct Tagged {
+    Cursor bytes;
+    const std::vector<std::string>& names;
+
+    std::string_view Name(std::uint32_t* number = nullptr) {
+        const auto index = bytes.Take<std::uint32_t>() & 0x3fffffffU;
+        const auto suffix = bytes.Take<std::uint32_t>();
+        if (number) {
+            *number = suffix;
+        }
+        Require(index < names.size());
+        return names[index];
+    }
+
+    std::string String() {
+        const auto count = bytes.Take<std::int32_t>();
+        if (!count) {
+            return {};
+        }
+        const auto size = static_cast<std::size_t>(count < 0 ? -std::int64_t{count} : count);
+        const auto value = bytes.String(size - 1, count < 0);
+        bytes.Skip(count < 0 ? 2 : 1);
+        return value;
+    }
+
+    std::string SoftPath() {
+        std::uint32_t number{};
+        const auto package = Name(&number);
+        const auto subPath = String();
+        if (package == "None" || package.empty()) {
+            return {};
+        }
+        std::string path(package);
+        if (number) {
+            path += "_" + std::to_string(number - 1);
+        }
+        if (!subPath.empty()) {
+            path += ":" + subPath;
+        }
+        return path;
+    }
+};
+
+struct Tag {
+    std::string_view name, type, inner;
+    std::size_t end;
+};
+
+Tag ReadTag(Tagged& tagged) {
+    const auto name = tagged.Name();
+    if (name == "None") {
+        return {};
+    }
+    const auto type = tagged.Name();
+    const auto size = tagged.bytes.Take<std::uint32_t>();
+    tagged.bytes.Skip(4);
+    std::string_view inner;
+    if (type == "StructProperty") {
+        inner = tagged.Name();
+        tagged.bytes.Skip(16);
+    } else if (type == "ArrayProperty" || type == "SetProperty" ||
+               type == "EnumProperty" || type == "ByteProperty") {
+        inner = tagged.Name();
+    } else if (type == "MapProperty") {
+        tagged.Name();
+        tagged.Name();
+    } else if (type == "BoolProperty") {
+        tagged.bytes.Skip(1);
+    }
+    const auto hasGuid = tagged.bytes.Take<std::uint8_t>();
+    Require(hasGuid <= 1);
+    tagged.bytes.Skip(hasGuid ? 16 : 0);
+    Require(size <= tagged.bytes.end - tagged.bytes.position);
+    return {name, type, inner, tagged.bytes.position + size};
+}
+
+bool IsField(std::string_view tag, std::string_view name) {
+    if (tag == name) {
+        return true;
+    }
+    const auto tail = name.size();
+    return tag.size() > tail + 1 && tag.substr(0, tail) == name && tag[tail] == '_' &&
+           tag[tail + 1] >= '0' && tag[tail + 1] <= '9';
+}
+
+template<class Visit>
+void Properties(Tagged& tagged, Visit visit) {
+    while (tagged.bytes.position < tagged.bytes.end) {
+        const auto tag = ReadTag(tagged);
+        if (tag.name.empty()) {
+            return;
+        }
+        Tagged value{{tagged.bytes.data, tagged.bytes.position, tag.end}, tagged.names};
+        visit(tag, value);
+        tagged.bytes.position = tag.end;
+    }
+}
+
+std::uint8_t Player(std::string_view name) {
+    const auto colon = name.rfind("::");
+    const auto value = colon == name.npos ? name : name.substr(colon + 2);
+    constexpr std::array<std::string_view, 7> players = {
+        "CLOUD", "BARRET", "TIFA", "AERITH", "REDXIII", "YUFFIE", "CAITSITH",
+    };
+    const auto match = std::find(players.begin(), players.end(), value);
+    return match == players.end() ? 0xff : static_cast<std::uint8_t>(match - players.begin());
+}
+
+Outfit Entry(Tagged& entry) {
+    Outfit outfit{};
+    outfit.player = 0xff;
+    Properties(entry, [&](Tag root, Tagged& value) {
+        if (root.type != "StructProperty") {
+            return;
+        }
+        if (IsField(root.name, "GeneralData")) {
+            Properties(value, [&](Tag tag, Tagged& field) {
+                if (tag.type == "StrProperty" && IsField(tag.name, "Name")) {
+                    outfit.name = field.String();
+                } else if (tag.type == "StrProperty" && IsField(tag.name, "Description")) {
+                    outfit.description = field.String();
+                } else if (IsField(tag.name, "PreviewImage") &&
+                           (tag.inner == "SoftObjectPath" || tag.type == "SoftObjectProperty")) {
+                    outfit.portraitPath = field.SoftPath();
+                }
+            });
+        } else if (IsField(root.name, "SkeletalMeshData")) {
+            Properties(value, [&](Tag tag, Tagged& field) {
+                if ((tag.type == "NameProperty" || tag.type == "EnumProperty" ||
+                     tag.type == "ByteProperty") && IsField(tag.name, "PlayerType")) {
+                    outfit.player = Player(field.Name());
+                } else if (tag.inner == "SoftObjectPath" || tag.type == "SoftObjectProperty") {
+                    if (IsField(tag.name, "SkeletalMesh")) {
+                        outfit.meshPath = field.SoftPath();
+                    } else if (IsField(tag.name, "Actor")) {
+                        outfit.actorPath = field.SoftPath();
+                    }
+                }
+            });
+        }
+    });
+    if (outfit.portraitPath == "/FF7RML/UI/Dresscode_TemplateIcon_Sprite.Dresscode_TemplateIcon_Sprite") {
+        outfit.portraitPath.clear();
+    }
+    return outfit;
+}
+
+std::string PluginLabel(std::string_view asset) {
+    const auto end = asset.find('/', 1);
+    if (asset.empty() || asset.front() != '/' || end == asset.npos) return {};
+    std::string label;
+    for (std::size_t i = 1; i < end; ++i) {
+        if (i > 1 && asset[i - 1] >= 'a' && asset[i - 1] <= 'z' &&
+            asset[i] >= 'A' && asset[i] <= 'Z') {
+            label += ' ';
+        }
+        label += asset[i] == '_' ? ' ' : asset[i];
+    }
+    return label;
+}
+
+std::string_view VariantNameStem(std::string_view name) {
+    const auto qualifier = name.rfind(" (");
+    return qualifier != name.npos && name.back() == ')' ? name.substr(0, qualifier) : std::string_view{};
+}
+
+bool IsNumberedVariation(std::string_view name) {
+    constexpr std::string_view prefix = "Variation ";
+    return name.size() > prefix.size() && name.substr(0, prefix.size()) == prefix &&
+        std::all_of(name.begin() + prefix.size(), name.end(), [](char ch) {
+            return ch >= '0' && ch <= '9';
+        });
+}
+
+void SetVariantFamily(const std::vector<Outfit*>& entries, const std::string& label) {
+    if (entries.size() < 2 || label.empty()) return;
+    auto& anchor = *entries.front();
+    anchor.variantDefault = true;
+    for (auto* entry : entries) {
+        entry->variantFamily = label;
+        entry->variantFamilyKey = anchor.AppearanceAsset();
+    }
+}
+
+void FindNamedMeshVariants(const std::vector<Outfit*>& entries) {
+    auto defaults = entries;
+    std::stable_sort(defaults.begin(), defaults.end(), [](const auto* left, const auto* right) {
+        return left->meshPath.size() < right->meshPath.size();
+    });
+    for (auto* candidate : defaults) {
+        if (candidate->name.empty() || candidate->meshPath.empty() || !candidate->actorPath.empty() ||
+            !candidate->variantFamilyKey.empty()) {
+            continue;
+        }
+        const std::string_view asset = candidate->meshPath;
+        const auto package = asset.substr(0, asset.find('.'));
+        std::vector<Outfit*> family{candidate};
+        for (auto* entry : entries) {
+            if (entry == candidate || entry->name.empty() || !entry->actorPath.empty() ||
+                !entry->variantFamilyKey.empty()) continue;
+            const std::string_view path = entry->meshPath;
+            const auto variant = path.substr(0, path.find('.'));
+            if (variant.size() > package.size() + 1 && variant.substr(0, package.size()) == package &&
+                (variant[package.size()] == '_' || variant[package.size()] == '-') &&
+                variant.find('/', package.size()) == variant.npos) {
+                family.push_back(entry);
+            }
+        }
+        SetVariantFamily(family, candidate->name);
+    }
+}
+
+void FindVariantFamilies(std::vector<Outfit>& outfits, std::size_t first) {
+    const auto begin = outfits.begin() + first;
+    for (std::uint8_t player = 0; player < 7; ++player) {
+        std::vector<Outfit*> entries;
+        for (auto it = begin; it != outfits.end(); ++it) {
+            if (it->player == player) entries.push_back(&*it);
+        }
+        if (entries.size() < 2 || entries.front()->name.empty()) continue;
+        auto& anchor = *entries.front();
+        const bool distinctNames = std::any_of(entries.begin(), entries.end(), [&](const auto* entry) {
+            return !entry->name.empty() && entry->name != anchor.name;
+        });
+        const std::string_view asset = anchor.AppearanceAsset();
+        const auto slash = asset.rfind('/');
+        const auto directory = asset.substr(0, slash + 1);
+        const auto leaf = asset.substr(slash + 1);
+        // Named colorways can also be separate copies of the same mesh in
+        // subfolders beneath the default mesh's directory.
+        const bool nestedCopies = slash != asset.npos && std::all_of(
+            entries.begin() + 1, entries.end(), [&](const auto* entry) {
+                if (!entry->actorPath.empty()) return false;
+                const std::string_view path = entry->meshPath;
+                const auto subfolderEnd = path.rfind('/');
+                return subfolderEnd != path.npos && subfolderEnd > slash &&
+                    path.substr(0, directory.size()) == directory && path.substr(subfolderEnd + 1) == leaf;
+            });
+        Outfit* parent = nullptr;
+        bool hasSubvariants = false;
+        for (auto* entry : entries) {
+            if (!entry->name.empty()) {
+                parent = entry;
+            } else {
+                hasSubvariants = true;
+                entry->variantParentAsset = parent->AppearanceAsset();
+                if (distinctNames) entry->variantParentName = parent->name;
+            }
+        }
+        const auto stem = VariantNameStem(anchor.name);
+        const bool sharedStem = !stem.empty() && std::all_of(entries.begin(), entries.end(),
+            [&](const auto* entry) { return VariantNameStem(entry->name) == stem; });
+        const bool numbered = std::all_of(entries.begin(), entries.end(),
+            [](const auto* entry) { return IsNumberedVariation(entry->name); });
+        if (distinctNames && !hasSubvariants && !nestedCopies && !sharedStem && !numbered) {
+            // Dresscode packs can name every variation independently while
+            // retaining the default mesh's package name as a common prefix.
+            FindNamedMeshVariants(entries);
+            continue;
+        }
+        const auto label = sharedStem ? std::string(stem) :
+            distinctNames && !nestedCopies ? PluginLabel(asset) : anchor.name;
+        SetVariantFamily(entries, label);
+    }
+}
+
+void ReadEntries(Tagged& payload, std::vector<Outfit>& outfits) {
+    bool auxiliary = false;
+    Properties(payload, [&](Tag tag, Tagged& value) {
+        if (tag.name == "Mod Type") {
+            auxiliary = true;
+        }
+        if (tag.name != "Character Data" || tag.type != "ArrayProperty" ||
+            tag.inner != "StructProperty") {
+            return;
+        }
+        const auto count = value.bytes.Take<std::uint32_t>();
+        Require(count <= 4096);
+        const auto innerTag = ReadTag(value);
+        Require(innerTag.type == "StructProperty");
+        const auto first = outfits.size();
+        for (std::uint32_t i = 0; i < count; ++i) {
+            auto outfit = Entry(value);
+            if (outfit.player != 0xff && (!outfit.meshPath.empty() || !outfit.actorPath.empty())) {
+                outfits.push_back(std::move(outfit));
+            }
+        }
+        FindVariantFamilies(outfits, first);
+    });
+    if (auxiliary) {
+        outfits.clear();
+    }
+}
+
+} // namespace
+
+std::vector<Outfit> Read(const std::vector<std::uint8_t>& package) {
+    constexpr std::uint64_t registrationClass = 0xbc84a4240bbde881;
+    Cursor header{package, 24, package.size()};
+    const auto namesOffset = header.Take<std::uint32_t>();
+    const auto namesSize = header.Take<std::uint32_t>();
+    header.Skip(4);
+    const auto hashSize = header.Take<std::uint32_t>();
+    header.Skip(4);
+    const auto exports = header.Take<std::uint32_t>();
+    const auto bundles = header.Take<std::uint32_t>();
+    const auto graph = header.Take<std::uint32_t>();
+    const auto graphSize = header.Take<std::uint32_t>();
+    Require(namesOffset >= 64 && namesOffset <= package.size() &&
+            namesSize <= package.size() - namesOffset && hashSize >= 8 && hashSize % 8 == 0 &&
+            exports >= 64 && bundles >= exports && graph >= bundles && (bundles - exports) % 72 == 0 &&
+            graph <= package.size() && graphSize <= package.size() - graph);
+    const auto names = Names({package, namesOffset, std::size_t{namesOffset} + namesSize},
+                             hashSize / 8 - 1);
+    std::size_t offset = std::size_t{graph} + graphSize;
+    std::vector<Outfit> outfits;
+    for (std::size_t entry = exports; entry < bundles; entry += 72) {
+        Cursor table{package, entry + 8, bundles};
+        const auto length = table.Take<std::uint64_t>();
+        table.Skip(16);
+        const auto type = table.Take<std::uint64_t>();
+        Require(length <= package.size() - offset);
+        const auto end = offset + static_cast<std::size_t>(length);
+        if (type == registrationClass) {
+            Tagged payload{{package, offset, end}, names};
+            std::vector<Outfit> entries;
+            ReadEntries(payload, entries);
+            outfits.insert(outfits.end(), std::make_move_iterator(entries.begin()),
+                           std::make_move_iterator(entries.end()));
+        }
+        offset = end;
+    }
+    return outfits;
+}
+
+} // namespace dresscode_catalog

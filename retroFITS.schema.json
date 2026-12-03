@@ -1,0 +1,361 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "retroFITS outfit metadata",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "outfits"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "outfits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "match"
+            ]
+          },
+          {
+            "required": [
+              "registration"
+            ]
+          }
+        ],
+        "properties": {
+          "match": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "character",
+              "name"
+            ],
+            "properties": {
+              "character": {
+                "$ref": "#/$defs/character"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "asset": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            }
+          },
+          "registration": {
+            "type": "object",
+            "description": "Author-only declaration for an outfit registered directly by retroFITS.",
+            "additionalProperties": false,
+            "required": [
+              "character",
+              "name"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "mesh"
+                ]
+              },
+              {
+                "required": [
+                  "actor"
+                ]
+              }
+            ],
+            "properties": {
+              "character": {
+                "$ref": "#/$defs/character"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "mesh": {
+                "$ref": "#/$defs/assetPath"
+              },
+              "actor": {
+                "$ref": "#/$defs/assetPath"
+              }
+            }
+          },
+          "portrait": {
+            "description": "Cooked Texture2D or PaperSprite object path. Omit to inherit or use null to clear it.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/assetPath"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shopPortrait": {
+            "description": "Optional cooked Texture2D or PaperSprite for shop previews. Omit to inherit; null clears the override and falls back to portrait.",
+            "oneOf": [{"$ref": "#/$defs/assetPath"}, {"type": "null"}]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "displayName": {
+            "description": "Displayed outfit name. The match still uses the original registration. Null restores the original label.",
+            "type": ["string", "null"],
+            "maxLength": 63
+          },
+          "hidden": {
+            "description": "Hide this registration from the FITS picker and shops. False restores it.",
+            "type": "boolean"
+          },
+          "family": {
+            "description": "Shared picker label for variants of the same character. Omit to inherit or use null for a standalone outfit.",
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[^\\r\\n\\t]*[^ \\r\\n\\t][^\\r\\n\\t]*$"
+          },
+          "familyDefault": {
+            "description": "Prefer this unlocked variant for the family preview and first picker option. Does not change shared ownership or progression.",
+            "type": "boolean"
+          },
+          "passives": {
+            "description": "Battle passives. Omit to inherit or use null to clear. Effects awaiting implementation are marked pending in FITS Info.",
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "regenOnBattleStart": { "type": "boolean" },
+              "autoLife": { "type": "boolean" },
+              "effects": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "enum": ["haste", "faith", "bravery", "barrier", "manaward", "resist", "shell", "reprieve", "goldenBrawlersGloves",
+                  "poisonImmunity", "toadImmunity", "lockedSlow", "lockedSilence",
+                  "enhancedDraconicRing", "speedDemonKeychain", "healingCarcanet",
+                  "beastkillerBadge", "limitBooster"] }
+              }
+            }
+          },
+          "rarity": {
+            "description": "FITS Info stars. 1 is Common, 2 Uncommon, 3 Rare, 4 Epic, and 5 Legendary. Omit to inherit or use null to clear.",
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 5
+          },
+          "beachwear": {
+            "description": "Costa del Sol Beachwear matching group. Omit to inherit or use null to clear.",
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 2
+          },
+          "stats": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "attack": {
+                "deprecated": true,
+                "description": "Legacy alias for strength.",
+                "$ref": "#/$defs/statDelta"
+              },
+              "magicAttack": {
+                "deprecated": true,
+                "description": "Legacy alias for magic.",
+                "$ref": "#/$defs/statDelta"
+              },
+              "defense": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "magicDefense": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "strength": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "magic": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "vitality": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "spirit": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "luck": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "speed": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "maxHP": {
+                "$ref": "#/$defs/statDelta"
+              },
+              "maxMP": {
+                "$ref": "#/$defs/statDelta"
+              }
+            }
+          },
+          "materia": { "$ref": "#/$defs/materiaList" },
+          "progression": {
+            "description": "Sequential rank upgrades after the starting rank (rarity, or 1 when omitted). Omit to inherit or use null to clear.",
+            "type": ["array", "null"],
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["totalAp"],
+              "properties": {
+                "totalAp": {
+                  "description": "Cumulative AP needed for this rank. Thresholds must increase.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "materia": { "$ref": "#/$defs/materiaList" }
+              }
+            }
+          },
+          "acquisition": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Alternative acquisition sources for this FIT. Null or empty grants availability by default.",
+            "additionalProperties": false,
+            "properties": {
+              "chests": {
+                "type": "array",
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_/-]{1,128}$"
+                },
+                "description": "Stock chest placement IDs. The legacy location/placement form is also accepted."
+              },
+              "shops": {
+                "type": "array",
+                "description": "Gil shop offers. A shop ID alone uses the default price of 1000 gil.",
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_/-]{1,128}$"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["id", "gil"],
+                      "properties": {
+                        "id": { "type": "string", "pattern": "^[A-Za-z0-9_/-]{1,128}$" },
+                        "gil": { "type": "integer", "minimum": 1, "maximum": 99999999 }
+                      }
+                    }
+                  ]
+                }
+              },
+              "quests": {
+                "type": "array",
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_/-]{1,128}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "materiaList": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "level"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "link": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "description": "Give exactly two entries the same link number to make a pair."
+          }
+        }
+      }
+    },
+
+    "character": {
+      "enum": [
+        "cloud",
+        "barret",
+        "tifa",
+        "aerith",
+        "redXIII",
+        "yuffie",
+        "caitSith"
+      ]
+    },
+    "assetPath": {
+      "type": "string",
+      "maxLength": 1024,
+      "pattern": "^/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)+\\.[A-Za-z0-9_-]+$"
+    },
+    "statDelta": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/statPercent"
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "flat": {
+              "$ref": "#/$defs/statPercent"
+            },
+            "percent": {
+              "$ref": "#/$defs/statPercent"
+            }
+          }
+        }
+      ]
+    },
+    "statPercent": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    }
+  }
+}

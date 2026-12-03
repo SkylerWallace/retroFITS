@@ -1,0 +1,110 @@
+{
+  "$schema": "../../../../retroFITS.schema.json",
+  "schemaVersion": 1,
+  "outfits": [
+    {
+      "match": {
+        "character": "barret",
+        "name": "Barret - Electroarmor",
+        "asset": "/Barret_Electroarmor/Assets/PC0001_00.PC0001_00"
+      },
+      "displayName": "Electroarmor",
+      "hidden": true,
+      "rarity": 5,
+      "stats": {
+        "defense": {
+          "percent": 30
+        },
+        "spirit": {
+          "percent": 15
+        },
+        "speed": {
+          "percent": -25
+        },
+        "magic": {
+          "percent": -20
+        }
+      },
+      "materia": [
+        {
+          "id": "M_MAG_006",
+          "level": 3,
+          "link": 1
+        },
+        {
+          "id": "M_SUP_002",
+          "level": 3,
+          "link": 1
+        }
+      ],
+      "acquisition": {
+        "chests": [
+          "tr2550_003"
+        ]
+      },
+      "description": "Heavy insulated armor that channels lightning and lets Barret stand his ground.",
+      "family": "Electroarmor"
+    },
+    {
+      "match": {
+        "character": "barret",
+        "name": "Barret - Electroarmor - No Emission",
+        "asset": "/Barret_Electroarmor/Assets/PC0001_01_noemission.PC0001_01_noemission"
+      },
+      "hidden": true,
+      "family": "Electroarmor"
+    },
+    {
+      "match": {
+        "character": "barret",
+        "name": "Barret - Electroarmor - No Glasses",
+        "asset": "/Barret_Electroarmor/Assets/PC0001_00_noglasses.PC0001_00_noglasses"
+      },
+      "hidden": false,
+      "family": "Electroarmor",
+      "displayName": "Electroarmor",
+      "rarity": 5,
+      "stats": {
+        "defense": {
+          "percent": 30
+        },
+        "speed": {
+          "percent": -25
+        },
+        "magic": {
+          "percent": -20
+        }
+      },
+      "materia": [
+        {
+          "id": "M_MAG_006",
+          "level": 3,
+          "link": 1
+        },
+        {
+          "id": "M_SUP_002",
+          "level": 3,
+          "link": 1
+        }
+      ],
+      "acquisition": {
+        "chests": [
+          "tr2550_003"
+        ]
+      },
+      "description": "Heavy insulated armor that channels lightning and lets Barret stand his ground.",
+      "portrait": null,
+      "shopPortrait": null,
+      "familyDefault": true
+    },
+    {
+      "match": {
+        "character": "barret",
+        "name": "Barret - Electroarmor - No Glasses or Emission",
+        "asset": "/Barret_Electroarmor/Assets/PC0001_00_noglasses_noemission.PC0001_00_noglasses_noemission"
+      },
+      "hidden": true,
+      "family": "Electroarmor"
+    }
+  ]
+}

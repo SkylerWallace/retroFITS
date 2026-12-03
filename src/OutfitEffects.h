@@ -1,0 +1,143 @@
+#pragma once
+
+#include "DresscodeCatalog.h"
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace outfit_effects {
+
+struct Stat {
+    const char* key;
+    const wchar_t* label;
+};
+inline constexpr Stat stats[] = {
+    {"attack", L"Attack"}, {"magicAttack", L"Magic Attack"},
+    {"defense", L"Defense"}, {"magicDefense", L"Magic Defense"},
+    {"strength", L"Strength"}, {"magic", L"Magic"},
+    {"vitality", L"Vitality"}, {"spirit", L"Spirit"},
+    {"luck", L"Luck"}, {"speed", L"Speed"},
+    {"maxHP", L"Max HP"}, {"maxMP", L"Max MP"},
+};
+
+struct Materia {
+    std::wstring id;
+    int level;
+    int link = 0;
+    bool armorVariant = false;
+};
+
+inline constexpr int maxFitRank = 5;
+
+struct RankUpgrade {
+    int totalAp;
+    std::optional<std::vector<Materia>> materia;
+};
+
+struct ResolvedProgression {
+    int rank;
+    const std::vector<Materia>& materia;
+    std::optional<int> nextRankAp;
+};
+
+struct Passives {
+    bool regenOnBattleStart = false;
+    bool autoLife = false;
+    std::vector<std::wstring> effects;
+};
+
+struct PassiveDefinition {
+    const wchar_t* id;
+    const wchar_t* name;
+    const wchar_t* description;
+    const char* openingStatus;
+    const char* accessory = nullptr;
+};
+
+inline constexpr PassiveDefinition passiveDefinitions[] = {
+    {L"haste", L"Haste", L"Gain Haste at battle start. ATB fills faster.", "BSC_Haste"},
+    {L"faith", L"Faith", L"Gain Faith at battle start. Magic attacks deal more damage.", "BSC_Faith"},
+    {L"bravery", L"Bravery", L"Gain Bravery at battle start. Physical attacks deal more damage.", "BSC_Brave"},
+    {L"barrier", L"Barrier", L"Gain Barrier at battle start to reduce physical damage.", "BSC_Barrier"},
+    {L"manaward", L"Manaward", L"Gain Manaward at battle start to reduce magic damage.", "BSC_MBarrier"},
+    {L"resist", L"Resist", L"Gain Resist at battle start to resist detrimental statuses.", "BSC_Resist"},
+    {L"shell", L"Shell", L"Gain Shell at battle start to raise Magic Defense.", "BSC_Shell"},
+    {L"reprieve", L"Reprieve", L"Survive an otherwise fatal hit at 1 HP once per battle.", "BSC_LastLeave"},
+    {L"goldenBrawlersGloves", L"Limit Charge on Stagger", L"Charge the Limit gauge when you stagger an enemy.", nullptr, "E_ACC_0229"},
+    {L"poisonImmunity", L"Poison Immunity", L"Prevents Poison.", nullptr},
+    {L"toadImmunity", L"Toad Immunity", L"Prevents Toad.", nullptr},
+    {L"lockedSlow", L"Slow", L"Start battle with Slow.", "BSC_Slow"},
+    {L"lockedSilence", L"Silence", L"Start battle with Silence.", "BSC_Silence"},
+    {L"enhancedDraconicRing", L"Limit Charge on Block", L"Successful blocks charge the Limit gauge faster.", nullptr, "E_ACC_0272"},
+    {L"speedDemonKeychain", L"ATB Recovery on Weapon Ability", L"Recover ATB after using a weapon ability.", nullptr, "E_ACC_0222"},
+    {L"healingCarcanet", L"Enhanced Healing", L"Increases the effectiveness of healing you perform.", nullptr, "E_ACC_0011"},
+    {L"beastkillerBadge", L"Damage Negation While Debuffed", L"A small chance to take no damage while afflicted by a debuff.", nullptr, "E_ACC_0234"},
+    {L"limitBooster", L"Starting Limit Charge", L"Boosts the opening Limit gauge.", nullptr, "E_ACC_0245"},
+};
+
+struct Modifier {
+    int percent = 0;
+};
+
+inline constexpr int defaultShopPrice = 1000;
+
+struct ShopOffer {
+    std::string id;
+    int gil;
+};
+
+struct Acquisition {
+    std::vector<std::string> chests;
+    std::vector<ShopOffer> shops;
+    std::vector<std::string> quests;
+
+    bool empty() const { return chests.empty() && shops.empty() && quests.empty(); }
+};
+
+struct Effects {
+    std::wstring description;
+    std::array<Modifier, std::size(stats)> modifiers{};
+    std::vector<Materia> materia;
+    Acquisition acquisition;
+    std::optional<int> rarity;
+    std::optional<int> beachwear;
+    std::wstring displayName;
+    bool hidden = false;
+    std::vector<RankUpgrade> progression;
+    std::optional<int> familyStartingRank;
+    std::optional<std::size_t> familyBase;
+    std::array<bool, std::size(stats)> statOverrides{};
+    bool materiaOverridden = false;
+    std::wstring family;
+    std::string inferredFamilyKey;
+    bool familyDefault = false;
+    Passives passives;
+
+    bool SameFamily(const Effects& other) const {
+        return !family.empty() && family == other.family && inferredFamilyKey == other.inferredFamilyKey;
+    }
+};
+
+struct FamilyRow {
+    std::wstring family;
+    std::vector<std::size_t> variants;
+};
+
+// Candidates are unlocked outfit indices in picker order.
+std::vector<FamilyRow> GroupVariants(const std::vector<dresscode_catalog::Outfit>& outfits,
+                                    const std::vector<Effects>& effects,
+                                    const std::vector<std::size_t>& candidates);
+
+ResolvedProgression ResolveProgression(const Effects& effects, std::uint64_t totalAp);
+void ApplyDefaultProgression(Effects& effects);
+
+std::vector<Effects> Load(const std::filesystem::path& author,
+                          const std::filesystem::path& player,
+                          std::vector<dresscode_catalog::Outfit>& outfits,
+                          void (*log)(const char*));
+
+}

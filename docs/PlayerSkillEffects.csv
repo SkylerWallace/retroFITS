@@ -1,0 +1,146 @@
+Skill text row,English effect label,Title key,Help key
+SkillTextTest_0,Firework Blade,$BattleSkill_135_26,$BattleSkill_135_26_help
+SkillTextTest_1,Ranged Blade,$BattleSkill_135_1,$BattleSkill_135_1_help
+SkillTextTest_2,Powerful Punisher,$BattleSkill_151,$BattleSkill_151_help
+SkillTextTest_3,Wind Current,$BattleSkill_132_4_1,$BattleSkill_132_4_1_help
+SkillTextTest_4,Weapon Ability Damage Up,$BattleSkill_025,$BattleSkill_025_help
+SkillText_001,Max HP Up,$BattleSkill_001,$BattleSkill_001_help
+SkillText_002,Max MP Up,$BattleSkill_002,$BattleSkill_002_help
+SkillText_003,ATK Up,$BattleSkill_003,$BattleSkill_003_help
+SkillText_004,DEF Up,$BattleSkill_004,$BattleSkill_004_help
+SkillText_005,MATK Up,$BattleSkill_005,$BattleSkill_005_help
+SkillText_006,MDEF Up,$BattleSkill_006,$BattleSkill_006_help
+SkillText_007,Critical Hit Rate Up,$BattleSkill_007,$BattleSkill_007_help
+SkillText_008,Luck Up,$BattleSkill_008,$BattleSkill_008_help
+SkillText_009,Speed Up,$BattleSkill_009,$BattleSkill_009_help
+SkillText_010,Limit Level +1,$BattleSkill_010,$BattleSkill_010_help
+SkillText_010_2,Limit Level +2,$BattleSkill_010_2,$BattleSkill_010_2_help
+SkillText_020,Critical Hit Damage Up,$BattleSkill_020,$BattleSkill_020_help
+SkillText_021,Fire Damage Up,$BattleSkill_021,$BattleSkill_021_help
+SkillText_022,Ice Damage Up,$BattleSkill_022,$BattleSkill_022_help
+SkillText_023,Lightning Damage Up,$BattleSkill_023,$BattleSkill_023_help
+SkillText_024,Wind Damage Up,$BattleSkill_024,$BattleSkill_024_help
+SkillText_025,Weapon Ability Damage Up,$BattleSkill_025,$BattleSkill_025_help
+SkillText_026,Enhanced Limit Breaks,$BattleSkill_026,$BattleSkill_026_help
+SkillText_027,Combo Damage Up,$BattleSkill_027,$BattleSkill_027_help
+SkillText_028,,$BattleSkill_028,$BattleSkill_028_help
+SkillText_029,Stagger Damage Up,$BattleSkill_029,$BattleSkill_029_help
+SkillText_030,Enemy Weakness Damage Up,$BattleSkill_030,$BattleSkill_030_help
+SkillText_031,Elemental Damage Up,$BattleSkill_031,$BattleSkill_031_help
+SkillText_032,Limitless Power,$BattleSkill_032,$BattleSkill_032_help
+SkillText_033,,$BattleSkill_033,$BattleSkill_033_help
+SkillText_033_1,,$BattleSkill_033_1,$BattleSkill_033_1_help
+SkillText_033_2,Enhanced Overcharge,$BattleSkill_033_2,$BattleSkill_033_2_help
+SkillText_033_3,Enhanced Techniques,$BattleSkill_033_3,$BattleSkill_033_3_help
+SkillText_033_4,Enhanced Tempest,$BattleSkill_033_4,$BattleSkill_033_4_help
+SkillText_034,Enhanced Attack,$BattleSkill_034,$BattleSkill_034_help
+SkillText_035,Enhanced Aerial Attack,$BattleSkill_035,$BattleSkill_035_help
+SkillText_036,Hunter's Precision,$BattleSkill_036,$BattleSkill_036_help
+SkillText_037,Backstabber,$BattleSkill_037,$BattleSkill_037_help
+SkillText_038,Full-Power Magic,$BattleSkill_038,$BattleSkill_038_help
+SkillText_039,Selfish Recovery Boost,$BattleSkill_039,$BattleSkill_039_help
+SkillText_040,Altruistic Recovery Boost,$BattleSkill_040,$BattleSkill_040_help
+SkillText_041,Glass Cannon,$BattleSkill_041,$BattleSkill_041_help
+SkillText_042,Blunt Phalanx,$BattleSkill_042,$BattleSkill_042_help
+SkillText_050,,$BattleSkill_050,$BattleSkill_050_help
+SkillText_051,,$BattleSkill_051,$BattleSkill_051_help
+SkillText_052,,$BattleSkill_052,$BattleSkill_052_help
+SkillText_053,,$BattleSkill_053,$BattleSkill_053_help
+SkillText_054,Enhanced Physical Guard,$BattleSkill_054,$BattleSkill_054_help
+SkillText_055,Enhanced Magic Guard,$BattleSkill_055,$BattleSkill_055_help
+SkillText_054_055,Enhanced Guard,$BattleSkill_054_055,$BattleSkill_054_055_help
+SkillText_056,Elemental Defense Up,$BattleSkill_056,$BattleSkill_056_help
+SkillText_057,Passive Protection,$BattleSkill_057,$BattleSkill_057_help
+SkillText_058,Sufferer's Mercy,$BattleSkill_058,$BattleSkill_058_help
+SkillText_080,Selfish Buff Up,$BattleSkill_080,$BattleSkill_080_help
+SkillText_081,Altruistic Buff Up,$BattleSkill_081,$BattleSkill_081_help
+SkillText_082,Debuff Extension,$BattleSkill_082,$BattleSkill_082_help
+SkillText_083,,$BattleSkill_083,$BattleSkill_083_help
+SkillText_084,,$BattleSkill_084,$BattleSkill_084_help
+SkillText_085,Afflicted Debuff Duration Down,$BattleSkill_085,$BattleSkill_085_help
+SkillText_100,,$BattleSkill_100,$BattleSkill_100_help
+SkillText_101,,$BattleSkill_101,$BattleSkill_101_help
+SkillText_102,Weapon Ability ATB Recovery,$BattleSkill_102,$BattleSkill_102_help
+SkillText_103,Synergy Damage Up,$BattleSkill_103,$BattleSkill_103_help
+SkillText_104,Limit Gauge Guard,$BattleSkill_104,$BattleSkill_104_help
+SkillText_105,Limit Gauge Stagger,$BattleSkill_105,$BattleSkill_105_help
+SkillText_106,,$BattleSkill_106,$BattleSkill_106_help
+SkillText_106_1,Stagger Recovery,$BattleSkill_106_1,$BattleSkill_106_1_help
+SkillText_110,ATB Charge Rate Up,$BattleSkill_110,$BattleSkill_110_help
+SkillText_111,MP Recovery Rate Up,$BattleSkill_111,$BattleSkill_111_help
+SkillText_112,Limit Gauge Charge Rate Up,$BattleSkill_112,$BattleSkill_112_help
+SkillText_113,Offensive MP Saver,$BattleSkill_113,$BattleSkill_113_help
+SkillText_114,Restorative MP Saver,$BattleSkill_114,$BattleSkill_114_help
+SkillText_115,Materia Slot +,$BattleSkill_115,$BattleSkill_115_help
+SkillText_116,Bloodsucker,$BattleSkill_116,$BattleSkill_116_help
+SkillText_117,Trade-Off,$BattleSkill_117,$BattleSkill_117_help
+SkillText_118,Walkathon Rewards,$BattleSkill_118,$BattleSkill_118_help
+SkillText_119,Ability Critical Hit Rate Up,$BattleSkill_119,$BattleSkill_119_help
+SkillText_120,Stagger Siphon,$BattleSkill_120,$BattleSkill_120_help
+SkillText_121,Enhanced Elements,$BattleSkill_121,$BattleSkill_121_help
+SkillText_122,Opening ATB Bonus,$BattleSkill_122,$BattleSkill_122_help
+SkillText_123,Pack Rat,$BattleSkill_123,$BattleSkill_123_help
+SkillText_124,Summon Level Up,$BattleSkill_124,$BattleSkill_124_help
+SkillText_125,,$BattleSkill_125,$BattleSkill_125_help
+SkillText_126,ATB Limit,$BattleSkill_126,$BattleSkill_126_help
+SkillText_127,MP Limit,$BattleSkill_127,$BattleSkill_127_help
+SkillText_128,,$BattleSkill_128,$BattleSkill_128_help
+SkillText_128_Haste,Roadrunner,$BattleSkill_128_Haste,$BattleSkill_128_Haste_help
+SkillText_128_Brave,Fearless Warrior,$BattleSkill_128_Brave,$BattleSkill_128_Brave_help
+SkillText_128_Faith,Faithful Warrior,$BattleSkill_128_Faith,$BattleSkill_128_Faith_help
+SkillText_128_Protes,Physical Safeguard,$BattleSkill_128_Protes,$BattleSkill_128_Protes_help
+SkillText_128_Shell,Magical Safeguard,$BattleSkill_128_Shell,$BattleSkill_128_Shell_help
+SkillText_128_Regeneration,Regeneration,$BattleSkill_128_Regeneration,$BattleSkill_128_Regeneration_help
+SkillText_128_LastLeave,Reprieve,$BattleSkill_128_LastLeave,$BattleSkill_128_LastLeave_help
+SkillText_128_Reraise,Guardian Angel,$BattleSkill_128_Reraise,$BattleSkill_128_Reraise_help
+SkillText_129,Bloodlust,$BattleSkill_129,$BattleSkill_129_help
+SkillText_130,Amphibious Curse,$BattleSkill_130,$BattleSkill_130_help
+SkillText_131,Limit Overrider,$BattleSkill_131,$BattleSkill_131_help
+SkillText_132,Abilities Learned,$BattleSkill_132,$BattleSkill_132_help
+SkillText_133,,$BattleSkill_133,$BattleSkill_133_help
+SkillText_134,Moogle's Blessing,$BattleSkill_134,
+SkillText_135,,$BattleSkill_135,$BattleSkill_135_help
+SkillText_136,Stoic Caster,$BattleSkill_136,$BattleSkill_136_help
+SkillText_137,Master Thief,$BattleSkill_137,$BattleSkill_137_help
+SkillText_138,,$BattleSkill_138,$BattleSkill_138_help
+SkillText_138_1,Unrelenting Punisher,$BattleSkill_138_1,$BattleSkill_138_1_help
+SkillText_139,,$BattleSkill_139,$BattleSkill_139_help
+SkillText_139_1,Unflinching Overcharge,$BattleSkill_139_1,$BattleSkill_139_1_help
+SkillText_140,,$BattleSkill_140,$BattleSkill_140_help
+SkillText_140_1,Overcharge Protection,$BattleSkill_140_1,$BattleSkill_140_1_help
+SkillText_141,,$BattleSkill_141,$BattleSkill_141_help
+SkillText_141_1,Spiritual Harvest,$BattleSkill_141_1,$BattleSkill_141_1_help
+SkillText_141_2,Siphon Fang HP Up,$BattleSkill_141_2,$BattleSkill_141_2_help
+SkillText_142,,$BattleSkill_142,$BattleSkill_142_help
+SkillText_142_1,Brave Thief,$BattleSkill_142_1,$BattleSkill_142_1_help
+SkillText_142_2,Faithful Thief,$BattleSkill_142_2,$BattleSkill_142_2_help
+SkillText_143,,$BattleSkill_143,$BattleSkill_143_help
+SkillText_144,,$BattleSkill_144,$BattleSkill_144_help
+SkillText_145,Precision Defense ATB,$BattleSkill_145,$BattleSkill_145_help
+SkillText_145_4,Timely Triage,$BattleSkill_145_4,$BattleSkill_145_4_help
+SkillText_146,Limit Tester,$BattleSkill_146,$BattleSkill_146_help
+SkillText_147,Brief Refocus,$BattleSkill_147,$BattleSkill_147_help
+SkillText_150,Formidable Counter,$BattleSkill_150,$BattleSkill_150_help
+SkillText_151,Powerful Punisher,$BattleSkill_151,$BattleSkill_151_help
+SkillText_152,Stalwart Punisher,$BattleSkill_152,$BattleSkill_152_help
+SkillText_155,Concentration,$BattleSkill_155,$BattleSkill_155_help
+SkillText_156,Shuriken Mastery,$BattleSkill_156,$BattleSkill_156_help
+SkillText_157,Overload Overcharge,$BattleSkill_157,$BattleSkill_157_help
+SkillText_158,Massive Recharge,$BattleSkill_158,$BattleSkill_158_help
+SkillText_159,Staggering Charge,$BattleSkill_159,$BattleSkill_159_help
+SkillText_160,Martial Arts Mastery,$BattleSkill_160,$BattleSkill_160_help
+SkillText_161,Utterly Unbridled Strength,$BattleSkill_161,$BattleSkill_161_help
+SkillText_162,Steadfast Concentration,$BattleSkill_162,$BattleSkill_162_help
+SkillText_163,Not-So-Fleeting Familiar,$BattleSkill_163,$BattleSkill_163_help
+SkillText_164,Ward Shift Mastery,$BattleSkill_164,$BattleSkill_164_help
+SkillText_165,Enduring Ward,$BattleSkill_165,$BattleSkill_165_help
+SkillText_166,Vengeful Guardian,$BattleSkill_166,$BattleSkill_166_help
+SkillText_167,Enduring Vengeance,$BattleSkill_167,$BattleSkill_167_help
+SkillText_168,Invigorating Vengeance,$BattleSkill_168,$BattleSkill_168_help
+SkillText_169,Vengeful Revenant,$BattleSkill_169,$BattleSkill_169_help
+SkillText_170,Enhanced Counterspin,$BattleSkill_170,$BattleSkill_170_help
+SkillText_171,Moogle Head Start,$BattleSkill_171,$BattleSkill_171_help
+SkillText_172,Lucky Jockey,$BattleSkill_172,$BattleSkill_172_help
+SkillText_173,Moogle Vanguard,$BattleSkill_173,$BattleSkill_173_help
+SkillText_174,Moogle Sentinel,$BattleSkill_174,$BattleSkill_174_help
+SkillText_175,Moogle Decoy,$BattleSkill_175,$BattleSkill_175_help

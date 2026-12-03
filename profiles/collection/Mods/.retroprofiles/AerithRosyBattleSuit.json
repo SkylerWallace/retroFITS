@@ -1,0 +1,47 @@
+{
+  "$schema": "../../../../retroFITS.schema.json",
+  "schemaVersion": 1,
+  "outfits": [
+    {
+      "match": {
+        "character": "aerith",
+        "name": "Aerith Rosy Battle Suit - Standard Hair",
+        "asset": "/AerithRosyBattleSuit/Assets/Model/RosyBattleSuitStandardHair.RosyBattleSuitStandardHair"
+      },
+      "displayName": "Rosy Battle Suit",
+      "hidden": false,
+      "rarity": 3,
+      "stats": {
+        "magic": {
+          "percent": 15
+        },
+        "maxMP": {
+          "percent": 10
+        },
+        "defense": {
+          "percent": -15
+        }
+      },
+      "materia": [
+        {
+          "id": "M_MAG_004",
+          "level": 2
+        }
+      ],
+      "acquisition": {
+        "chests": [
+          "obl2250_Treasure_005"
+        ]
+      },
+      "description": "A rose-trimmed suit for a caster who takes the fight into her own hands."
+    },
+    {
+      "match": {
+        "character": "aerith",
+        "name": "Aerith Rosy Battle Suit - Long Hair",
+        "asset": "/AerithRosyBattleSuit/Assets/Model/RosyBattleSuitLongHair.RosyBattleSuitLongHair"
+      },
+      "hidden": true
+    }
+  ]
+}

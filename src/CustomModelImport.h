@@ -1,0 +1,51 @@
+#pragma once
+
+#include "DresscodeCatalog.h"
+#include "MeshCompatibility.h"
+
+#include <cstddef>
+#include <filesystem>
+#include <vector>
+
+namespace custom_model_import {
+
+struct ImportedContainer {
+    std::filesystem::path tocPath;
+    std::size_t convertedMeshes;
+    std::vector<dresscode_catalog::Outfit> outfits;
+};
+
+// Call after Rebirth has initialized, outside of DllMain. This prepares a
+// container for the game loader and leaves the input files untouched.
+// The target must be the running Steam build. Mounting is a separate step.
+ImportedContainer Prepare(const std::filesystem::path& tocPath,
+                          const std::filesystem::path& outputDirectory,
+                          mesh_compatibility::Target target);
+void PrepareStockFitRebirth105(const std::filesystem::path& tocPath,
+                              const std::filesystem::path& recipe,
+                              const std::filesystem::path& outputDirectory);
+
+// Call on Rebirth's game thread after its package system has initialized.
+// Pass the descriptor filename stem for a Dresscode content plugin. An empty
+// name mounts a stock replacement, which uses the game's existing roots.
+bool PackageSystemReadyRebirth105();
+bool MountRebirth105(const ImportedContainer& imported, const std::wstring& plugin);
+using MountPakFunction = bool(*)(void*, const wchar_t*, unsigned, const wchar_t*, bool);
+using LoadObjectFunction = void*(*)(void*, void*, const wchar_t*, const wchar_t*, unsigned,
+                                   void*, bool, void*);
+void BindNativePackageFunctionsRebirth105(MountPakFunction mount, LoadObjectFunction load);
+bool MountPakRebirth105(void* platform, const wchar_t* pak, unsigned priority,
+                        const wchar_t* mountPoint, bool useIoStore);
+void* LoadRebirth105(const dresscode_catalog::Outfit& outfit);
+
+struct Appearance {
+    void* mesh = nullptr;
+    void* materialPack = nullptr;
+};
+
+Appearance LoadAppearanceRebirth105(const dresscode_catalog::Outfit& outfit);
+// Call from the game thread after the plugin has mounted and the class exists.
+Appearance LoadAppearance(const dresscode_catalog::Outfit& outfit,
+                          mesh_compatibility::Target target);
+
+}

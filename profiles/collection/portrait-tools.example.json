@@ -1,0 +1,13 @@
+{
+  "gameEnd": "C:/Steam/steamapps/common/FINAL FANTASY VII REBIRTH/End",
+  "blender": "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe",
+  "exporter": "C:/RebirthTools/UModel/umodel_FFVII_rebirth_v5.exe",
+  "sevenZip": "C:/Program Files/7-Zip/7z.exe",
+  "pskImporterPaths": [
+    "C:/RebirthTools/io_scene_psk_psa-master",
+    "C:/RebirthTools/psk-reader"
+  ],
+  "editor": "C:/RebirthTools/Engine/Engine/Binaries/Win64/UE4Editor-Cmd.exe",
+  "runUat": "C:/RebirthTools/Engine/Engine/Build/BatchFiles/RunUAT.bat",
+  "project": "C:/RebirthTools/Project/End.uproject"
+}

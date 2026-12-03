@@ -1,0 +1,60 @@
+{
+  "$schema": "../../../../retroFITS.schema.json",
+  "schemaVersion": 1,
+  "outfits": [
+    {
+      "match": {
+        "character": "cloud",
+        "name": "AC Cloud",
+        "asset": "/CloudyWolf/Model/AC_Cloud.AC_Cloud"
+      },
+      "displayName": "AC Mode",
+      "hidden": false,
+      "rarity": 1,
+      "stats": {
+        "strength": {
+          "percent": 5
+        },
+        "defense": {
+          "percent": -5
+        }
+      },
+      "materia": [
+        {
+          "id": "M_COM_004",
+          "level": 1
+        }
+      ],
+      "acquisition": {
+        "shops": [
+          "KALMT_ITEM_000"
+        ]
+      },
+      "description": "A black coat for a swordsman to weather an ailing world."
+    },
+    {
+      "match": {
+        "character": "cloud",
+        "name": "AC Cloud Sleeveless",
+        "asset": "/CloudyWolf/Model/AC_CloudSleeve.AC_CloudSleeve"
+      },
+      "hidden": true
+    },
+    {
+      "match": {
+        "character": "cloud",
+        "name": "Black Variant",
+        "asset": "/CloudyWolf/Model/AC_CloudBlack.AC_CloudBlack"
+      },
+      "hidden": true
+    },
+    {
+      "match": {
+        "character": "cloud",
+        "name": "Black Sleeveless",
+        "asset": "/CloudyWolf/Model/AC_CloudSleeveBlack.AC_CloudSleeveBlack"
+      },
+      "hidden": true
+    }
+  ]
+}

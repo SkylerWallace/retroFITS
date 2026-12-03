@@ -1,0 +1,39 @@
+{
+  "$schema": "../../../../retroFITS.schema.json",
+  "schemaVersion": 1,
+  "outfits": [
+    {
+      "match": {
+        "character": "tifa",
+        "name": "Rosy Battle Suit",
+        "asset": "/TifaRosyBattleSuit/Assets/Model/PC0002_00.PC0002_00"
+      },
+      "displayName": "Rosy Battle Suit",
+      "hidden": false,
+      "rarity": 3,
+      "stats": {
+        "defense": {
+          "percent": 15
+        },
+        "strength": {
+          "percent": 10
+        },
+        "speed": {
+          "percent": -15
+        }
+      },
+      "materia": [
+        {
+          "id": "M_IND_010",
+          "level": 2
+        }
+      ],
+      "acquisition": {
+        "chests": [
+          "obl1360_Treasure_5"
+        ]
+      },
+      "description": "Rose-trimmed battlewear loose enough to turn a block into a counter."
+    }
+  ]
+}

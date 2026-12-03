@@ -1,0 +1,44 @@
+{
+  "$schema": "../../../../retroFITS.schema.json",
+  "schemaVersion": 1,
+  "outfits": [
+    {
+      "match": {
+        "character": "tifa",
+        "name": "AC Style",
+        "asset": "/ACTifa/Model/AC_Tifa.AC_Tifa"
+      },
+      "displayName": "AC Style",
+      "hidden": false,
+      "rarity": 1,
+      "stats": {
+        "speed": {
+          "percent": 5
+        },
+        "defense": {
+          "percent": -5
+        }
+      },
+      "materia": [
+        {
+          "id": "M_IND_111",
+          "level": 1
+        }
+      ],
+      "acquisition": {
+        "shops": [
+          "KALMT_ITEM_000"
+        ]
+      },
+      "description": "Dark traveling clothes cut for quick footwork."
+    },
+    {
+      "match": {
+        "character": "tifa",
+        "name": "AC Style NoGlove",
+        "asset": "/ACTifa/Model/PC0002_04.PC0002_04"
+      },
+      "hidden": true
+    }
+  ]
+}
