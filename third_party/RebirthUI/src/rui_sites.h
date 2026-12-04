@@ -37,7 +37,12 @@ enum CallSite : int {
     CallBoxSetSelectedIndex = 10,    // UEndVirtualScrollBox::SetSelectedIndex
     CallRefreshItem = 11,
     CallSetRenderOpacity = 12,       // UWidget
-    kCallSites = 13,
+    CallSetRenderTranslation = 13,   // UWidget (1.2: the two-column Attributes)
+    CallSlotSetLayout = 14,          // UEndCanvasPanelSlot (FAnchorData)
+    CallAddChildToCanvas = 15,       // UEndCanvasPanel (1.2: chain entries)
+    CallCreateWidget = 16,           // UWidgetBlueprintLibrary::Create (static)
+    CallStatusMeasureItem = 17,      // UEndStatusList::OnStatusListMeasureItem
+    kCallSites = 18,
 };
 
 struct CallSiteRow {

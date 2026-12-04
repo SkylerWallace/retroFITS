@@ -3256,28 +3256,26 @@ GameArray<wchar_t> EquippedOutfitText(const OutfitChoice& choice) {
     return OutfitText(choice);
 }
 
-void SetOutfitName(void* window, void* label) {
+GameArray<wchar_t> OutfitNameText(void* window) {
     const auto player = SelectedPlayer(window);
     if (player >= kPlayerCount) {
-        SetText(label, GameText(kLabel));
-        return;
+        return GameText(kLabel);
     }
-
     if (UsesModelOverride(customOutfits[player])) {
-        SetText(label, EquippedOutfitText(customOutfits[player]));
-        return;
+        return EquippedOutfitText(customOutfits[player]);
     }
     if (const auto* pending = PendingOutfit(window, player)) {
-        SetText(label, EquippedOutfitText(*pending));
-        return;
+        return EquippedOutfitText(*pending);
     }
     if (const auto* costume = FindCostume(SharedInfantrySpec(EquippedSpec(player)))) {
-        SetText(label, costume->text);
-        return;
+        return costume->text;
     }
-
     const int variant = ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(player);
-    SetText(label, variant == 0 ? GameText(kDefaultOutfit) : GameText(kLabel));
+    return variant == 0 ? GameText(kDefaultOutfit) : GameText(kLabel);
+}
+
+void SetOutfitName(void* window, void* label) {
+    SetText(label, OutfitNameText(window));
 }
 
 constexpr int kMaxOutfitChoices = 10;
@@ -4086,8 +4084,9 @@ std::uint64_t equipmentWindow{};
 std::uint64_t equipmentOrbitWindow{};
 
 // RebirthUI, the shared equipment-row framework. When it serves this game, FITS is one of its rows: the framework owns
-// the category list (its count, layout and scrolling), so the list keeps its stock size and the Attributes panel keeps
-// its stock layout. Otherwise FITS patches the category list itself, as before.
+// the category list (its count, layout and scrolling), the Attributes layout and the gear chain, so FITS leaves the
+// list at its stock size, adds no layout of its own and gives the chain an entry. Otherwise FITS patches the category
+// list itself, as before.
 const RuiApi* rebirthUi{};
 RuiRow fitsRow{};
 bool frameworkRows{};
@@ -4215,7 +4214,7 @@ void SetupStatusRow(void* status, void* row, int index) {
         stock(status, row, index);
     }
     if (comparisonOnly) {
-        return;   // the stock layout: one column, the game's own comparison widgets
+        return;   // RebirthUI's layout: the game's own comparison widgets, placed by the framework
     }
     const float columnX = (index % 2) * kStatColumnWidth;
     const float rowY = (index / 2 - index) * kStatRowHeight;
@@ -4285,7 +4284,7 @@ void ConfigureCompactAttributes(void* window) {
     auto* status = Field<void*>(window, 0x4F0);
     if (!status) return;
     if (frameworkRows) {
-        // The category list keeps its stock size, so the panel keeps its stock layout and only shows the comparison.
+        // RebirthUI lays the panel out (two columns when it adds rows); FITS only feeds the comparison.
         ResolveSetWeakObject()(&equipmentOrbitWindow, window);
         if (BeginEquipmentLayout(status, comparisonStatuses)) {
             if (auto* list = Field<void*>(status, 0x400)) {
@@ -6883,7 +6882,51 @@ void* CreateEquipmentWidget(void* window, void* model) {
         world, Field<void*>(model, 0x10), 0) : nullptr;
 }
 
+// Under RebirthUI the framework draws FITS's entry on the gear chain, after the game's and in the rows' order.
+// The entry's icon is one of the chain entry's own image sets; the shirt's set and index come from the in-game probe.
+constexpr const char* kFitsChainIconSet = "Icon_ItemList";
+constexpr int kFitsChainIconIndex = 4;
+
+void UpdateFitsChainEntry(void* window) {
+    static int sentMember = -1;
+    static std::wstring sentText;
+    const int member = Field<int>(window, 0x7A0);
+    if (member < 0 || member > 7) {
+        return;
+    }
+    const auto name = OutfitNameText(window);
+    std::wstring text = name.data ? std::wstring(name.data, wcsnlen(name.data, static_cast<std::size_t>(name.count)))
+                                  : std::wstring{};
+    if (!text.empty() && text[0] == L'$') {
+        text = ResolveGameText(text.c_str(), window);
+    }
+    if (text.size() > 63) {
+        text.resize(63);
+    }
+    if (member == sentMember && text == sentText) {
+        return;   // the chain keeps the entry until it changes
+    }
+    RuiChainEntry entry{};
+    entry.size = sizeof(entry);
+    entry.icon.kind = RUI_ICON_IMAGE_SET;
+    entry.icon.name = kFitsChainIconSet;
+    entry.icon.index = kFitsChainIconIndex;
+    entry.text = text.c_str();
+    const auto result = rebirthUi->set_chain_entry(fitsRow, member, &entry);
+    if (result != RUI_OK) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "RebirthUI refused the FITS chain entry (%d)\r\n", static_cast<int>(result));
+        Log(line);
+    }
+    sentMember = member;
+    sentText = std::move(text);
+}
+
 void UpdateOutfitOrbit(void* window) {
+    if (frameworkRows) {
+        UpdateFitsChainEntry(window);
+        return;
+    }
     auto* orbit = Field<void*>(window, 0x510); // MemberEquipList
     auto* accessory = orbit ? FindWidget(orbit, "Equip_03") : nullptr;
     auto* slot = accessory ? Field<void*>(accessory, 0x28) : nullptr;
@@ -7837,11 +7880,12 @@ void LeaveRebirthUI() {
     frameworkRows = false;
 }
 
-// Joins RebirthUI and adds FITS as its row at order 100 (row 4 among the framework's rows). On a game it can't serve,
-// or when an active framework is older than 1.1, FITS patches the category list itself.
+// Joins RebirthUI and adds FITS as its row at order 100 (row 4 among the framework's rows), with an entry on the gear
+// chain. On a game it can't serve, or when an active framework is older than 1.2, FITS patches the category list
+// itself.
 bool ConnectRebirthUI() {
     char line[320];
-    rebirthUi = rui_connect(1, 1, "skylerwallace.retrofits", "rebirth-ui");
+    rebirthUi = rui_connect(1, 2, "skylerwallace.retrofits", "rebirth-ui");
     if (!rebirthUi) {
         std::snprintf(line, sizeof(line), "RebirthUI unavailable (%s); FITS patches the category list\r\n", rui_last_error());
         Log(line);

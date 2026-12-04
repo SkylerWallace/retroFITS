@@ -5,6 +5,7 @@
 namespace rui {
 
 const char* CurrentBuildName();
+int32_t WindowMember(const void* window);   // the member Materia & Equipment shows (0 when unreadable)
 void ScreenRowsChanged(Registry* r);
 void ScreenRowValueChanged(Registry* r, int slot);
 void* ScreenWindow(Registry* r);
@@ -39,8 +40,37 @@ constexpr uint32_t kIconImages = 0x3C8;                              // UEndIcon
 constexpr uint32_t kWidgetVisibility = 0xC3;                         // UWidget::Visibility (uint8)
 constexpr uint32_t kWidgetRenderScale = 0x98;                        // UWidget::RenderTransform.Scale (FVector2D)
 constexpr int kIconCount = 14;
+
+// 1.2: the left column and the gear chain (CXXHeaderDump: EndGame.hpp, UMG.hpp, Equip.hpp, StatusList.hpp,
+// MemberEquipList.hpp; the same in both 1.005 builds, as above).
+constexpr uint32_t kObjectClass = 0x10;                              // UObjectBase::ClassPrivate
+constexpr uint32_t kWidgetSlot = 0x28;                               // UWidget::Slot
+constexpr uint32_t kWidgetTranslation = 0x90;                        // UWidget::RenderTransform.Translation (FVector2D)
+constexpr uint32_t kSlotParent = 0x28, kSlotContent = 0x30;          // UPanelSlot
+constexpr uint32_t kSlotLayout = 0x38, kSlotAutoSize = 0x60;         // UEndCanvasPanelSlot::LayoutData, bAutoSize
+constexpr uint32_t kPanelSlots = 0x108;                              // UPanelWidget::Slots (TArray<UPanelSlot*>)
+constexpr uint32_t kWindowStatusList = 0x4F0;                        // UEndEquipWindow::StatusList (the Attributes)
+constexpr uint32_t kWindowChain = 0x510;                             // UEndEquipWindow::MemberEquipList (the chain)
+constexpr uint32_t kWindowMateriaTitleText = 0x528;                  // Txt_ListTitle_Category_1 ("Materia")
+constexpr uint32_t kWindowMateriaBlock = 0x530;                      // Materia_List_All (the socket rows)
+constexpr uint32_t kEquipMateriaTitle = 0x21E8;                      // UEquip_C::ListTitle_MateriaList
+constexpr uint32_t kEquipStatusTitle = 0x21F0;                       // UEquip_C::ListTitle_Status
+constexpr uint32_t kEquipStatusTitleText = 0x2210;                   // UEquip_C::Txt_ListTitle_Status ("Attributes")
+constexpr uint32_t kStatusBox = 0x400;                               // UEndStatusList::StatusList (UEndVirtualScrollBox)
+constexpr uint32_t kStatusBg = 0x4F0;                                // UStatusList_C::Bg
+constexpr uint32_t kStatusLines = 0x510;                             // UStatusList_C::Line_1 .. Line_10, 8 apart
+constexpr uint32_t kStatCellValue = 0x3D8, kStatCellDifference = 0x3E0;   // UEndStatusListCell
+constexpr uint32_t kChainEntries = 0x3C8;                            // UEndMemberEquipList::Equip_01 .. Equip_03
+constexpr uint32_t kEntryTitle = 0x3C8, kEntryMateria = 0x3D8;       // UEndMemberEquipListCell::Txt_Title, Materia_ListNew2
+constexpr uint32_t kEntryIcon = 0x3E0, kEntryAbility = 0x3E8;        // Icon_Item, AbilityName
+constexpr uint32_t kMateriaBox = 0x3C8, kMateriaSummon = 0x3D0;      // UEndMateriaListNew::Materia_List_Box, SummonPnl
+constexpr uint32_t kSocketLine = 0x3D0, kSocketIcon = 0x3D8;         // UEndMateriaListCellNew::Line, Icon_Item
+constexpr int kChainVanillaEntries = 3;
 }  // namespace layout
 
 extern const char* const kIconImageNames[layout::kIconCount];
+
+// Shows one image set of an icon item (UEndIconItem), at an index, and hides the others.
+void ShowIconImage(void* icon_item, const char* image_set, int32_t index);
 
 }  // namespace rui

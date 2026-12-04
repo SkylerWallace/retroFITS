@@ -3,7 +3,9 @@
 // on its game thread, never a ProcessEvent callback. Every call checks the object's ProcessEvent slot and the
 // UFunction's parameter size first, and runs under SEH: a call that can't be made returns false and does nothing.
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
+#include "rui_panels.h"
 
 namespace rui {
 
@@ -26,6 +28,12 @@ struct GameOps {
     bool (*select_item)(void* box, int32_t index, bool force_callback);   // UEndVirtualScrollBox::SetSelectedIndex
     bool (*refresh_item)(void* box, int32_t index);
     bool (*set_opacity)(void* widget, float opacity);
+    // 1.2
+    bool (*set_translation)(void* widget, float x, float y);
+    bool (*set_layout)(void* slot, const AnchorData& layout);              // UEndCanvasPanelSlot only
+    void* (*add_to_canvas)(void* panel, void* widget);                      // UEndCanvasPanel only: the new slot
+    void* (*create_widget)(void* context, void* widget_class);              // a new user widget of that class
+    bool (*measure_status)(void* status_list, int32_t index, Vec2* size);  // UEndStatusList's measure of a stat row
 };
 
 // The ops in use: the real ones unless a test set others.
@@ -34,5 +42,10 @@ void SetGameOpsForTesting(const GameOps* ops);
 
 // Reads a pointer-sized field, or null on a fault.
 void* ReadPtr(const void* object, uint32_t offset);
+
+// Reads size bytes at object + offset, or false on a fault (or a null object).
+bool ReadBytes(const void* object, uint32_t offset, void* out, size_t size);
+inline bool ReadU8(const void* object, uint32_t offset, uint8_t* out) { return ReadBytes(object, offset, out, 1); }
+inline bool ReadI32(const void* object, uint32_t offset, int32_t* out) { return ReadBytes(object, offset, out, 4); }
 
 }  // namespace rui

@@ -27,6 +27,7 @@ constexpr int kMaxRows = 16;
 constexpr int kMaxMembers = 8;
 constexpr int kMaxRowKeys = 4;
 constexpr int kHookSlots = 32;
+constexpr int kMaxSockets = RUI_MAX_SOCKETS;
 
 constexpr uint32_t PackVersion(uint32_t major, uint32_t minor, uint32_t patch)
 {
@@ -94,6 +95,8 @@ struct Impl {
     void (*on_category_refresh)(Registry* r, int32_t slot, void* window, void* original);
     // 1.1
     RuiResult (*focus_row)(Registry* r, int32_t client, RuiRow row);
+    // 1.2
+    RuiResult (*set_chain_entry)(Registry* r, int32_t client, RuiRow row, int32_t member, const RuiChainEntry* entry);
 };
 
 struct Candidate {
@@ -120,6 +123,35 @@ struct RowCallbacksRecord {
     void* on_key;
 };
 
+// A row's gear chain entry (1.2), per member. One block per row slot, made the first time a row in that slot sets an
+// entry and kept for the life of the process (copies built apart read it, so it is never freed). FROZEN like the
+// registry: never reorder, resize or retype a field.
+constexpr uint32_t kChainMagic = 0x31484352u;   // "RCH1"
+
+struct ChainIcon {
+    uint32_t kind;             // RuiIconKind
+    int32_t index;
+    char name[40];
+};
+
+struct ChainMemberRecord {
+    uint32_t used;             // this member has an entry
+    int32_t socket_count;
+    uint32_t linked;           // bit k: sockets 2k and 2k + 1 linked
+    ChainIcon icon;
+    wchar_t text[64];
+    ChainIcon sockets[kMaxSockets];
+};
+
+struct ChainRecord {
+    uint32_t magic;            // kChainMagic
+    uint32_t size;             // sizeof(ChainRecord)
+    volatile long seq;         // bumps on each change
+    uint32_t reserved;
+    ChainMemberRecord members[kMaxMembers];
+};
+static_assert(sizeof(ChainRecord) == 4592, "ChainRecord is part of the frozen registry layout");
+
 struct RowRecord {
     uint32_t used;
     uint32_t handle;           // RuiRow: (generation << 8) | (index + 1)
@@ -138,7 +170,8 @@ struct RowRecord {
     volatile long value_seq;   // bumps on each value or enabled change
     uint32_t spec_flags;       // RuiRowSpec::flags (1.1; was reserved)
     void* on_setup_cell;       // RuiRowCallbacks::on_setup_cell (1.1; was reserved)
-    uint32_t reserved[4];
+    ChainRecord* chain;        // the slot's chain block, or null (1.2; was reserved[0-1]); kept when the slot is reused
+    uint32_t reserved[2];
 };
 static_assert(sizeof(RowRecord) == 1512, "RowRecord is part of the frozen registry layout");
 

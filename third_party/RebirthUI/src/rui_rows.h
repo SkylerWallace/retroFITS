@@ -23,6 +23,12 @@ struct CellMap {
     Cell cells[kMaxCells];
 };
 
+// The framework's rows go by order, then by id.
+inline bool RowAfter(int32_t order_a, const char* id_a, int32_t order_b, const char* id_b)
+{
+    return order_a > order_b || (order_a == order_b && strncmp(id_a, id_b, sizeof RowRecord::id) > 0);
+}
+
 // Vanilla rows first (they hold orders 0, 1, 2), then the rows another mod added itself (`lead` is the list's count
 // before the framework's rows: 3, or more when another mod set its own), then framework rows by order, then by id. A
 // row order below 3 still comes after them: the framework never moves rows it doesn't own.
@@ -42,8 +48,7 @@ inline CellMap MapCells(const RowRecord* rows, int row_count, int lead = kVanill
         while (b >= 0) {
             const RowRecord& p = rows[picked[b]];
             const RowRecord& q = rows[x];
-            const bool after = p.order > q.order || (p.order == q.order && strncmp(p.id, q.id, sizeof p.id) > 0);
-            if (!after) break;
+            if (!RowAfter(p.order, p.id, q.order, q.id)) break;
             picked[b + 1] = picked[b];
             --b;
         }
@@ -53,11 +58,13 @@ inline CellMap MapCells(const RowRecord* rows, int row_count, int lead = kVanill
     return map;
 }
 
-// Layouts (owner's decision, closed 2026-12-03): 3 rows vanilla; 4 rows squeezed into the vanilla height; from 5 rows
-// the same squeeze with 4 visible, and the list scrolls, however many rows mods add. When another mod has set the
-// count itself, its layout stays (LayoutForeign): the framework's rows follow its rows and take its spacing and
-// scale (owner, 2026-12-04: append, don't step aside).
-enum Layout : int { LayoutVanilla = 0, LayoutSqueezed = 1, LayoutForeign = 2 };
+// Layouts. 3 rows: vanilla. More (owner, 2026-12-04): the left column makes room (the Attributes in two columns, the
+// Materia block moved down onto them) and the list shows as many rows as fit at the normal pitch, scrolling only past
+// that (LayoutRoomy). If the room can't be made, the 2026-12-03 rule holds: rows squeezed into the vanilla height, 4
+// visible, scrolling past that (LayoutSqueezed). When another mod has set the count itself, its layout stays
+// (LayoutForeign): the framework's rows follow its rows and take its spacing and scale (owner, 2026-12-04: append,
+// don't step aside).
+enum Layout : int { LayoutVanilla = 0, LayoutSqueezed = 1, LayoutForeign = 2, LayoutRoomy = 3 };
 
 struct LayoutPlan {
     Layout layout;
@@ -73,11 +80,16 @@ constexpr float kCellPx = 58.0f;
 constexpr float kVanillaPitch = 49.0f;
 constexpr float kSqueezedPitch = 37.0f;     // 4 rows in the vanilla height (ML 1.0, proven in game on Epic)
 constexpr float kSqueezedIconScale = 0.82f;
-constexpr int kVisibleRows = 4;             // visible rows once there are more than 3
+constexpr int kVisibleRows = 4;             // visible rows once squeezed
 
-inline LayoutPlan PlanLayout(int cells)
+// rows_fit: the rows the rearranged left column has room for (0 when it couldn't be rearranged).
+inline LayoutPlan PlanLayout(int cells, int rows_fit = 0)
 {
     if (cells <= kVanillaRows) return {LayoutVanilla, cells, kVanillaRows, kVanillaPitch, 1.0f, false};
+    if (rows_fit > kVanillaRows) {
+        const int visible = cells < rows_fit ? cells : rows_fit;
+        return {LayoutRoomy, cells, visible, kVanillaPitch, 1.0f, cells > visible};
+    }
     return {LayoutSqueezed, cells, kVisibleRows, kSqueezedPitch, kSqueezedIconScale, cells > kVisibleRows};
 }
 

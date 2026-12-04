@@ -1,4 +1,4 @@
-/* rebirth_ui.h: Rebirth UI Framework (working name), public C ABI 1.0.
+/* rebirth_ui.h: Rebirth UI Framework (working name), public C ABI 1.2.
  *
  * Each mod links its own copy of the rebirth_ui static library. At runtime the copies in one game process find each
  * other and elect one active implementation (the highest version whose build checks pass); every client talks to it
@@ -18,7 +18,7 @@ extern "C" {
 #endif
 
 #define RUI_ABI_MAJOR 1
-#define RUI_ABI_MINOR 1
+#define RUI_ABI_MINOR 2
 
 typedef uint32_t RuiRow;   /* 0 = none */
 typedef uint32_t RuiPage;  /* 0 = none */
@@ -110,6 +110,22 @@ typedef struct RuiPageCallbacks {
 
 #define RUI_PAGE_NO_GAME_PRESS 1u
 
+/* 1.2: a row's entry on the gear chain, the curve of equipped gear beside the character (weapon, armour, accessory).
+ * The entry is the game's own chain entry: the icon from the entry's image sets, one line of text, and an optional
+ * row of materia sockets. Entries follow the curve in the rows' order, after the game's three and after any entry
+ * another mod added itself. */
+#define RUI_MAX_SOCKETS 8
+#define RUI_ALL_MEMBERS (-1)
+
+typedef struct RuiChainEntry {
+    uint32_t size;
+    RuiIcon icon;              /* RUI_ICON_IMAGE_SET: one of the entry icon's image sets, and its index */
+    const wchar_t* text;       /* the line beside the icon ("Ex-SOLDIER: First Class"), at most 63 characters */
+    int32_t socket_count;      /* 0: no socket row; at most RUI_MAX_SOCKETS */
+    uint32_t linked;           /* bit k: sockets 2k and 2k + 1 are linked */
+    const RuiIcon* sockets;    /* socket_count icons for what each socket holds (RUI_ICON_NONE: empty); may be null */
+} RuiChainEntry;
+
 typedef struct RuiApi {
     uint32_t size;
     uint16_t major, minor;
@@ -134,6 +150,10 @@ typedef struct RuiApi {
     /* 1.1. Game thread: moves the category list's highlight to the row (it runs the row's select). RUI_E_STATE when the
      * list isn't showing the row, or when the row's select didn't run (the row isn't focused). */
     RuiResult (*focus_row)(RuiRow row);
+    /* 1.2. Any thread: the row's chain entry for one member (0-7) or RUI_ALL_MEMBERS; a null entry removes it. A row
+     * has no entry until it sets one. The chain shows the change at the screen's next update (member switch, list
+     * navigation, a key). RUI_E_ARGS: not the client's row, a bad member, or an entry the chain can't show. */
+    RuiResult (*set_chain_entry)(RuiRow row, int32_t member, const RuiChainEntry* entry);
 } RuiApi;
 
 /* Joins the process registry, takes part in the election and returns the API, or null when the framework is off for

@@ -21,13 +21,21 @@
 //   recorded the first time and put back before the game sets the cell up for another row.
 // - Calls from blueprint bytecode (FFrame::Code set), the item list's hooks and anything outside the map go to the
 //   game unchanged.
+// - The layout (1.2): with mod rows, the left column makes room (rui_left.cpp: the Attributes in two columns, the
+//   Attributes and Materia moved down) and the list shows the rows that fit at the normal pitch, scrolling past that.
+//   If the room can't be made, the rows squeeze as before. Back to 3 rows, everything goes back.
+// - After the refresh, a select or press on the list, and a key the window got: the Attributes columns are kept and
+//   the gear chain's entries follow the member and the rows (rui_chain.cpp).
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <string.h>
 #include "rui_screen.h"
 #include "rui_internal.h"
+#include "rui_chain.h"
 #include "rui_game.h"
+#include "rui_left.h"
+#include "rui_probe.h"
 #include "rui_rows.h"
 
 namespace rui {
@@ -37,6 +45,25 @@ const char* const kIconImageNames[layout::kIconCount] = {
     "Icon_WeaponCore", "Icon_BaseStatus", "Icon_PageCategory", "Icon_Other", "Icon_CoreSkill", "Icon_ItemList",
     "Icon_Currency", "Icon_Override",
 };
+
+void ShowIconImage(void* icon_item, const char* image_set, int32_t index)
+{
+    const GameOps& g = Game();
+    for (int k = 0; icon_item && k < layout::kIconCount; ++k) {
+        void* image = ReadPtr(icon_item, layout::kIconImages + 8u * uint32_t(k));
+        if (!image) continue;
+        const bool want = image_set && strcmp(kIconImageNames[k], image_set) == 0;
+        g.set_visibility(image, want ? VisHitTestInvisible : VisCollapsed);
+        if (want) g.set_selected_index(image, index);
+    }
+}
+
+int32_t WindowMember(const void* window)
+{
+    int32_t m = 0;
+    if (!ReadI32(window, layout::kWindowMember, &m) || m < 0 || m >= kMaxMembers) return 0;
+    return m;
+}
 
 namespace {
 
@@ -80,6 +107,8 @@ struct ScreenState {
     uint32_t return_handle;          // the row the highlight goes back to at the game's next non-navigation select
     int32_t cell_records;
     CellRecord cells[kCellRecords];
+    LeftState left;                  // the left column, rearranged for a long list (1.2)
+    ChainState chain;                // the framework's gear chain entries (1.2)
 };
 static_assert(sizeof(ScreenState) <= sizeof(Registry::impl_state), "screen state must fit impl_state");
 
@@ -94,28 +123,6 @@ ScreenState* State(Registry* r)
     return st;
 }
 
-bool ReadU8(const void* object, uint32_t offset, uint8_t* out)
-{
-    if (!object) return false;
-    __try {
-        *out = *(static_cast<const volatile uint8_t*>(object) + offset);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-bool ReadI32(const void* object, uint32_t offset, int32_t* out)
-{
-    if (!object) return false;
-    __try {
-        *out = *reinterpret_cast<const volatile int32_t*>(static_cast<const uint8_t*>(object) + offset);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
 bool WriteI32(void* object, int32_t value)
 {
     if (!object) return false;
@@ -127,23 +134,7 @@ bool WriteI32(void* object, int32_t value)
     }
 }
 
-bool ReadMargin(const void* object, uint32_t offset, Margin* out)
-{
-    if (!object) return false;
-    __try {
-        memcpy(out, static_cast<const uint8_t*>(object) + offset, sizeof *out);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-int32_t Member(const void* window)
-{
-    int32_t m = 0;
-    if (!ReadI32(window, layout::kWindowMember, &m) || m < 0 || m >= kMaxMembers) return 0;
-    return m;
-}
+bool ReadMargin(const void* object, uint32_t offset, Margin* out) { return ReadBytes(object, offset, out, sizeof *out); }
 
 // A copy of the row a cell shows, as the registry has it now, if the cell still shows that row.
 bool CopyRow(Registry* r, const ScreenState* st, int cell, RowRecord* out)
@@ -303,16 +294,8 @@ void Paint(void* cell, const RowRecord& rec, int32_t member)
     const GameOps& g = Game();
     const wchar_t* text = rec.value[member][0] ? rec.value[member] : rec.header;
     if (void* t = ReadPtr(cell, layout::kCellText)) g.set_text(t, text);
-    if (rec.icon_kind == RUI_ICON_IMAGE_SET && rec.icon_name[0]) {
-        void* icon = ReadPtr(cell, layout::kCellIcon);
-        for (int k = 0; icon && k < layout::kIconCount; ++k) {
-            void* image = ReadPtr(icon, layout::kIconImages + 8u * uint32_t(k));
-            if (!image) continue;
-            const bool want = strcmp(kIconImageNames[k], rec.icon_name) == 0;
-            g.set_visibility(image, want ? VisHitTestInvisible : VisCollapsed);
-            if (want) g.set_selected_index(image, rec.icon_index);
-        }
-    }
+    if (rec.icon_kind == RUI_ICON_IMAGE_SET && rec.icon_name[0])
+        ShowIconImage(ReadPtr(cell, layout::kCellIcon), rec.icon_name, rec.icon_index);
     // the accessory row's "not used" counter and lock mark don't belong on a mod row
     if (void* w = ReadPtr(cell, layout::kCellNotUsed)) g.set_visibility(w, VisCollapsed);
     if (void* w = ReadPtr(cell, layout::kCellLock)) g.set_visibility(w, VisCollapsed);
@@ -338,7 +321,7 @@ void PaintCell(Registry* r, ScreenState* st, int cell_index, void* cell, int32_t
 void RepaintChanged(Registry* r, ScreenState* st)
 {
     if (!st->box) return;
-    const int32_t member = Member(st->window);
+    const int32_t member = WindowMember(st->window);
     for (int i = 0; i < st->map.count; ++i) {
         RowRecord rec;
         if (!CopyRow(r, st, i, &rec) || rec.value_seq == st->painted_seq[i]) continue;
@@ -382,17 +365,6 @@ void RestorePrompts(ScreenState* st, void* window)
     if (void* remove = ReadPtr(list, layout::kListRemove)) Game().set_visibility(remove, st->saved_remove_vis);
     if (void* automatic = ReadPtr(list, layout::kListAutoSetting)) Game().set_visibility(automatic, st->saved_auto_vis);
     st->prompts_hidden = 0;
-}
-
-bool ReadBytes(const void* object, uint32_t offset, void* out, size_t size)
-{
-    if (!object) return false;
-    __try {
-        memcpy(out, static_cast<const uint8_t*>(object) + offset, size);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
 }
 
 // Read only, once per session: the category box's scroll bar settings beside those of the game's item list on the same
@@ -506,21 +478,32 @@ void CountChanged(Registry* r, ScreenState* st, int32_t now)
     Log("the category list's count went from %d to %d after the framework's refresh: another mod set it later; the "
         "framework's rows are off until the next refresh", st->count_set, now);
     RestorePrompts(st, st->window);
-    SetFocus(r, st, -1, Member(st->window));
+    SetFocus(r, st, -1, WindowMember(st->window));
     st->box = nullptr;
     st->map.count = 0;
 }
 
-}  // namespace
+// After the game's own work on the screen: the Attributes columns and the chain follow the member and the rows.
+void Upkeep(Registry* r, ScreenState* st, void* window)
+{
+#ifdef RUI_DEV_PROBE
+    ProbeScreen(window, WindowMember(window));
+#endif
+    LeftKeepColumns(&st->left, window);
+    ChainUpdate(r, &st->chain, window);
+}
 
-void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
+void RefreshCategories(Registry* r, void* window, void* original)
 {
     if (original) reinterpret_cast<RefreshFn>(original)(window);
+#ifdef RUI_DEV_PROBE
+    ProbeScreen(window, WindowMember(window));     // the game's own layout, before the framework's
+#endif
     void* box = ReadPtr(ReadPtr(window, layout::kWindowCategoryList), layout::kListBox);
     int32_t count = -1;
     if (!box || !ReadI32(box, layout::kBoxItemCount, &count)) return;
     ScreenState* st = State(r);
-    if (st->window) SetFocus(r, st, -1, Member(st->window));   // the refresh rebuilds the cells
+    if (st->window) SetFocus(r, st, -1, WindowMember(st->window));   // the refresh rebuilds the cells
     st->window = window;
     if (!st->have_vanilla_padding && count == kVanillaRows && ReadMargin(box, layout::kBoxSlotPadding, &st->vanilla_padding))
         st->have_vanilla_padding = 1;
@@ -550,6 +533,7 @@ void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
 
     if (count != kVanillaRows) {
         // Another mod owns rows 4 to `count`, in its own layout: the framework's rows follow, and it adds only the count.
+        LeftRestore(&st->left, window);
         int32_t desired = 0;
         ReadI32(box, layout::kBoxDesiredCount, &desired);
         if (count != st->foreign_count) {
@@ -572,8 +556,16 @@ void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
     }
 
     st->foreign_count = 0;
-    const LayoutPlan plan = PlanLayout(map.count);
-    if (st->have_vanilla_padding && (plan.layout == LayoutSqueezed || st->plan.layout == LayoutSqueezed)) {
+    // More rows than the game's: the left column makes room for them at the normal pitch, or they squeeze.
+    int fit = 0;
+    if (map.count > kVanillaRows && st->have_vanilla_padding)
+        fit = RowsThatFit(kVanillaRows, LeftMakeRoom(&st->left, window), kVanillaPitch);
+    const LayoutPlan plan = PlanLayout(map.count, fit);
+    if (plan.layout != LayoutRoomy) LeftRestore(&st->left, window);
+    LeftGrowList(&st->left, window,
+                 plan.layout == LayoutRoomy ? float(plan.desired_count - kVanillaRows) * kVanillaPitch : 0.0f);
+    const auto ours = [](Layout l) { return l == LayoutSqueezed || l == LayoutRoomy; };
+    if (st->have_vanilla_padding && (ours(plan.layout) || ours(st->plan.layout))) {
         Margin padding = st->vanilla_padding;
         if (plan.layout == LayoutSqueezed) padding.bottom = -(kCellPx - plan.row_pitch);
         g.set_padding(box, padding);
@@ -595,7 +587,7 @@ void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
     st->count_set = plan.item_count;
 }
 
-void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* result, void* original)
+void ExecCategory(Registry* r, int32_t slot, void* context, void* stack, void* result, void* original)
 {
     auto call = [&] { if (original) reinterpret_cast<ExecFn>(original)(context, stack, result); };
     if (slot < SlotCategorySetup || slot > SlotCategoryMeasure || !stack) { call(); return; }
@@ -608,7 +600,7 @@ void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* res
     int32_t index = -1;
     if (!st->box || !ReadI32(index_at, 0, &index) || index < 0 || index >= st->map.count) { call(); return; }
     st->window = context;
-    const int32_t member = Member(context);
+    const int32_t member = WindowMember(context);
     const Cell cell = st->map.cells[index];
     const bool squeezed = st->plan.layout == LayoutSqueezed;
     const bool foreign = st->plan.layout == LayoutForeign;
@@ -724,6 +716,23 @@ void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* res
     }
 }
 
+}  // namespace
+
+void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
+{
+    RefreshCategories(r, window, original);
+    ScreenState* st = State(r);
+    if (st->window == window) Upkeep(r, st, window);
+}
+
+void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* result, void* original)
+{
+    ExecCategory(r, slot, context, stack, result, original);
+    if (slot != SlotCategorySelect && slot != SlotCategoryPress) return;
+    ScreenState* st = State(r);
+    if (st->window == context) Upkeep(r, st, context);
+}
+
 // A key the window gets while a framework row has the highlight (Set Materia, a member switch, Back): the game's next
 // select that isn't the list's own navigation goes back to that row.
 void* ScreenKeyDown(Registry* r, int32_t, void* window, void* reply, const void* geometry, const void* event, void* original)
@@ -731,7 +740,9 @@ void* ScreenKeyDown(Registry* r, int32_t, void* window, void* reply, const void*
     ScreenState* st = State(r);
     if (st->box && st->window == window && st->focused >= 0 && st->focused < st->map.count)
         st->return_handle = st->handles[st->focused];
-    return original ? reinterpret_cast<KeyDownFn>(original)(window, reply, geometry, event) : reply;
+    void* handled = original ? reinterpret_cast<KeyDownFn>(original)(window, reply, geometry, event) : reply;
+    if (st->window == window) Upkeep(r, st, window);    // a member switch, View More, ... (keys the game took)
+    return handled;
 }
 
 void ScreenAdopt(Registry* r) { State(r); }

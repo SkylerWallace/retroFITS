@@ -42,7 +42,13 @@ RuiResult RegisterRow(Registry* r, int32_t client, const RuiRowSpec* spec, RuiRo
     }
     if (free_slot < 0) { UnlockRegistry(r); return RUI_E_FULL; }
     RowRecord& row = r->rows[free_slot];
+    ChainRecord* chain = row.chain;     // the slot's block outlives its rows: the new row starts without entries
     memset(&row, 0, sizeof row);
+    if (chain) {
+        memset(chain->members, 0, sizeof chain->members);
+        InterlockedIncrement(&chain->seq);
+        row.chain = chain;
+    }
     row.client = client;
     row.order = spec->order;
     row.enabled_mask = 0xffffffffu;
@@ -111,6 +117,63 @@ RuiResult SetRowEnabled(Registry* r, int32_t client, RuiRow handle, int32_t memb
     InterlockedIncrement(&r->rows[slot].value_seq);
     UnlockRegistry(r);
     ScreenRowValueChanged(r, slot);
+    return RUI_OK;
+}
+
+// The slot's chain block, made on first use. Called with the registry lock held.
+ChainRecord* ChainBlock(RowRecord& row)
+{
+    if (row.chain) return row.chain;
+    auto* chain = static_cast<ChainRecord*>(VirtualAlloc(nullptr, sizeof(ChainRecord), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!chain) return nullptr;
+    chain->magic = kChainMagic;         // VirtualAlloc memory is zeroed
+    chain->size = sizeof(ChainRecord);
+    MemoryBarrier();
+    row.chain = chain;
+    return chain;
+}
+
+bool CopyChainIcon(ChainIcon* out, const RuiIcon& icon)
+{
+    memset(out, 0, sizeof *out);
+    if (icon.kind == RUI_ICON_NONE) return true;
+    if (icon.kind != RUI_ICON_IMAGE_SET || !icon.name || strlen(icon.name) >= sizeof out->name) return false;
+    out->kind = icon.kind;
+    out->index = icon.index;
+    CopyText(out->name, sizeof out->name, icon.name);
+    return true;
+}
+
+// The entry as the chain stores it, or false for one it can't show.
+bool MakeChainMember(const RuiChainEntry& e, ChainMemberRecord* out)
+{
+    memset(out, 0, sizeof *out);
+    if (e.size < offsetof(RuiChainEntry, sockets) + sizeof e.sockets) return false;
+    if (e.icon.kind != RUI_ICON_IMAGE_SET || !CopyChainIcon(&out->icon, e.icon)) return false;
+    if (e.socket_count < 0 || e.socket_count > kMaxSockets || !e.text || wcslen(e.text) >= 64) return false;
+    for (int k = 0; e.sockets && k < e.socket_count; ++k)
+        if (!CopyChainIcon(&out->sockets[k], e.sockets[k])) return false;
+    CopyWide(out->text, 64, e.text);
+    out->socket_count = e.socket_count;
+    out->linked = e.linked & ((1u << (kMaxSockets / 2)) - 1);
+    out->used = 1;
+    return true;
+}
+
+RuiResult SetChainEntry(Registry* r, int32_t client, RuiRow handle, int32_t member, const RuiChainEntry* entry)
+{
+    if (member != RUI_ALL_MEMBERS && (member < 0 || member >= kMaxMembers)) return RUI_E_ARGS;
+    ChainMemberRecord rec{};
+    if (entry && !MakeChainMember(*entry, &rec)) return RUI_E_ARGS;
+    LockRegistry(r);
+    int slot = -1;
+    if (!OwnsRow(r, client, handle, &slot)) { UnlockRegistry(r); return RUI_E_ARGS; }
+    ChainRecord* chain = ChainBlock(r->rows[slot]);
+    if (!chain) { UnlockRegistry(r); return RUI_E_FULL; }
+    for (int m = 0; m < kMaxMembers; ++m)
+        if (member == RUI_ALL_MEMBERS || member == m) chain->members[m] = rec;
+    InterlockedIncrement(&chain->seq);
+    UnlockRegistry(r);
     return RUI_OK;
 }
 
@@ -184,6 +247,7 @@ const Impl kImpl = {
     RefreshOverview, RefreshStats, Window, Disconnect,
     InstallHooks, OnExec, OnKeyDown, Adopt, OnCategoryRefresh,
     FocusRow,
+    SetChainEntry,
 };
 
 }  // namespace rui

@@ -279,6 +279,11 @@ RuiResult ApiFocusRow(RuiRow row)
     const Impl* impl = Active();
     return RUI_HAS(impl, focus_row) ? impl->focus_row(g_registry, g_client, row) : RUI_E_VERSION;
 }
+RuiResult ApiSetChainEntry(RuiRow row, int32_t member, const RuiChainEntry* entry)
+{
+    const Impl* impl = Active();
+    return RUI_HAS(impl, set_chain_entry) ? impl->set_chain_entry(g_registry, g_client, row, member, entry) : RUI_E_VERSION;
+}
 void* ApiWindow()
 {
     const Impl* impl = Active();
@@ -292,6 +297,7 @@ const RuiApi kApi = {
     ApiOpenPage, ApiSetPageRows, ApiSetPageInfo, ApiSetPageHeader, ApiSetPagePrompts, ApiSwallowKeys, ApiClosePage,
     ApiRefreshOverview, ApiRefreshStats, ApiWindow,
     ApiFocusRow,
+    ApiSetChainEntry,
 };
 
 }  // namespace

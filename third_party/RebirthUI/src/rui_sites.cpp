@@ -52,6 +52,11 @@ const BuildSites kSteam105Sites = {
         {0x03d37b35, 0x092034b0},  // VirtualScrollBox::SetSelectedIndex
         {0x03d37825, 0x09203438},  // VirtualScrollBox::RefreshItem
         {0x04ad49bd, 0x0927a638},  // Widget::SetRenderOpacity
+        {0x04ad4b0d, 0x0927a608},  // Widget::SetRenderTranslation
+        {0x03c10f49, 0x091fe730},  // EndCanvasPanelSlot::SetLayout
+        {0x03c11141, 0x091fe770},  // EndCanvasPanel::AddChildToCanvas
+        {0x04ad8d1d, 0x0927ab10},  // WidgetBlueprintLibrary::Create
+        {0x03d1de39, 0x09202ae0},  // EndStatusList::OnStatusListMeasureItem
     },
 };
 
@@ -87,6 +92,11 @@ const BuildSites kEpic105Sites = {
         {0x03d37b81, 0x09203498},  // VirtualScrollBox::SetSelectedIndex
         {0x03d37871, 0x09203440},  // VirtualScrollBox::RefreshItem
         {0x04ad4a69, 0x0927a618},  // Widget::SetRenderOpacity
+        {0x04ad4bb9, 0x0927a638},  // Widget::SetRenderTranslation
+        {0x03c10f95, 0x091fe710},  // EndCanvasPanelSlot::SetLayout
+        {0x03c1118d, 0x091fe750},  // EndCanvasPanel::AddChildToCanvas
+        {0x04ad8dc9, 0x0927ab08},  // WidgetBlueprintLibrary::Create
+        {0x03d1de85, 0x09202ac0},  // EndStatusList::OnStatusListMeasureItem
     },
 };
 

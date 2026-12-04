@@ -14,6 +14,8 @@ namespace rui {
 namespace {
 
 constexpr uint32_t kParmsSizeOffset = 0xB6;   // UFunction::ParmsSize (uint16)
+constexpr uint32_t kClassOffset = 0x10;       // UObjectBase::ClassPrivate
+constexpr uint32_t kOuterOffset = 0x20;       // UObjectBase::OuterPrivate: a UFunction's class
 
 using ProcessEventFn = void (*)(void* object, void* function, void* parms);
 
@@ -23,7 +25,9 @@ struct FStringView {
     int32_t max;
 };
 
-bool Invoke(void* object, int call, void* parms, uint16_t parms_size)
+// exact_class: the object must be of the function's own class, not a subclass or another class (for calls whose
+// native code writes the object's fields, where a lookalike class would take the write at the wrong place).
+bool Invoke(void* object, int call, void* parms, uint16_t parms_size, bool exact_class = false)
 {
     const BuildInfo* build = CurrentBuild();
     if (!object || !build || !build->sites || call < 0 || call >= kCallSites) return false;
@@ -34,6 +38,9 @@ bool Invoke(void* object, int call, void* parms, uint16_t parms_size)
         void* fn = *reinterpret_cast<void* volatile*>(base + s.calls[call].cache_rva);
         if (!fn) return false;
         if (*reinterpret_cast<const volatile uint16_t*>(static_cast<uint8_t*>(fn) + kParmsSizeOffset) != parms_size) return false;
+        if (exact_class && *reinterpret_cast<void* const volatile*>(static_cast<uint8_t*>(object) + kClassOffset) !=
+                               *reinterpret_cast<void* const volatile*>(static_cast<uint8_t*>(fn) + kOuterOffset))
+            return false;
         auto* const* vtable = *reinterpret_cast<void* const* const*>(object);
         if (reinterpret_cast<uint64_t>(vtable[s.process_event_slot]) != process_event) return false;
         reinterpret_cast<ProcessEventFn>(process_event)(object, fn, parms);
@@ -126,9 +133,50 @@ bool SetOpacity(void* widget, float opacity)
     return Invoke(widget, CallSetRenderOpacity, &parms, sizeof parms);
 }
 
+bool SetTranslation(void* widget, float x, float y)
+{
+    float parms[2] = {x, y};
+    return Invoke(widget, CallSetRenderTranslation, parms, sizeof parms);
+}
+
+// SetLayout(const FAnchorData&): ParmsSize 0x28.
+bool SetLayout(void* slot, const AnchorData& layout)
+{
+    AnchorData parms = layout;
+    return Invoke(slot, CallSlotSetLayout, &parms, sizeof parms, true);
+}
+
+// AddChildToCanvas(Content) -> UEndCanvasPanelSlot*: ParmsSize 0x10.
+void* AddToCanvas(void* panel, void* widget)
+{
+    struct { void* content; void* result; } parms{widget, nullptr};
+    return Invoke(panel, CallAddChildToCanvas, &parms, sizeof parms, true) ? parms.result : nullptr;
+}
+
+// UWidgetBlueprintLibrary::Create(WorldContextObject, WidgetType, OwningPlayer) -> UUserWidget*: ParmsSize 0x20. A
+// static function: its native code doesn't use the object it runs on, so it runs on the context (a widget of the
+// screen, with a ProcessEvent the table knows). No owning player: the game's first local player, as for its own menus.
+void* CreateWidget(void* context, void* widget_class)
+{
+    if (!widget_class) return nullptr;
+    struct { void* context; void* type; void* player; void* result; } parms{context, widget_class, nullptr, nullptr};
+    return Invoke(context, CallCreateWidget, &parms, sizeof parms) ? parms.result : nullptr;
+}
+
+// OnStatusListMeasureItem(CellIndex) -> FVector2D: ParmsSize 0xC.
+bool MeasureStatus(void* status_list, int32_t index, Vec2* size)
+{
+    struct { int32_t index; Vec2 result; } parms{index, {0.0f, 0.0f}};
+    static_assert(sizeof parms == 0xC, "OnStatusListMeasureItem parameters");
+    if (!Invoke(status_list, CallStatusMeasureItem, &parms, sizeof parms)) return false;
+    *size = parms.result;
+    return true;
+}
+
 const GameOps kRealOps = {SetText, SetVisibility, SetSelectedIndex, SetRenderScale, SetRenderPivot,
                           SetPadding, SetDesiredCount, ChildAt, SetItemCount, RefreshItems,
-                          SelectItem, RefreshItem, SetOpacity};
+                          SelectItem, RefreshItem, SetOpacity,
+                          SetTranslation, SetLayout, AddToCanvas, CreateWidget, MeasureStatus};
 const GameOps* g_ops = &kRealOps;
 
 }  // namespace
@@ -144,6 +192,17 @@ void* ReadPtr(const void* object, uint32_t offset)
         return *reinterpret_cast<void* const volatile*>(static_cast<const uint8_t*>(object) + offset);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
+    }
+}
+
+bool ReadBytes(const void* object, uint32_t offset, void* out, size_t size)
+{
+    if (!object) return false;
+    __try {
+        memcpy(out, static_cast<const uint8_t*>(object) + offset, size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
