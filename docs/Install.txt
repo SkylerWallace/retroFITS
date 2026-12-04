@@ -1,5 +1,6 @@
 retroFITS for FINAL FANTASY VII REBIRTH
-Supported game versions: Steam for Windows 1.004 and 1.005 (build 23447986)
+Supported game versions: Steam for Windows 1.004 and 1.005 (build 23447986),
+and 1.005 on the Epic Games Store (Windows)
 
 Common game locations
   Steam (Windows)

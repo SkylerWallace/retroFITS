@@ -23,7 +23,8 @@ if /i "%~1"=="--with-local-stock-recipes" (
 pushd "build" || exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /wd4191 /LD ^
     ..\src\retroFITS.cpp ..\src\CustomModelImport.cpp ..\src\DresscodeCatalog.cpp ^
-    ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp retroFITS.res %RETROFITS_STOCK_RESOURCE% ^
+    ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp ^
+    ..\src\AddressMap.cpp ..\src\third_party\rebirth_addr\rebirth_addr.cpp retroFITS.res %RETROFITS_STOCK_RESOURCE% ^
     /link bcrypt.lib runtimeobject.lib user32.lib windowsapp.lib /OUT:D3DCompiler_43.dll /IMPLIB:D3DCompiler_43.lib
 set "RETROFITS_RESULT=%errorlevel%"
 popd
