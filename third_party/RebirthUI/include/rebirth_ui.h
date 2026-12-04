@@ -1,0 +1,157 @@
+/* rebirth_ui.h: Rebirth UI Framework (working name), public C ABI 1.0.
+ *
+ * Each mod links its own copy of the rebirth_ui static library. At runtime the copies in one game process find each
+ * other and elect one active implementation (the highest version whose build checks pass); every client talks to it
+ * through this table. See docs/UI-FRAMEWORK-PROPOSAL.md.
+ *
+ * Rules: every struct starts with its size; a minor version only appends fields and table entries. Strings: UTF-8 for
+ * ids and key names, UTF-16 for text the player sees. Callbacks run on the game thread unless stated otherwise.
+ */
+#ifndef REBIRTH_UI_H
+#define REBIRTH_UI_H
+
+#include <stdint.h>
+#include <wchar.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RUI_ABI_MAJOR 1
+#define RUI_ABI_MINOR 1
+
+typedef uint32_t RuiRow;   /* 0 = none */
+typedef uint32_t RuiPage;  /* 0 = none */
+
+typedef enum RuiResult {
+    RUI_OK = 0,
+    RUI_E_VERSION = 1,   /* the active implementation doesn't have this entry */
+    RUI_E_ARGS = 2,
+    RUI_E_OFF = 3,       /* the framework is off (see status) */
+    RUI_E_DUPLICATE = 4, /* a row with this id exists */
+    RUI_E_THREAD = 5,
+    RUI_E_STATE = 6,
+    RUI_E_FULL = 7
+} RuiResult;
+
+typedef enum RuiReply { RUI_PASS = 0, RUI_HANDLED = 1, RUI_CLOSE = 2 } RuiReply;
+
+typedef enum RuiIconKind { RUI_ICON_NONE = 0, RUI_ICON_IMAGE_SET = 1, RUI_ICON_TEXTURE = 2, RUI_ICON_BORROWED = 3 } RuiIconKind;
+
+typedef struct RuiIcon {
+    uint32_t kind;     /* RuiIconKind */
+    const char* name;  /* "Icon_MateriaIcon", "/Game/...", "materia.weapon_skills" */
+    int32_t index;     /* image set: SelectedIndex */
+} RuiIcon;
+
+typedef struct RuiKey {
+    const char* name;  /* UE key name; "remove" = the game's Remove binding */
+    uint8_t repeat;
+} RuiKey;
+
+typedef struct RuiPrompt {
+    const char* key;
+    const wchar_t* label;
+} RuiPrompt;
+
+typedef struct RuiRowCallbacks {
+    uint32_t size;
+    void* user;
+    void (*on_refresh)(void* user, RuiRow row, int32_t member);
+    void (*on_focus)(void* user, RuiRow row, int32_t member, uint8_t focused);
+    /* RUI_HANDLED: nothing more happens. RUI_PASS: the game's press runs as for the accessory row, so the game opens its
+     * item list (for a page the client draws itself); when the game comes back to the list, the highlight returns to
+     * this row. A row without on_press does nothing when pressed. */
+    RuiReply (*on_press)(void* user, RuiRow row, int32_t member);
+    RuiReply (*on_key)(void* user, RuiRow row, int32_t member, const RuiKey* key);
+    /* Native clients, game thread: the row's cell after the framework set it up (text, icon, dimming). The framework
+     * restores only what it changed itself when the list reuses the cell for another row. (1.1) */
+    void (*on_setup_cell)(void* user, RuiRow row, int32_t member, void* cell);
+} RuiRowCallbacks;
+
+/* RuiRowSpec.flags */
+#define RUI_ROWSPEC_GAME_SELECT 1u  /* selecting the row runs the game's select as for the accessory row (its prompts and
+                                     * panels), then sets the row's header, instead of hiding the prompts */
+
+typedef struct RuiRowSpec {
+    uint32_t size;
+    const char* id;            /* stable, unique, reverse-domain: "caitgpt.materia-loadouts.loadouts" */
+    const wchar_t* header;     /* header bar text while highlighted, or L"$menu_..." */
+    RuiIcon icon;
+    int32_t order;             /* vanilla rows are 0, 1, 2; mods use bands of 100 */
+    const char* const* keys;   /* keys on_key wants while the row is highlighted; may be null */
+    int32_t key_count;
+    uint32_t flags;            /* RUI_ROWSPEC_* (1.1) */
+    RuiRowCallbacks cb;        /* last: it grows by size */
+} RuiRowSpec;
+
+#define RUI_ROW_DIMMED   1u
+#define RUI_ROW_EQUIPPED 2u
+#define RUI_ROW_NEW      4u
+
+typedef struct RuiPageRow {
+    const wchar_t* title;
+    const wchar_t* value;
+    RuiIcon icon;
+    uint32_t flags;
+} RuiPageRow;
+
+typedef struct RuiPageCallbacks {
+    uint32_t size;
+    void* user;
+    void (*on_select)(void* user, RuiPage page, int32_t index);
+    RuiReply (*on_press)(void* user, RuiPage page, int32_t index);
+    RuiReply (*on_back)(void* user, RuiPage page);
+    RuiReply (*on_key)(void* user, RuiPage page, const RuiKey* key);
+    void (*on_member)(void* user, RuiPage page, int32_t member);
+    void (*on_close)(void* user, RuiPage page);
+    void (*on_setup_cell)(void* user, RuiPage page, int32_t index, void* cell); /* native clients only */
+} RuiPageCallbacks;
+
+#define RUI_PAGE_NO_GAME_PRESS 1u
+
+typedef struct RuiApi {
+    uint32_t size;
+    uint16_t major, minor;
+    const char* (*status)(void);   /* "ok" or why the framework is off */
+    const char* (*version)(void);  /* "1.2.0 (from skylerwallace.retrofits)": the active implementation */
+    const char* (*build)(void);    /* "epic-1.005", "steam-1.005", or "" */
+    RuiResult (*register_row)(const RuiRowSpec* spec, RuiRow* out);
+    RuiResult (*unregister_row)(RuiRow row);
+    RuiResult (*set_row_value)(RuiRow row, int32_t member, const wchar_t* text);  /* any thread */
+    RuiResult (*set_row_enabled)(RuiRow row, int32_t member, uint8_t enabled);    /* any thread */
+    RuiResult (*set_row_prompts)(RuiRow row, const RuiPrompt* prompts, int32_t count);
+    RuiResult (*open_page)(RuiRow row, uint32_t flags, const RuiPageCallbacks* cb, RuiPage* out);
+    RuiResult (*set_page_rows)(RuiPage page, const RuiPageRow* rows, int32_t count, int32_t cursor);
+    RuiResult (*set_page_info)(RuiPage page, const wchar_t* title, const wchar_t* text);
+    RuiResult (*set_page_header)(RuiPage page, const wchar_t* text);
+    RuiResult (*set_page_prompts)(RuiPage page, const RuiPrompt* prompts, int32_t count);
+    RuiResult (*swallow_keys)(RuiPage page, const char* const* keys, int32_t count);
+    RuiResult (*close_page)(RuiPage page);
+    RuiResult (*refresh_overview)(void);
+    RuiResult (*refresh_stats)(int32_t member);
+    void* (*window)(void);         /* native clients, game thread only */
+    /* 1.1. Game thread: moves the category list's highlight to the row (it runs the row's select). RUI_E_STATE when the
+     * list isn't showing the row, or when the row's select didn't run (the row isn't focused). */
+    RuiResult (*focus_row)(RuiRow row);
+} RuiApi;
+
+/* Joins the process registry, takes part in the election and returns the API, or null when the framework is off for
+ * this process or the active implementation is older than min_minor. rui_last_error() says why. Never call from
+ * DllMain. client_id: the mod's stable id ("caitgpt.materia-loadouts"). */
+const RuiApi* rui_connect(uint16_t major, uint16_t min_minor, const char* client_id, const char* client_version);
+
+/* Drops this mod's rows; its callbacks are not called again. The module stays pinned. */
+void rui_disconnect(void);
+
+/* Why the last rui_connect returned null (this copy only). */
+const char* rui_last_error(void);
+
+/* This copy's own library version, "1.0.0". */
+const char* rui_library_version(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* REBIRTH_UI_H */

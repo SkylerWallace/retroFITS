@@ -1,0 +1,739 @@
+// Rows on Materia & Equipment's category list.
+//
+// - The count: the window's category refresh (vtable slot 151, wrapped) sets the list to 3 items and asks it to
+//   refresh. Right after it returns, the framework sets the layout (padding, desired count) for 3 + the mod rows and
+//   does the same two calls with the new count (SetItemCount, RefreshItems), before the list builds its cells.
+// - Another mod's rows: if the count after the game's refresh is N > 3, another mod set it and owns rows 4 to N. The
+//   framework's rows follow them (N + 1 on), in that mod's layout: the padding and visible rows stay as it left them,
+//   and the framework's icons take the scale of the rows before them (owner, 2026-12-04: append, don't step aside).
+//   If a mod changes the count after the framework's refresh, a larger count keeps the framework's rows (that mod
+//   appended after them) and a smaller one turns them off until the next refresh. Each is logged.
+// - Cells 0-2 are the game's rows, and another mod's cells are that mod's: they go down the chain unchanged. A mod row's cell is set up and measured as the
+//   accessory row (index 2), so it is the game's own cell, then painted with the row's text and icon. Selecting it
+//   skips the game's handler: the header bar shows the row's header, the prompts hide, and the client hears on_focus.
+//   Pressing it calls on_press.
+// - A row flagged RUI_ROWSPEC_GAME_SELECT runs the game's select as the accessory row instead (its prompts and panels),
+//   then gets its header. A press the client answers with RUI_PASS runs the game's press as the accessory row, so the
+//   game opens its item list.
+// - The highlight comes back: after a key on a framework row (Set Materia, a press, a member switch), the game's next
+//   select that isn't the list's own navigation (window state not 4) is turned back onto that row.
+// - The list reuses cells as it scrolls. What the framework changed on a cell (icon images, counter, lock, opacity) is
+//   recorded the first time and put back before the game sets the cell up for another row.
+// - Calls from blueprint bytecode (FFrame::Code set), the item list's hooks and anything outside the map go to the
+//   game unchanged.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <string.h>
+#include "rui_screen.h"
+#include "rui_internal.h"
+#include "rui_game.h"
+#include "rui_rows.h"
+
+namespace rui {
+
+const char* const kIconImageNames[layout::kIconCount] = {
+    "Icon_WeaponIcon", "Icon_ArmorIcon", "Icon_AccessoryIcon", "Icon_MateriaIcon", "Icon_CraftIcon", "Icon_Core",
+    "Icon_WeaponCore", "Icon_BaseStatus", "Icon_PageCategory", "Icon_Other", "Icon_CoreSkill", "Icon_ItemList",
+    "Icon_Currency", "Icon_Override",
+};
+
+namespace {
+
+using ExecFn = void (*)(void* context, void* stack, void* result);
+using KeyDownFn = void* (*)(void* window, void* reply, const void* geometry, const void* event);
+using RefreshFn = void (*)(void* window);
+
+constexpr uint32_t kStateMagic = 0x31524353u;   // "SCR1"
+constexpr int kAccessoryRow = 2;
+constexpr float kDimmedOpacity = 0.45f;          // a row set_row_enabled turned off (retroFITS's dimmed row)
+constexpr int kCellRecords = 16;
+
+// A cell the framework painted, as the game had set it up (as the accessory row) before the framework changed it.
+struct CellRecord {
+    void* cell;
+    uint8_t images[layout::kIconCount];
+    uint8_t not_used, lock;
+};
+
+struct ScreenState {
+    uint32_t magic;
+    int32_t focused;                 // the focused mod row's cell, or -1
+    void* window;
+    void* box;                       // the category box the last refresh counted
+    CellMap map;
+    LayoutPlan plan;
+    uint32_t handles[kMaxCells];     // the mod row each cell showed at the refresh (0 for the game's rows)
+    long painted_seq[kMaxCells];
+    Margin vanilla_padding;
+    uint8_t have_vanilla_padding;
+    uint8_t scaled;                  // cells were scaled down (scale them back once vanilla)
+    uint8_t prompts_hidden;
+    uint8_t saved_remove_vis;
+    uint8_t saved_auto_vis;
+    uint8_t foreign_logged;          // logged once: a count the framework can't place rows after
+    uint8_t scroll_probe_logged;     // logged once: the category box's scroll bar beside the item list's
+    uint8_t have_lead_scale;
+    float lead_scale;                // icon scale of the other mod's rows (LayoutForeign)
+    int32_t count_set;               // the list's count after the framework's refresh
+    int32_t foreign_count;           // the count another mod set (logged when it changes), or 0
+    uint32_t return_handle;          // the row the highlight goes back to at the game's next non-navigation select
+    int32_t cell_records;
+    CellRecord cells[kCellRecords];
+};
+static_assert(sizeof(ScreenState) <= sizeof(Registry::impl_state), "screen state must fit impl_state");
+
+ScreenState* State(Registry* r)
+{
+    auto* st = reinterpret_cast<ScreenState*>(r->impl_state);
+    if (st->magic != kStateMagic) {
+        memset(st, 0, sizeof *st);
+        st->magic = kStateMagic;
+        st->focused = -1;
+    }
+    return st;
+}
+
+bool ReadU8(const void* object, uint32_t offset, uint8_t* out)
+{
+    if (!object) return false;
+    __try {
+        *out = *(static_cast<const volatile uint8_t*>(object) + offset);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool ReadI32(const void* object, uint32_t offset, int32_t* out)
+{
+    if (!object) return false;
+    __try {
+        *out = *reinterpret_cast<const volatile int32_t*>(static_cast<const uint8_t*>(object) + offset);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool WriteI32(void* object, int32_t value)
+{
+    if (!object) return false;
+    __try {
+        *static_cast<volatile int32_t*>(object) = value;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool ReadMargin(const void* object, uint32_t offset, Margin* out)
+{
+    if (!object) return false;
+    __try {
+        memcpy(out, static_cast<const uint8_t*>(object) + offset, sizeof *out);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int32_t Member(const void* window)
+{
+    int32_t m = 0;
+    if (!ReadI32(window, layout::kWindowMember, &m) || m < 0 || m >= kMaxMembers) return 0;
+    return m;
+}
+
+// A copy of the row a cell shows, as the registry has it now, if the cell still shows that row.
+bool CopyRow(Registry* r, const ScreenState* st, int cell, RowRecord* out)
+{
+    if (cell < 0 || cell >= st->map.count) return false;
+    const int8_t row = st->map.cells[cell].row;
+    if (row < 0) return false;
+    LockRegistry(r);
+    const bool ok = r->rows[row].used && r->rows[row].handle == st->handles[cell];
+    if (ok) *out = r->rows[row];
+    UnlockRegistry(r);
+    return ok;
+}
+
+// A client callback that faults loses its callbacks for the session; the game and the other clients go on.
+void DropCallbacks(Registry* r, uint32_t handle, const char* what)
+{
+    LockRegistry(r);
+    for (auto& row : r->rows)
+        if (row.used && row.handle == handle) {
+            memset(&row.cb, 0, sizeof row.cb);
+            row.on_setup_cell = nullptr;
+            Log("row %s: %s faulted; its callbacks are off for this session", row.id, what);
+        }
+    UnlockRegistry(r);
+}
+
+// Client callbacks run on the game thread, without the registry lock, under SEH.
+bool SafeRefresh(void* fn, void* user, RuiRow row, int32_t member)
+{
+    __try {
+        reinterpret_cast<void (*)(void*, RuiRow, int32_t)>(fn)(user, row, member);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SafeFocus(void* fn, void* user, RuiRow row, int32_t member, uint8_t focused)
+{
+    __try {
+        reinterpret_cast<void (*)(void*, RuiRow, int32_t, uint8_t)>(fn)(user, row, member, focused);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SafePress(void* fn, void* user, RuiRow row, int32_t member, RuiReply* reply)
+{
+    __try {
+        *reply = reinterpret_cast<RuiReply (*)(void*, RuiRow, int32_t)>(fn)(user, row, member);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SafeSetupCell(void* fn, void* user, RuiRow row, int32_t member, void* cell)
+{
+    __try {
+        reinterpret_cast<void (*)(void*, RuiRow, int32_t, void*)>(fn)(user, row, member, cell);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void CallRefresh(Registry* r, const RowRecord& rec, int32_t member)
+{
+    if (rec.cb.on_refresh && !SafeRefresh(rec.cb.on_refresh, rec.cb.user, rec.handle, member))
+        DropCallbacks(r, rec.handle, "on_refresh");
+}
+
+void CallFocus(Registry* r, const RowRecord& rec, int32_t member, uint8_t focused)
+{
+    if (rec.cb.on_focus && !SafeFocus(rec.cb.on_focus, rec.cb.user, rec.handle, member, focused))
+        DropCallbacks(r, rec.handle, "on_focus");
+}
+
+// The client's answer to a press; a row without on_press (or one that faults) handles it by doing nothing.
+RuiReply CallPress(Registry* r, const RowRecord& rec, int32_t member)
+{
+    RuiReply reply = RUI_HANDLED;
+    if (rec.cb.on_press && !SafePress(rec.cb.on_press, rec.cb.user, rec.handle, member, &reply)) {
+        DropCallbacks(r, rec.handle, "on_press");
+        reply = RUI_HANDLED;
+    }
+    return reply;
+}
+
+void CallSetupCell(Registry* r, const RowRecord& rec, int32_t member, void* cell)
+{
+    if (rec.on_setup_cell && !SafeSetupCell(rec.on_setup_cell, rec.cb.user, rec.handle, member, cell))
+        DropCallbacks(r, rec.handle, "on_setup_cell");
+}
+
+CellRecord* FindCellRecord(ScreenState* st, void* cell)
+{
+    for (int i = 0; i < st->cell_records; ++i)
+        if (st->cells[i].cell == cell) return &st->cells[i];
+    return nullptr;
+}
+
+// Before the framework first paints a cell: how the game set it up.
+void RecordCell(ScreenState* st, void* cell)
+{
+    if (!cell || FindCellRecord(st, cell)) return;
+    if (st->cell_records == kCellRecords) {
+        Log("more than %d cells painted: the oldest record is dropped", kCellRecords);
+        memmove(&st->cells[0], &st->cells[1], sizeof st->cells[0] * (kCellRecords - 1));
+        --st->cell_records;
+    }
+    CellRecord& rec = st->cells[st->cell_records++];
+    memset(&rec, 0, sizeof rec);
+    rec.cell = cell;
+    void* icon = ReadPtr(cell, layout::kCellIcon);
+    for (int k = 0; k < layout::kIconCount; ++k) {
+        rec.images[k] = VisCollapsed;
+        ReadU8(ReadPtr(icon, layout::kIconImages + 8u * uint32_t(k)), layout::kWidgetVisibility, &rec.images[k]);
+    }
+    rec.not_used = rec.lock = VisCollapsed;
+    ReadU8(ReadPtr(cell, layout::kCellNotUsed), layout::kWidgetVisibility, &rec.not_used);
+    ReadU8(ReadPtr(cell, layout::kCellLock), layout::kWidgetVisibility, &rec.lock);
+}
+
+// Before the game sets a cell up for one of its rows, or another mod's: what the framework changed goes back.
+void RestoreCell(ScreenState* st, void* cell)
+{
+    CellRecord* rec = cell ? FindCellRecord(st, cell) : nullptr;
+    if (!rec) return;
+    const GameOps& g = Game();
+    void* icon = ReadPtr(cell, layout::kCellIcon);
+    for (int k = 0; icon && k < layout::kIconCount; ++k)
+        if (void* image = ReadPtr(icon, layout::kIconImages + 8u * uint32_t(k))) g.set_visibility(image, rec->images[k]);
+    if (void* w = ReadPtr(cell, layout::kCellNotUsed)) g.set_visibility(w, rec->not_used);
+    if (void* w = ReadPtr(cell, layout::kCellLock)) g.set_visibility(w, rec->lock);
+    g.set_opacity(cell, 1.0f);
+    *rec = st->cells[--st->cell_records];
+}
+
+// The icon frame and icon, scaled about their centres (ML's squeezed rows).
+void ScaleCell(void* cell, float scale)
+{
+    const GameOps& g = Game();
+    void* parts[3] = {ReadPtr(cell, layout::kCellIcon), ReadPtr(cell, layout::kCellBaseBlue),
+                      ReadPtr(cell, layout::kCellBaseRing)};
+    for (void* w : parts) {
+        if (!w) continue;
+        g.set_render_pivot(w, 0.5f, 0.5f);
+        g.set_render_scale(w, scale, scale);
+    }
+}
+
+void Paint(void* cell, const RowRecord& rec, int32_t member)
+{
+    const GameOps& g = Game();
+    const wchar_t* text = rec.value[member][0] ? rec.value[member] : rec.header;
+    if (void* t = ReadPtr(cell, layout::kCellText)) g.set_text(t, text);
+    if (rec.icon_kind == RUI_ICON_IMAGE_SET && rec.icon_name[0]) {
+        void* icon = ReadPtr(cell, layout::kCellIcon);
+        for (int k = 0; icon && k < layout::kIconCount; ++k) {
+            void* image = ReadPtr(icon, layout::kIconImages + 8u * uint32_t(k));
+            if (!image) continue;
+            const bool want = strcmp(kIconImageNames[k], rec.icon_name) == 0;
+            g.set_visibility(image, want ? VisHitTestInvisible : VisCollapsed);
+            if (want) g.set_selected_index(image, rec.icon_index);
+        }
+    }
+    // the accessory row's "not used" counter and lock mark don't belong on a mod row
+    if (void* w = ReadPtr(cell, layout::kCellNotUsed)) g.set_visibility(w, VisCollapsed);
+    if (void* w = ReadPtr(cell, layout::kCellLock)) g.set_visibility(w, VisCollapsed);
+    const bool enabled = (rec.enabled_mask >> member) & 1u;
+    g.set_opacity(cell, enabled ? 1.0f : kDimmedOpacity);
+}
+
+void PaintCell(Registry* r, ScreenState* st, int cell_index, void* cell, int32_t member)
+{
+    RowRecord rec;
+    if (!CopyRow(r, st, cell_index, &rec)) return;
+    CallRefresh(r, rec, member);
+    if (!CopyRow(r, st, cell_index, &rec)) return;    // the client may have set its value just now
+    RecordCell(st, cell);
+    Paint(cell, rec, member);
+    st->painted_seq[cell_index] = rec.value_seq;
+    CallSetupCell(r, rec, member, cell);
+}
+
+// Rows whose value changed since they were painted, repainted from the game thread at the next list call.
+// With scrolling, child index and cell index differ: the list sets the row's cell up again (RefreshItem), through the
+// framework's setup.
+void RepaintChanged(Registry* r, ScreenState* st)
+{
+    if (!st->box) return;
+    const int32_t member = Member(st->window);
+    for (int i = 0; i < st->map.count; ++i) {
+        RowRecord rec;
+        if (!CopyRow(r, st, i, &rec) || rec.value_seq == st->painted_seq[i]) continue;
+        if (st->plan.scrolls) {
+            st->painted_seq[i] = rec.value_seq;
+            Game().refresh_item(st->box, i);
+        } else if (void* cell = Game().child_at(st->box, i)) {
+            Paint(cell, rec, member);
+            st->painted_seq[i] = rec.value_seq;
+            CallSetupCell(r, rec, member, cell);    // the client's own parts of the cell, as after a setup
+        }
+    }
+}
+
+int CellOf(const ScreenState* st, uint32_t handle)
+{
+    for (int i = 0; handle && i < st->map.count; ++i)
+        if (st->map.cells[i].row >= 0 && st->handles[i] == handle) return i;
+    return -1;
+}
+
+void HidePrompts(ScreenState* st, void* window)
+{
+    if (st->prompts_hidden) return;
+    void* list = ReadPtr(window, layout::kWindowCategoryList);
+    void* remove = ReadPtr(list, layout::kListRemove);
+    void* automatic = ReadPtr(list, layout::kListAutoSetting);
+    st->saved_remove_vis = VisVisible;
+    st->saved_auto_vis = VisVisible;
+    ReadU8(remove, layout::kWidgetVisibility, &st->saved_remove_vis);
+    ReadU8(automatic, layout::kWidgetVisibility, &st->saved_auto_vis);
+    if (remove) Game().set_visibility(remove, VisCollapsed);
+    if (automatic) Game().set_visibility(automatic, VisCollapsed);
+    st->prompts_hidden = 1;
+}
+
+void RestorePrompts(ScreenState* st, void* window)
+{
+    if (!st->prompts_hidden) return;
+    void* list = ReadPtr(window, layout::kWindowCategoryList);
+    if (void* remove = ReadPtr(list, layout::kListRemove)) Game().set_visibility(remove, st->saved_remove_vis);
+    if (void* automatic = ReadPtr(list, layout::kListAutoSetting)) Game().set_visibility(automatic, st->saved_auto_vis);
+    st->prompts_hidden = 0;
+}
+
+bool ReadBytes(const void* object, uint32_t offset, void* out, size_t size)
+{
+    if (!object) return false;
+    __try {
+        memcpy(out, static_cast<const uint8_t*>(object) + offset, size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Read only, once per session: the category box's scroll bar settings beside those of the game's item list on the same
+// screen, which scrolls. The scroll indicator the framework shows must be the game's own (owner, 2026-12-03); this says
+// what the category box already has.
+void LogScrollProbe(void* window, void* box)
+{
+    void* items = ReadPtr(ReadPtr(window, layout::kWindowEquipList), layout::kEquipListBox);
+    uint8_t a[layout::kBoxBarFieldsSize], b[layout::kBoxBarFieldsSize];
+    static uint8_t sa[layout::kBoxBarStyleSize], sb[layout::kBoxBarStyleSize];
+    if (!ReadBytes(box, layout::kBoxBarFields, a, sizeof a) || !ReadBytes(items, layout::kBoxBarFields, b, sizeof b) ||
+        !ReadBytes(box, layout::kBoxBarStyle, sa, sizeof sa) || !ReadBytes(items, layout::kBoxBarStyle, sb, sizeof sb)) {
+        Log("scroll probe: the item list's box can't be read");
+        return;
+    }
+    int diff = 0;
+    for (uint32_t i = 0; i < sizeof sa; i += 8) diff += memcmp(sa + i, sb + i, 8) != 0;
+    auto line = [](const char* who, const uint8_t* f) {
+        float tx, ty;
+        memcpy(&tx, f + 4, 4);
+        memcpy(&ty, f + 8, 4);
+        Log("scroll probe: %s: orientation %u, bar visibility %u, thickness %.1fx%.1f, always %u, position %u, page scroll %u, "
+            "key down %u", who, f[0], f[1], tx, ty, f[0xC], f[0xD], f[0x20], f[0x21]);
+    };
+    line("category box", a);
+    line("item list box", b);
+    Log("scroll probe: bar style: %d of %u qwords differ", diff, unsigned(sizeof sa / 8));
+}
+
+void SetFocus(Registry* r, ScreenState* st, int cell, int32_t member)
+{
+    if (st->focused == cell) return;
+    RowRecord rec;
+    if (st->focused >= 0 && CopyRow(r, st, st->focused, &rec)) CallFocus(r, rec, member, 0);
+    st->focused = cell;
+    if (cell >= 0 && CopyRow(r, st, cell, &rec)) CallFocus(r, rec, member, 1);
+}
+
+}  // namespace
+
+void ScreenRowsChanged(Registry*) {}            // takes effect at the game's next refresh of the list
+void ScreenRowValueChanged(Registry*, int) {}   // repainted at the next list call (RepaintChanged)
+
+void* ScreenWindow(Registry* r) { return State(r)->window; }
+
+bool ScreenFocusRow(Registry* r, uint32_t handle)
+{
+    ScreenState* st = State(r);
+    const int cell = st->box ? CellOf(st, handle) : -1;
+    if (cell < 0 || !Game().select_item(st->box, cell, true)) return false;
+    // The list's forced select runs the row's select through the framework's hook. If it didn't, the row isn't focused.
+    if (st->focused == cell) return true;
+    Log("focus_row: the list's select didn't reach row %d", cell + 1);
+    return false;
+}
+
+namespace {
+
+float IconScale(void* cell)
+{
+    float scale = 0.0f;
+    void* icon = ReadPtr(cell, layout::kCellIcon);
+    if (!icon || !ReadBytes(icon, layout::kWidgetRenderScale, &scale, sizeof scale)) return 0.0f;
+    return scale;
+}
+
+void Adopt(ScreenState* st, void* box, const CellMap& map, const LayoutPlan& plan, const RowRecord* rows)
+{
+    st->box = box;
+    st->map = map;
+    st->plan = plan;
+    for (int i = 0; i < kMaxCells; ++i) {
+        st->handles[i] = (i < map.count && map.cells[i].row >= 0) ? rows[map.cells[i].row].handle : 0;
+        st->painted_seq[i] = -1;
+    }
+}
+
+#ifdef RUI_DEV_SIMULATE_FOREIGN
+// Dev simulation, built only into the in-game test client F (tests/game_client): a mod that squeezes the list and adds
+// one row of its own after the game's, as Materia Loadouts' appended row would. It runs before the framework reads
+// the count, as a mod inside the framework's hook would. Its row is the game's accessory row with its own text.
+constexpr int kSimRow = kVanillaRows;
+constexpr wchar_t kSimText[] = L"Simulated mod row";
+
+int32_t SimForeignRefresh(ScreenState* st, void* box)
+{
+    const GameOps& g = Game();
+    if (st->have_vanilla_padding) {
+        Margin padding = st->vanilla_padding;
+        padding.bottom = -(kCellPx - kSqueezedPitch);
+        g.set_padding(box, padding);
+    }
+    g.set_desired_count(box, kVisibleRows);
+    g.set_item_count(box, kSimRow + 1);
+    g.refresh_items(box);
+    int32_t count = -1;
+    ReadI32(box, layout::kBoxItemCount, &count);
+    return count;
+}
+#endif
+
+// The list's count changed after the framework's refresh: another mod set it later.
+void CountChanged(Registry* r, ScreenState* st, int32_t now)
+{
+    if (now > st->count_set) {
+        Log("the category list's count went from %d to %d after the framework's refresh: another mod's rows follow the "
+            "framework's", st->count_set, now);
+        st->count_set = now;
+        return;
+    }
+    Log("the category list's count went from %d to %d after the framework's refresh: another mod set it later; the "
+        "framework's rows are off until the next refresh", st->count_set, now);
+    RestorePrompts(st, st->window);
+    SetFocus(r, st, -1, Member(st->window));
+    st->box = nullptr;
+    st->map.count = 0;
+}
+
+}  // namespace
+
+void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
+{
+    if (original) reinterpret_cast<RefreshFn>(original)(window);
+    void* box = ReadPtr(ReadPtr(window, layout::kWindowCategoryList), layout::kListBox);
+    int32_t count = -1;
+    if (!box || !ReadI32(box, layout::kBoxItemCount, &count)) return;
+    ScreenState* st = State(r);
+    if (st->window) SetFocus(r, st, -1, Member(st->window));   // the refresh rebuilds the cells
+    st->window = window;
+    if (!st->have_vanilla_padding && count == kVanillaRows && ReadMargin(box, layout::kBoxSlotPadding, &st->vanilla_padding))
+        st->have_vanilla_padding = 1;
+#ifdef RUI_DEV_SIMULATE_FOREIGN
+    if (count == kVanillaRows) count = SimForeignRefresh(st, box);
+#endif
+    st->box = nullptr;                  // until this refresh is planned
+    st->map.count = 0;
+    if (count < kVanillaRows || count > kMaxLeadCells) {
+        if (!st->foreign_logged) {
+            Log("the category list has %d items after the game's refresh: the framework can't place rows after that many, "
+                "none shown", count);
+            st->foreign_logged = 1;
+        }
+        return;
+    }
+    if (!st->scroll_probe_logged) {
+        st->scroll_probe_logged = 1;
+        LogScrollProbe(window, box);
+    }
+    static RowRecord rows[kMaxRows];    // game thread only
+    LockRegistry(r);
+    memcpy(rows, r->rows, sizeof rows);
+    UnlockRegistry(r);
+    const CellMap map = MapCells(rows, kMaxRows, count);
+    const GameOps& g = Game();
+
+    if (count != kVanillaRows) {
+        // Another mod owns rows 4 to `count`, in its own layout: the framework's rows follow, and it adds only the count.
+        int32_t desired = 0;
+        ReadI32(box, layout::kBoxDesiredCount, &desired);
+        if (count != st->foreign_count) {
+            Log("the category list has %d items after the game's refresh: another mod's %d row(s) come first, then the "
+                "framework's %d, in that mod's layout (%d visible)", count, count - kVanillaRows, map.count - count,
+                desired > 0 ? desired : count);
+            st->foreign_count = count;
+        }
+        Adopt(st, box, map, PlanForeign(map.count, desired), rows);
+        st->count_set = count;
+        if (map.count == count) return;
+        if (!g.set_item_count(box, map.count)) {
+            Log("SetItemCount(%d) could not be called; the list keeps the other mod's %d rows", map.count, count);
+            st->map.count = count;
+            return;
+        }
+        g.refresh_items(box);
+        st->count_set = map.count;
+        return;
+    }
+
+    st->foreign_count = 0;
+    const LayoutPlan plan = PlanLayout(map.count);
+    if (st->have_vanilla_padding && (plan.layout == LayoutSqueezed || st->plan.layout == LayoutSqueezed)) {
+        Margin padding = st->vanilla_padding;
+        if (plan.layout == LayoutSqueezed) padding.bottom = -(kCellPx - plan.row_pitch);
+        g.set_padding(box, padding);
+        g.set_desired_count(box, plan.desired_count);
+    }
+    Adopt(st, box, map, plan, rows);
+    st->count_set = kVanillaRows;
+    // Without the layout (padding unreadable), keep the game's 3 rows rather than overfill the list.
+    if (plan.layout == LayoutVanilla || !st->have_vanilla_padding) {
+        st->map.count = kVanillaRows;
+        return;
+    }
+    if (!g.set_item_count(box, plan.item_count)) {
+        Log("SetItemCount(%d) could not be called; the list keeps the game's 3 rows", plan.item_count);
+        st->map.count = kVanillaRows;
+        return;
+    }
+    g.refresh_items(box);
+    st->count_set = plan.item_count;
+}
+
+void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* result, void* original)
+{
+    auto call = [&] { if (original) reinterpret_cast<ExecFn>(original)(context, stack, result); };
+    if (slot < SlotCategorySetup || slot > SlotCategoryMeasure || !stack) { call(); return; }
+    auto* locals = static_cast<uint8_t*>(ReadPtr(stack, layout::kFrameLocals));
+    if (ReadPtr(stack, layout::kFrameCode) || !locals) { call(); return; }
+    ScreenState* st = State(r);
+    int32_t now = -1;
+    if (st->box && ReadI32(st->box, layout::kBoxItemCount, &now) && now != st->count_set) CountChanged(r, st, now);
+    int32_t* index_at = reinterpret_cast<int32_t*>(locals + (slot == SlotCategorySetup ? 8 : 0));
+    int32_t index = -1;
+    if (!st->box || !ReadI32(index_at, 0, &index) || index < 0 || index >= st->map.count) { call(); return; }
+    st->window = context;
+    const int32_t member = Member(context);
+    const Cell cell = st->map.cells[index];
+    const bool squeezed = st->plan.layout == LayoutSqueezed;
+    const bool foreign = st->plan.layout == LayoutForeign;
+    void* widget = slot == SlotCategorySetup ? ReadPtr(locals, 0) : nullptr;
+
+    // The row's select: the header, the prompts (hidden, or the game's for a GAME_SELECT row) and the client's focus.
+    auto select_row = [&](int c) {
+        RowRecord rec;
+        if (!CopyRow(r, st, c, &rec)) return;
+        if (rec.spec_flags & RUI_ROWSPEC_GAME_SELECT) {
+            RestorePrompts(st, context);
+            if (WriteI32(index_at, kAccessoryRow)) {
+                call();
+                WriteI32(index_at, index);
+            }
+        } else {
+            HidePrompts(st, context);
+        }
+        if (void* title = ReadPtr(context, layout::kWindowListTitle)) Game().set_text(title, rec.header);
+        SetFocus(r, st, c, member);
+    };
+
+    if (cell.row < 0) {                 // the game's row, or another mod's
+        if (slot == SlotCategorySelect && st->return_handle) {
+            uint8_t state = 0xff;
+            ReadU8(context, layout::kWindowState, &state);
+            const uint32_t back = st->return_handle;
+            st->return_handle = 0;
+            const int c = state == layout::kWindowStateCategories ? -1 : CellOf(st, back);
+            if (c >= 0) {
+                Log("the game came back to the list on row %d (window state %u): the highlight goes back to row %d",
+                    index + 1, state, c + 1);
+                Game().select_item(st->box, c, false);
+                select_row(c);
+                RepaintChanged(r, st);
+                return;
+            }
+        }
+        if (slot == SlotCategorySelect) {
+            RestorePrompts(st, context);
+            SetFocus(r, st, -1, member);
+        }
+        if (widget) RestoreCell(st, widget);
+        if (foreign && widget && st->scaled) ScaleCell(widget, 1.0f);   // a cell of ours, recycled: the other mod scales
+#ifdef RUI_DEV_SIMULATE_FOREIGN
+        if (foreign && index == kSimRow) {
+            if (!WriteI32(index_at, kAccessoryRow)) return;
+            call();
+            WriteI32(index_at, index);
+            if (widget) {
+                if (void* t = ReadPtr(widget, layout::kCellText)) Game().set_text(t, kSimText);
+                if (void* w = ReadPtr(widget, layout::kCellNotUsed)) Game().set_visibility(w, VisCollapsed);
+                if (void* w = ReadPtr(widget, layout::kCellLock)) Game().set_visibility(w, VisCollapsed);
+            }
+        } else {
+            call();
+        }
+        if (foreign && widget) ScaleCell(widget, kSqueezedIconScale);
+#else
+        call();
+#endif
+        if (widget && foreign) {
+            const float scale = IconScale(widget);
+            if (scale > 0.0f) {
+                st->lead_scale = scale;
+                st->have_lead_scale = 1;
+            }
+        } else if (widget && (squeezed || st->scaled)) {
+            ScaleCell(widget, squeezed ? st->plan.icon_scale : 1.0f);
+            st->scaled = squeezed;
+        }
+        if (slot == SlotCategorySelect) RepaintChanged(r, st);
+        return;
+    }
+
+    switch (slot) {
+    case SlotCategorySetup: {
+        if (!WriteI32(index_at, kAccessoryRow)) return;
+        call();
+        WriteI32(index_at, index);          // later hooks on this call see the row that was asked for
+        if (widget) {
+            PaintCell(r, st, index, widget, member);
+            const float scale = squeezed ? st->plan.icon_scale
+                              : (foreign && st->have_lead_scale) ? st->lead_scale : 1.0f;
+            if (scale != 1.0f || st->scaled) ScaleCell(widget, scale);
+            if (scale != 1.0f) st->scaled = 1;
+        }
+        break;
+    }
+    case SlotCategoryMeasure:
+        if (!WriteI32(index_at, kAccessoryRow)) return;
+        call();
+        WriteI32(index_at, index);
+        break;
+    case SlotCategorySelect:
+        st->return_handle = 0;              // the list's own navigation reached a framework row
+        select_row(index);
+        RepaintChanged(r, st);
+        break;
+    case SlotCategoryPress: {
+        RowRecord rec;
+        if (!CopyRow(r, st, index, &rec)) break;
+        if (CallPress(r, rec, member) == RUI_PASS) {
+            st->return_handle = rec.handle;     // the game opens its item list; the highlight comes back here
+            if (!WriteI32(index_at, kAccessoryRow)) break;
+            call();
+            WriteI32(index_at, index);
+        }
+        break;
+    }
+    default:
+        call();
+    }
+}
+
+// A key the window gets while a framework row has the highlight (Set Materia, a member switch, Back): the game's next
+// select that isn't the list's own navigation goes back to that row.
+void* ScreenKeyDown(Registry* r, int32_t, void* window, void* reply, const void* geometry, const void* event, void* original)
+{
+    ScreenState* st = State(r);
+    if (st->box && st->window == window && st->focused >= 0 && st->focused < st->map.count)
+        st->return_handle = st->handles[st->focused];
+    return original ? reinterpret_cast<KeyDownFn>(original)(window, reply, geometry, event) : reply;
+}
+
+void ScreenAdopt(Registry* r) { State(r); }
+
+}  // namespace rui
