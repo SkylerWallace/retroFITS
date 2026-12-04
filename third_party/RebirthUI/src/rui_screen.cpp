@@ -31,6 +31,7 @@
 #include <windows.h>
 #include <string.h>
 #include "rui_screen.h"
+#include "rui_page.h"      // pages: hooks into rui_page.cpp, each marked "pages:"
 #include "rui_internal.h"
 #include "rui_chain.h"
 #include "rui_game.h"
@@ -289,13 +290,20 @@ void ScaleCell(void* cell, float scale)
     }
 }
 
-void Paint(void* cell, const RowRecord& rec, int32_t member)
+void Paint(void* window, void* cell, const RowRecord& rec, int32_t member)
 {
     const GameOps& g = Game();
     const wchar_t* text = rec.value[member][0] ? rec.value[member] : rec.header;
     if (void* t = ReadPtr(cell, layout::kCellText)) g.set_text(t, text);
-    if (rec.icon_kind == RUI_ICON_IMAGE_SET && rec.icon_name[0])
+    if (rec.icon_kind == RUI_ICON_IMAGE_SET && rec.icon_name[0]) {
         ShowIconImage(ReadPtr(cell, layout::kCellIcon), rec.icon_name, rec.icon_index);
+    } else if (rec.icon_kind == RUI_ICON_BORROWED && rec.icon_name[0]) {
+        // pages: a borrowed icon (PageResolveIcon); an unresolved one keeps the game's
+        int set = -1;
+        int32_t shown = 0;
+        if (PageResolveIcon(window, rec.icon_kind, rec.icon_name, rec.icon_index, &set, &shown) && set >= 0)
+            ShowIconImage(ReadPtr(cell, layout::kCellIcon), kIconImageNames[set], shown);
+    }
     // the accessory row's "not used" counter and lock mark don't belong on a mod row
     if (void* w = ReadPtr(cell, layout::kCellNotUsed)) g.set_visibility(w, VisCollapsed);
     if (void* w = ReadPtr(cell, layout::kCellLock)) g.set_visibility(w, VisCollapsed);
@@ -310,7 +318,7 @@ void PaintCell(Registry* r, ScreenState* st, int cell_index, void* cell, int32_t
     CallRefresh(r, rec, member);
     if (!CopyRow(r, st, cell_index, &rec)) return;    // the client may have set its value just now
     RecordCell(st, cell);
-    Paint(cell, rec, member);
+    Paint(st->window, cell, rec, member);
     st->painted_seq[cell_index] = rec.value_seq;
     CallSetupCell(r, rec, member, cell);
 }
@@ -329,7 +337,7 @@ void RepaintChanged(Registry* r, ScreenState* st)
             st->painted_seq[i] = rec.value_seq;
             Game().refresh_item(st->box, i);
         } else if (void* cell = Game().child_at(st->box, i)) {
-            Paint(cell, rec, member);
+            Paint(st->window, cell, rec, member);
             st->painted_seq[i] = rec.value_seq;
             CallSetupCell(r, rec, member, cell);    // the client's own parts of the cell, as after a setup
         }
@@ -495,6 +503,7 @@ void Upkeep(Registry* r, ScreenState* st, void* window)
 
 void RefreshCategories(Registry* r, void* window, void* original)
 {
+    PageCategoryRefresh(r, window);     // pages: the overview is being built: a page left open closes
     if (original) reinterpret_cast<RefreshFn>(original)(window);
 #ifdef RUI_DEV_PROBE
     ProbeScreen(window, WindowMember(window));     // the game's own layout, before the framework's
@@ -703,12 +712,17 @@ void ExecCategory(Registry* r, int32_t slot, void* context, void* stack, void* r
     case SlotCategoryPress: {
         RowRecord rec;
         if (!CopyRow(r, st, index, &rec)) break;
-        if (CallPress(r, rec, member) == RUI_PASS) {
+        PageBeginPress(r, rec.handle, rec.client, context, member);     // pages: open_page is allowed in on_press
+        const RuiReply reply = CallPress(r, rec, member);
+        const bool page = PageEndPress(r);                               // pages: a page opened
+        if (reply == RUI_PASS || page) {
             st->return_handle = rec.handle;     // the game opens its item list; the highlight comes back here
-            if (!WriteI32(index_at, kAccessoryRow)) break;
-            call();
-            WriteI32(index_at, index);
+            if (WriteI32(index_at, kAccessoryRow)) {
+                call();
+                WriteI32(index_at, index);
+            }
         }
+        if (page) PageAfterGamePress(r, context);                        // pages: the page takes the game's list over
         break;
     }
     default:
@@ -725,9 +739,12 @@ void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
     if (st->window == window) Upkeep(r, st, window);
 }
 
+// pages: an open page sees every exec hook call first (the item list's are its own), and the header after the screen's
 void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* result, void* original)
 {
+    if (PageExec(r, slot, context, stack, result, original)) return;
     ExecCategory(r, slot, context, stack, result, original);
+    PageAfterExec(r, slot, context);
     if (slot != SlotCategorySelect && slot != SlotCategoryPress) return;
     ScreenState* st = State(r);
     if (st->window == context) Upkeep(r, st, context);
@@ -737,6 +754,8 @@ void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* res
 // select that isn't the list's own navigation goes back to that row.
 void* ScreenKeyDown(Registry* r, int32_t, void* window, void* reply, const void* geometry, const void* event, void* original)
 {
+    void* answered = nullptr;
+    if (PageKeyDown(r, window, reply, geometry, event, original, &answered)) return answered;   // pages: an open page's keys
     ScreenState* st = State(r);
     if (st->box && st->window == window && st->focused >= 0 && st->focused < st->map.count)
         st->return_handle = st->handles[st->focused];
@@ -746,5 +765,8 @@ void* ScreenKeyDown(Registry* r, int32_t, void* window, void* reply, const void*
 }
 
 void ScreenAdopt(Registry* r) { State(r); }
+
+// pages: a page's close sends the highlight back to its row at the game's next select
+void ScreenArmReturn(Registry* r, uint32_t handle) { State(r)->return_handle = handle; }
 
 }  // namespace rui

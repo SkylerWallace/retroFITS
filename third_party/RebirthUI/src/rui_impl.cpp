@@ -9,6 +9,7 @@
 #include "rui_internal.h"
 #include "rui_rows.h"
 #include "rui_screen.h"
+#include "rui_page.h"      // pages: the page entries (rui_page.cpp)
 
 namespace rui {
 namespace {
@@ -177,17 +178,49 @@ RuiResult SetChainEntry(Registry* r, int32_t client, RuiRow handle, int32_t memb
     return RUI_OK;
 }
 
-// Pages, prompts and stats come in the next milestones.
+// Row prompts come in a later milestone.
 RuiResult NotYet3(Registry*, int32_t, RuiRow, const RuiPrompt*, int32_t) { return RUI_E_STATE; }
-RuiResult OpenPage(Registry*, int32_t, RuiRow, uint32_t, const RuiPageCallbacks*, RuiPage*) { return RUI_E_STATE; }
-RuiResult SetPageRows(Registry*, int32_t, RuiPage, const RuiPageRow*, int32_t, int32_t) { return RUI_E_STATE; }
-RuiResult SetPageInfo(Registry*, int32_t, RuiPage, const wchar_t*, const wchar_t*) { return RUI_E_STATE; }
-RuiResult SetPageHeader(Registry*, int32_t, RuiPage, const wchar_t*) { return RUI_E_STATE; }
-RuiResult SetPagePrompts(Registry*, int32_t, RuiPage, const RuiPrompt*, int32_t) { return RUI_E_STATE; }
-RuiResult SwallowKeys(Registry*, int32_t, RuiPage, const char* const*, int32_t) { return RUI_E_STATE; }
-RuiResult ClosePage(Registry*, int32_t, RuiPage) { return RUI_E_STATE; }
-RuiResult RefreshOverview(Registry* r, int32_t) { ScreenRowsChanged(r); return RUI_OK; }
-RuiResult RefreshStats(Registry*, int32_t, int32_t) { return RUI_E_STATE; }
+
+// ---- pages: rui_page.cpp ----
+RuiResult OpenPage(Registry* r, int32_t client, RuiRow row, uint32_t flags, const RuiPageCallbacks* cb, RuiPage* out)
+{
+    return PageOpen(r, client, row, flags, cb, out);
+}
+RuiResult SetPageRows(Registry* r, int32_t client, RuiPage page, const RuiPageRow* rows, int32_t count, int32_t cursor)
+{
+    return PageSetRows(r, client, page, rows, count, cursor);
+}
+RuiResult SetPageInfo(Registry* r, int32_t client, RuiPage page, const wchar_t* title, const wchar_t* text)
+{
+    return PageSetInfo(r, client, page, title, text);
+}
+RuiResult SetPageHeader(Registry* r, int32_t client, RuiPage page, const wchar_t* text)
+{
+    return PageSetHeader(r, client, page, text);
+}
+RuiResult SetPagePrompts(Registry* r, int32_t client, RuiPage page, const RuiPrompt* prompts, int32_t count)
+{
+    return PageSetPrompts(r, client, page, prompts, count);
+}
+RuiResult SwallowKeys(Registry* r, int32_t client, RuiPage page, const char* const* keys, int32_t count)
+{
+    return PageSwallowKeys(r, client, page, keys, count);
+}
+RuiResult ClosePage(Registry* r, int32_t client, RuiPage page) { return PageClose(r, client, page); }
+// The rows show at the game's next build as before; on the game thread with the window up, the window's member select
+// also redraws the overview (and Attributes) now. Off the game thread, or without the window, it stays RUI_OK.
+RuiResult RefreshOverview(Registry* r, int32_t)
+{
+    ScreenRowsChanged(r);
+    const RuiResult res = PageRefreshMember(r, -1);
+    return res == RUI_E_THREAD || res == RUI_E_STATE ? RUI_OK : res;
+}
+RuiResult RefreshStats(Registry* r, int32_t, int32_t member)
+{
+    if (member < 0) return RUI_E_ARGS;
+    return PageRefreshMember(r, member);
+}
+// ---- end pages ----
 void* Window(Registry* r) { return ScreenWindow(r); }
 
 RuiResult FocusRow(Registry* r, int32_t client, RuiRow handle)
@@ -202,6 +235,7 @@ RuiResult FocusRow(Registry* r, int32_t client, RuiRow handle)
 
 void Disconnect(Registry* r, int32_t client)
 {
+    PageDisconnect(r, client);     // pages: the client's page closes first
     LockRegistry(r);
     for (auto& row : r->rows)
         if (row.used && row.client == client) row.used = 0;

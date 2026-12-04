@@ -126,6 +126,36 @@ typedef struct RuiChainEntry {
     const RuiIcon* sockets;    /* socket_count icons for what each socket holds (RUI_ICON_NONE: empty); may be null */
 } RuiChainEntry;
 
+/* Pages (1.2 implementation; the entries below were stubs before). A page lives in the game's own item list of
+ * Materia & Equipment, so its transition, scrolling, focus, party scene and LT/RT stay the game's.
+ *
+ * open_page: only inside the row's on_press (game thread); RUI_E_STATE elsewhere, RUI_E_ARGS for RUI_PAGE_NO_GAME_PRESS
+ *   (not supported). The framework then runs the game's press as for the accessory row, whatever on_press answers, and
+ *   takes the list over when the game has built it. A page may start with no rows. If the game doesn't open its list
+ *   (a busy moment), the page closes at once (on_close). One page at a time.
+ * Every other page entry: game thread only (RUI_E_THREAD otherwise), applies at once, RUI_E_ARGS for a page that is
+ *   closed or another client's.
+ * set_page_rows: up to 64 rows (RUI_E_FULL); the cursor is clamped and the list's selection moves to it (on_select is
+ *   not called for it). A row shows its title (Txt_Title), its value at the right (Txt_Num; none when empty), one image
+ *   set of the game's item icon (RUI_ICON_IMAGE_SET by name, or RUI_ICON_BORROWED "materia.weapon_skills"; any other
+ *   icon shows none), RUI_ROW_NEW the game's New mark, RUI_ROW_DIMMED 0.45 opacity. RUI_ROW_EQUIPPED shows nothing
+ *   yet. Every other part of the game's cell is hidden; the framework puts the cells back when the page closes.
+ * set_page_info: the info panel's title and text. set_page_header: the list title (the row's header comes back at close).
+ * set_page_prompts: RUI_E_STATE (the footer is one text the game writes itself; not supported yet).
+ * swallow_keys: up to 8 UE key names ("Gamepad_FaceButton_Left", "G"; case ignored, under 48 chars) answered Handled
+ *   while the page shows and reported to on_key (not repeats). Back is never swallowed: it goes to on_back.
+ * on_back: RUI_HANDLED keeps the page (go up a level); RUI_PASS or RUI_CLOSE closes it and the game's Back closes its
+ *   list. Repeats of Back are answered Handled without a call. A page without on_back closes on Back.
+ * on_press: RUI_CLOSE closes the page and hands the list back to the game (its own rows).
+ * on_member: the member changed (LT/RT), once per change. The game rebuilds its list for the member; the page takes it
+ *   back with the rows it has (or the ones on_member sets).
+ * on_close: always, once, however the page closed (Back, RUI_CLOSE, close_page, the window leaving its list).
+ *   After it the highlight goes back to the page's row. Not called after rui_disconnect.
+ * refresh_stats(member) / refresh_overview(): game thread with the window up: the window's own member select, which
+ *   redraws Attributes and the overview's gear rows (a page may be open). refresh_overview stays RUI_OK elsewhere (the
+ *   rows show at the game's next build, as in 1.0/1.1).
+ * A callback that faults turns the page's callbacks off (Back then closes it). */
+
 typedef struct RuiApi {
     uint32_t size;
     uint16_t major, minor;

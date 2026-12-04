@@ -58,6 +58,8 @@ const BuildSites kSteam105Sites = {
         {0x04ad8d1d, 0x0927ab10},  // WidgetBlueprintLibrary::Create
         {0x03d1de39, 0x09202ae0},  // EndStatusList::OnStatusListMeasureItem
     },
+    0x0907f4e0, 0x00dd8bb4,  // pages: Virtual_Back's FName (the key handler's compare at +0x7c), FReply::Handled
+    {0x03c63ea9, 0x091ff8f0},  // pages: EquipWindow::OnMemberListSelectedIndexChanged
 };
 
 // Epic 1.005: sha256 73d13281072fa54d8fdcae8323bd76dbf6c2662c37e0d3a2f2b61ac2eb60168c
@@ -98,6 +100,19 @@ const BuildSites kEpic105Sites = {
         {0x04ad8dc9, 0x0927ab08},  // WidgetBlueprintLibrary::Create
         {0x03d1de85, 0x09202ac0},  // EndStatusList::OnStatusListMeasureItem
     },
+    0x0907f4e0, 0x00dd8bb4,  // pages: Virtual_Back's FName (the key handler's compare at +0x7c), FReply::Handled
+    {0x03c63ef5, 0x091ff8d8},  // pages: EquipWindow::OnMemberListSelectedIndexChanged
+};
+
+// FReply::Handled's whole body (tools/find_sites.py REPLY_HANDLED; Materia Loadouts' ReplyHandledBytes).
+const uint8_t kReplyHandledBytes[126] = {
+    0x33, 0xC0, 0xC6, 0x01, 0x01, 0x48, 0x89, 0x41, 0x08, 0x48, 0x89, 0x41, 0x10, 0x88, 0x41, 0x20, 0x48, 0x89, 0x41,
+    0x28, 0x48, 0x89, 0x41, 0x30, 0x48, 0x89, 0x41, 0x38, 0x48, 0x89, 0x41, 0x40, 0x48, 0x89, 0x41, 0x48, 0x48, 0x89,
+    0x41, 0x50, 0x48, 0x89, 0x41, 0x58, 0x48, 0x89, 0x41, 0x60, 0x48, 0x89, 0x41, 0x68, 0x48, 0x89, 0x41, 0x70, 0x48,
+    0x89, 0x41, 0x78, 0x48, 0x89, 0x81, 0x80, 0x00, 0x00, 0x00, 0x48, 0x89, 0x81, 0x88, 0x00, 0x00, 0x00, 0x48, 0x89,
+    0x81, 0x90, 0x00, 0x00, 0x00, 0x48, 0x89, 0x81, 0x98, 0x00, 0x00, 0x00, 0x48, 0x89, 0x81, 0xA0, 0x00, 0x00, 0x00,
+    0x48, 0x89, 0x81, 0xA8, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xC1, 0x81, 0xA1, 0xB4, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF,
+    0xFF, 0xC7, 0x81, 0xB0, 0x00, 0x00, 0x00, 0x02, 0x07, 0x02, 0x00, 0xC3,
 };
 
 namespace {
@@ -238,6 +253,19 @@ bool CheckSitesAt(const uint8_t* base, const BuildSites& s, char* why, size_t wh
         if (!inside(s.calls[i].load_rva, 7) || !inside(s.calls[i].cache_rva, 8) ||
             !LoadsGlobal(base, s.calls[i].load_rva, s.calls[i].cache_rva))
             return Fail(why, why_size, "a widget function's constructor differs");
+    // pages: Virtual_Back's compare in the key handler, FReply::Handled, and the window's member select
+    const uint32_t cmp = s.key_handler_rva + kBackCompareOffset;
+    if (!inside(cmp, 7) || !inside(s.back_name_rva, 8) || !inside(s.reply_handled_rva, sizeof kReplyHandledBytes) ||
+        !inside(s.member_select.load_rva, 7) || !inside(s.member_select.cache_rva, 8))
+        return Fail(why, why_size, "a page site lies outside the image");
+    int32_t disp;
+    memcpy(&disp, base + cmp + 3, 4);
+    if (base[cmp] != 0x48 || base[cmp + 1] != 0x3B || base[cmp + 2] != 0x0D || int64_t(cmp) + 7 + disp != int64_t(s.back_name_rva))
+        return Fail(why, why_size, "the key handler's Virtual_Back compare differs");
+    if (memcmp(base + s.reply_handled_rva, kReplyHandledBytes, sizeof kReplyHandledBytes) != 0)
+        return Fail(why, why_size, "FReply::Handled's bytes differ");
+    if (!LoadsGlobal(base, s.member_select.load_rva, s.member_select.cache_rva))
+        return Fail(why, why_size, "the member select's constructor differs");
     if (why && why_size) why[0] = 0;
     return true;
 }

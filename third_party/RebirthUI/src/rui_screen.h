@@ -14,6 +14,7 @@ void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* res
 void* ScreenKeyDown(Registry* r, int32_t slot, void* window, void* reply, const void* geometry, const void* event, void* original);
 void ScreenCategoryRefresh(Registry* r, int32_t slot, void* window, void* original);
 void ScreenAdopt(Registry* r);
+void ScreenArmReturn(Registry* r, uint32_t handle);   // pages: the row the highlight goes back to
 
 // Game object layout this screen relies on (header dump; the same in both 1.005 builds).
 namespace layout {

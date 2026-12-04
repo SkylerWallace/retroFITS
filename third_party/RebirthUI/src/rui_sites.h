@@ -65,7 +65,15 @@ struct BuildSites {
     uint32_t process_event_slot;
     uint32_t process_event_rva;
     CallSiteRow calls[kCallSites];
+    // ---- pages (src/rui_page.cpp; appended) ----
+    uint32_t back_name_rva;       // Virtual_Back's FName global: the key handler's `cmp rcx, [rip+d]` at +0x7c
+    uint32_t reply_handled_rva;   // FReply::Handled (its whole body is checked)
+    CallSiteRow member_select;    // UEndEquipWindow::OnMemberListSelectedIndexChanged (refresh_stats, refresh_overview)
 };
+
+// Pages: where the key handler's Virtual_Back compare sits, and FReply::Handled's bytes (Materia Loadouts' native).
+constexpr uint32_t kBackCompareOffset = 0x7C;
+extern const uint8_t kReplyHandledBytes[126];
 
 extern const BuildSites kSteam105Sites;
 extern const BuildSites kEpic105Sites;
