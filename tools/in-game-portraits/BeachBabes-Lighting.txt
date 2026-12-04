@@ -1,0 +1,6 @@
+rfportrait_preset tifa-idle /BeachBabes/MetaData/tifa_beachbabe.tifa_beachbabe
+rfportrait_night_grade full
+rfportrait_light key 150 -80 180 24000 1 1 1
+rfportrait_light fill 165 35 158 8700 1 0.86 0.79
+rfportrait_light rim -115 75 205 0 1 1 1
+rfportrait_main_capture 25 2 2 rig 1 depth
