@@ -5823,7 +5823,17 @@ void KeepModifierPrompt() {
         return;
     }
     const auto visibility = ResolveNamedCall<std::uint8_t(*)(void*), kNamedGetWidgetVisibility>();
-    auto* button = FindWidget(prompt, "BtnRemove");
+    // Look BtnRemove up once per prompt widget instead of walking the tree by name every tick.
+    static std::uint64_t buttonPrompt{};
+    static std::uint64_t buttonWidget{};
+    auto* button = ResolveResolveWeakObject()(&buttonWidget);
+    if (!button || ResolveResolveWeakObject()(&buttonPrompt) != prompt) {
+        button = FindWidget(prompt, "BtnRemove");
+        if (button) {
+            ResolveSetWeakObject()(&buttonPrompt, prompt);
+            ResolveSetWeakObject()(&buttonWidget, button);
+        }
+    }
     if (player == keptPlayer && visibility(prompt) == kHitTestInvisible &&
         (!button || visibility(button) == kHitTestInvisible)) {
         return;
