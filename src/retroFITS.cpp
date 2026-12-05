@@ -6397,6 +6397,8 @@ void UpdateModifierPrompt(void* prompt, std::uint8_t player) {
     // when there is no accessory to remove. FITS needs both widgets visible.
     SetVisibility(Field<void*>(prompt, 0x3C8), kHitTestInvisible);
     SetVisibility(prompt, kHitTestInvisible);
+    // The accessory category collapses this button when no accessory is equipped.
+    SetVisibility(FindWidget(prompt, "BtnRemove"), kHitTestInvisible);
 }
 
 const materia_catalog::Entry* FindMateria(const std::wstring& id) {
