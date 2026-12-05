@@ -3,8 +3,8 @@
 MESH_COMPATIBILITY_LICENSE RCDATA "MeshCompatibility.LICENSE"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,1,1,0
- PRODUCTVERSION 0,1,1,0
+ FILEVERSION 0,2,0,0
+ PRODUCTVERSION 0,2,0,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS 0
  FILEOS VOS_NT_WINDOWS32
@@ -16,10 +16,10 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "Outfit system for FINAL FANTASY VII REBIRTH"
-            VALUE "FileVersion", "0.1.1"
+            VALUE "FileVersion", "0.2.0"
             VALUE "OriginalFilename", "D3DCompiler_43.dll"
             VALUE "ProductName", "retroFITS"
-            VALUE "ProductVersion", "0.1.1"
+            VALUE "ProductVersion", "0.2.0"
         END
     END
     BLOCK "VarFileInfo"
