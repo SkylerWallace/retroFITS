@@ -11,7 +11,7 @@ Common game locations
 
 Installation
 
-Close Rebirth and extract the release ZIP. Copy D3DCompiler_43.dll into
+Close Rebirth. Copy the downloaded D3DCompiler_43.dll into
 the game's End\Binaries\Win64 folder, next to ff7rebirth_.exe.
 If an earlier version of retroFITS or the Outfit Menu prototype is installed, replace its DLL.
 If another mod already uses that filename, keep its file in place.

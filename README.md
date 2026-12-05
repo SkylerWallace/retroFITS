@@ -2,6 +2,8 @@
 
 # retroFITS
 
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SkylerWallace/retroFITS/releases/latest/download/D3DCompiler_43.dll)
+
 retroFITS adds an outfit system to FINAL FANTASY VII REBIRTH. Open **Materia & Equipment**, select a party member, and choose **FITS** below Accessories to browse vanilla and modded outfits.
 
 <img src="docs/screenshots/main-menu.png" alt="FITS in the Materia &amp; Equipment menu" width="640">

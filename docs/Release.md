@@ -1,14 +1,8 @@
 # Standalone GitHub release
 
-Build from the repository root with `Build.cmd`. Package these files at the root of a ZIP named `retroFITS-<version>-win64.zip`.
+Build from the repository root with `Build.cmd`. Upload the DLL directly as a GitHub release asset.
 
-| File in ZIP | Source |
-| --- | --- |
-| `D3DCompiler_43.dll` | `build/D3DCompiler_43.dll` |
-| `Install.txt` | `docs/Install.txt` |
-| `MeshCompatibility.LICENSE` | `MeshCompatibility.LICENSE` |
-
-Keep the DLL filename as listed so Rebirth loads it. Put the tested game version and build number in the release notes. Verify that the ZIP expands to those three files and that the extracted DLL's SHA-256 matches the build. Before publishing, smoke-test the exact packaged DLL on the supported game build by loading a save and opening FITS in Materia & Equipment.
+Keep the asset filename `D3DCompiler_43.dll` so Rebirth loads it. Link to `docs/Install.txt` and `MeshCompatibility.LICENSE` in the release notes, and record the tested game version and build number. Verify that the downloaded DLL's SHA-256 matches the build. Before publishing, smoke-test the release DLL on the supported game build by loading a save and opening FITS in Materia & Equipment.
 
 Publish the Immersive Collection separately. Its Nexus Mods dependencies, sidecars, and portrait pack belong in the Collection distribution. The [Collection notes](../profiles/collection/README.md) describe its staging and packaging.
 

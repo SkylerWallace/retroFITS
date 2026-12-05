@@ -12,6 +12,8 @@ if not defined RETROFITS_VS (
 call "%RETROFITS_VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 exit /b 1
 if not exist "build" mkdir "build"
+rc /nologo /fo "build\retroFITS.res" "src\retroFITS.rc"
+if errorlevel 1 exit /b 1
 set "RETROFITS_STOCK_RESOURCE="
 if /i "%~1"=="--with-local-stock-recipes" (
     rc /nologo /fo "build\StockFitRecipes.res" "private\src\StockFitRecipes.rc"
@@ -21,7 +23,7 @@ if /i "%~1"=="--with-local-stock-recipes" (
 pushd "build" || exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /wd4191 /LD ^
     ..\src\retroFITS.cpp ..\src\CustomModelImport.cpp ..\src\DresscodeCatalog.cpp ^
-    ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp %RETROFITS_STOCK_RESOURCE% ^
+    ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp retroFITS.res %RETROFITS_STOCK_RESOURCE% ^
     /link bcrypt.lib runtimeobject.lib user32.lib windowsapp.lib /OUT:D3DCompiler_43.dll /IMPLIB:D3DCompiler_43.lib
 set "RETROFITS_RESULT=%errorlevel%"
 popd
