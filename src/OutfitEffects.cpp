@@ -207,10 +207,71 @@ std::vector<Materia> ReadMateria(const JsonArray& values) {
     return materia;
 }
 
+std::wstring ModularId(const JsonObject& object, const wchar_t* key) {
+    const auto value = Text(object, key, 64);
+    Require(!value.empty() && std::all_of(value.begin(), value.end(), [](wchar_t ch) {
+        return (ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') ||
+            ch == L'_' || ch == L'-';
+    }), "invalid modular outfit ID");
+    return value;
+}
+
+ModularOutfit ReadModular(const JsonObject& data, const dresscode_catalog::Outfit& outfit) {
+    CheckKeys(data, L"id", L"options", L"competingController");
+    ModularOutfit modular;
+    modular.id = ModularId(data, L"id");
+    if (data.HasKey(L"competingController")) {
+        modular.competingController = AssetPath(data, L"competingController");
+        const auto& appearance = outfit.AppearanceAsset();
+        const auto slash = appearance.find('/', 1);
+        Require(slash != appearance.npos &&
+            _strnicmp(appearance.c_str(), modular.competingController.c_str(), slash + 1) == 0,
+            "modular controller must belong to the outfit's mount");
+    }
+    const auto rows = data.GetNamedArray(L"options");
+    Require(rows.Size() > 0 && rows.Size() <= 32, "expected 1 to 32 modular outfit options");
+    for (const auto& row : rows) {
+        const auto option = row.GetObject();
+        CheckKeys(option, L"id", L"label", L"slot", L"materials");
+        ModularOption next{ModularId(option, L"id"), Text(option, L"label", 48),
+                           to_string(Text(option, L"slot", 128)), {}};
+        Require(!next.label.empty() && !next.slot.empty() &&
+            std::none_of(modular.options.begin(), modular.options.end(), [&](const auto& previous) {
+                return previous.id == next.id || _stricmp(previous.slot.c_str(), next.slot.c_str()) == 0;
+            }), "empty or duplicate modular outfit option");
+        if (option.HasKey(L"materials")) {
+            const auto materials = option.GetNamedArray(L"materials");
+            Require(materials.Size() >= 2 && materials.Size() <= 32, "expected 2 to 32 modular materials");
+            for (const auto& value : materials) {
+                const auto material = value.GetObject();
+                CheckKeys(material, L"id", L"label", L"asset");
+                const auto path = AssetPath(material, L"asset");
+                ModularMaterial choice{ModularId(material, L"id"), Text(material, L"label", 48),
+                                       std::wstring(path.begin(), path.end())};
+                Require(!choice.label.empty() &&
+                    std::none_of(next.materials.begin(), next.materials.end(), [&](const auto& previous) {
+                        return previous.id == choice.id;
+                    }), "empty or duplicate modular material");
+                next.materials.push_back(std::move(choice));
+            }
+        }
+        modular.options.push_back(std::move(next));
+    }
+    return modular;
+}
+
 void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& result) {
     CheckKeys(entry, L"match", L"registration", L"portrait", L"shopPortrait", L"description", L"stats", L"materia",
               L"acquisition", L"rarity", L"displayName", L"hidden", L"beachwear", L"progression", L"family",
-              L"passives", L"familyDefault");
+              L"passives", L"familyDefault", L"modular");
+    if (entry.HasKey(L"modular")) {
+        const auto modular = entry.GetNamedValue(L"modular");
+        result.modularResolved = true;
+        result.modular.reset();
+        if (modular.ValueType() != JsonValueType::Null) {
+            result.modular = ReadModular(modular.GetObject(), outfit);
+        }
+    }
     if (entry.HasKey(L"displayName")) {
         const auto name = entry.GetNamedValue(L"displayName");
         result.displayName = name.ValueType() == JsonValueType::Null

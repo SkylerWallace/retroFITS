@@ -1,10 +1,25 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dresscode_catalog {
+
+struct WardrobeSetting {
+    std::string key, label;
+    int number = 0;
+    bool hidden = false;
+};
+
+struct Wardrobe {
+    std::vector<WardrobeSetting> settings;
+    std::vector<std::pair<std::string, int>> slots;
+    std::vector<std::string> meshes, colors;
+    std::string colorKey, colorSlot, controller;
+};
 
 struct Outfit {
     std::uint8_t player;
@@ -19,6 +34,7 @@ struct Outfit {
     bool variantDefault = false;
     std::string variantParentAsset;
     std::string variantParentName;
+    std::shared_ptr<const Wardrobe> wardrobe;
 
     const std::string& AppearanceAsset() const {
         return actorPath.empty() ? meshPath : actorPath;
@@ -32,5 +48,6 @@ struct Outfit {
 // Reads the cooked registration directly and never instantiates its
 // FF7RML-dependent Blueprint class. Weapon registrations yield no outfits.
 std::vector<Outfit> Read(const std::vector<std::uint8_t>& package);
+void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe);
 
 }

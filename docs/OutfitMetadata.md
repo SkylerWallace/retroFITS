@@ -218,6 +218,18 @@ Selecting modded Beachwear uses the corresponding vanilla outfit for
 the story's matching check. The custom appearance is stored in the retroFITS
 sidecar for the save slot.
 
+## Modular appearance
+
+FITS reads authored wardrobe settings from the installed outfit's cooked RML configuration and companion Blueprint defaults. Supported settings include material-slot toggles and palettes for meshes listed by the author. FITS applies those choices directly, and palettes follow the pack's order.
+
+Add a `modular` object to an outfit entry to choose which slots appear or give them custom labels. Each option specifies a stable `id`, a display `label`, and the cooked mesh's material slot name in `slot`. An option with no `materials` is a Shown/Hidden toggle. To offer a palette, give each material an `id`, a `label`, and its cooked object path in `asset`. Put the default material first. A mesh slot supplies its name and current material. A palette also needs the list of alternate materials.
+
+The `modular.id` and option IDs identify saved selections in `retroFITS.ini`. Reuse these IDs across variants when they share the same choices. Keep material IDs stable when adding or reordering colors. A profile can use `"modular": null` to disable customization. The settings affect appearance and leave FIT ownership and equipment effects to the outfit's existing profile.
+
+Use Confirm on a setting to open its choices, move through the list to preview, and use Back to restore the committed value. retroFITS applies appearance settings to the gameplay model as its field outfit finishes loading. The optional `competingController` property identifies a Blueprint actor from the same outfit mount whose tick would otherwise reapply the original pack's appearance. Omit it for packs without their own wardrobe controller.
+
+Each mapping requires a supported native binding and the specified mesh slot. An unresolved binding disables modular controls for that game build.
+
 ## Acquisition
 
 Add an optional `acquisition` object to an outfit entry. IDs come from [the acquisition catalog](AcquisitionCatalog.md). Use the chest’s Placement ID from the catalog. The legacy location/placement form is also accepted when the location matches. retroFITS resolves both forms to the same chest when the profile loads. All sources are alternatives for the same FIT. A player override replaces the complete acquisition object. Omit it to inherit the existing rules. Use `null` or an empty object to make the FIT immediately available.

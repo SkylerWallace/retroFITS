@@ -221,6 +221,26 @@ ImportedContainer Prepare(const std::filesystem::path& tocPath,
         imported.outfits.insert(imported.outfits.end(), std::make_move_iterator(outfits.begin()),
                                 std::make_move_iterator(outfits.end()));
     }
+    if (!imported.outfits.empty() && !report.wardrobePackages.empty()) {
+        auto wardrobe = std::make_shared<dresscode_catalog::Wardrobe>();
+        for (const auto& package : report.wardrobePackages) {
+            dresscode_catalog::ReadWardrobe(package, *wardrobe);
+        }
+        const bool palette = !wardrobe->colorKey.empty() && !wardrobe->colorSlot.empty() &&
+            wardrobe->colors.size() >= 2;
+        if (!wardrobe->settings.empty() && !wardrobe->controller.empty() &&
+            (!wardrobe->slots.empty() || palette)) {
+            for (auto& outfit : imported.outfits) {
+                const auto& path = outfit.AppearanceAsset();
+                const auto dot = path.rfind('.');
+                // Actor variants can reference a whitelisted mesh by a different
+                // asset name. Check their resolved mesh before exposing controls.
+                if (!outfit.actorPath.empty() ||
+                    (dot != path.npos && std::find(wardrobe->meshes.begin(), wardrobe->meshes.end(),
+                        path.substr(dot + 1)) != wardrobe->meshes.end())) outfit.wardrobe = wardrobe;
+            }
+        }
+    }
     return imported;
 }
 

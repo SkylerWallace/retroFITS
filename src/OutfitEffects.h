@@ -98,11 +98,35 @@ struct Acquisition {
     bool empty() const { return chests.empty() && shops.empty() && quests.empty(); }
 };
 
+struct ModularMaterial {
+    std::wstring id;
+    std::wstring label;
+    std::wstring asset;
+};
+
+struct ModularOption {
+    std::wstring id;
+    std::wstring label;
+    std::string slot;
+    std::vector<ModularMaterial> materials;
+    std::uint64_t discoveredSlot = 0;
+    int defaultValue = 0;
+};
+
+struct ModularOutfit {
+    std::wstring id;
+    std::string competingController;
+    std::vector<ModularOption> options;
+    bool discovered = false;
+};
+
 struct Effects {
     std::wstring description;
     std::array<Modifier, std::size(stats)> modifiers{};
     std::vector<Materia> materia;
     Acquisition acquisition;
+    std::optional<ModularOutfit> modular;
+    bool modularResolved = false;
     std::optional<int> rarity;
     std::optional<int> beachwear;
     std::wstring displayName;

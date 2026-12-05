@@ -5,6 +5,7 @@
 #include <Xinput.h>
 #include "CustomModelImport.h"
 #include "ModContainers.h"
+#include "ModularNativeBindings.h"
 #include "OutfitEffects.h"
 #include "MateriaCatalog.h"
 #include "ShopOwnership.h"
@@ -2522,6 +2523,7 @@ struct OutfitChoice {
 std::uint64_t pendingOutfitWindow{};
 OutfitChoice pendingOutfits[kPlayerCount]{};
 OutfitChoice customOutfits[kPlayerCount]{};
+std::optional<OutfitChoice> modularMenuPreview;
 std::uint64_t fitMateriaLoadGeneration{};
 std::array<bool, kPlayerCount> fieldOutfitRebuildPending{};
 std::array<bool, kPlayerCount> boothOutfitRebuildPending{};
@@ -3582,25 +3584,25 @@ custom_model_import::Appearance LoadOutfitAppearance(const OutfitChoice& choice)
     if (choice.variant < 0) {
         const auto* costume = FindCostume(choice.spec);
         if (costume && costume->useModelFallback) {
-            wchar_t path[180]{};
             if (std::string_view(costume->spec) == "PC0000_07_Cloud_Soldier") {
                 // Keep the stable FIT identity used by saves. The stock package
                 // for Cloud's helmeted mesh uses the SoldierSenior directory.
                 return {LoadMenuObject(L"/Game/Character/Player/PC0000_07_Cloud_SoldierSenior/Model/PC0000_07.PC0000_07"), nullptr};
             }
-            _snwprintf_s(path, _TRUNCATE, L"/Game/BluePrint/Character/Player/%hs.%hs_C",
-                         costume->spec, costume->spec);
-            auto* type = LoadMenuObject(path);
-            auto* defaults = type ? Field<void*>(type, 0x118) : nullptr;
-            auto* component = defaults ? Field<void*>(defaults, 0x288) : nullptr;
-            if (component) {
-                return {Field<void*>(component, 0x508), nullptr};
+            const auto target = equipmentRuntime == &kEquipment104 ? mesh_compatibility::Target::Rebirth104
+                                                                  : mesh_compatibility::Target::Rebirth105;
+            dresscode_catalog::Outfit stock{};
+            const std::string spec = costume->spec;
+            stock.actorPath = "/Game/BluePrint/Character/Player/" + spec + "." + spec;
+            if (costume->unlock == OutfitRequirement::Loveless ||
+                spec.find("_Soldier") != std::string::npos) {
+                const auto model = spec.substr(0, 9);
+                stock.meshPath = "/Game/Character/Player/" + spec + "/Model/" + model + "." + model;
+                if (costume->player == 4 && costume->unlock == OutfitRequirement::Loveless) {
+                    stock.meshPath = "/Game/Character/Player/PC0004_08_RedXIII_Dirty/Model/PC0004_08.PC0004_08";
+                }
             }
-            if (std::string_view(costume->spec).find("_Soldier") != std::string_view::npos) {
-                _snwprintf_s(path, _TRUNCATE, L"/Game/Character/Player/%hs/Model/%.9hs.%.9hs",
-                             costume->spec, costume->spec, costume->spec);
-                return {LoadMenuObject(path), nullptr};
-            }
+            return custom_model_import::LoadAppearance(stock, target);
         }
     }
     return {};
@@ -3631,10 +3633,15 @@ const OutfitChoice* ModelOverrideForClass(void* type) {
 
 thread_local void* currentFieldOutfitJob = nullptr;
 
+namespace modular_outfit {
+void FinalizeFieldWardrobe(std::uint8_t player);
+}
+
 void TickFieldOutfitJob(void* job, void* manager) {
     auto* previous = std::exchange(currentFieldOutfitJob, job);
     const auto player = Field<std::uint8_t>(job, 8);
     const auto stage = Field<std::uint8_t>(job, 0);
+    const auto context = Field<std::uint8_t>(job, 9);
     if (player < kPlayerCount && fieldOutfitRebuildPending[player] && stage < 32 &&
         !(fieldOutfitJobTrace[player] & (1u << stage))) {
         fieldOutfitJobTrace[player] |= 1u << stage;
@@ -3642,26 +3649,31 @@ void TickFieldOutfitJob(void* job, void* manager) {
         std::snprintf(trace, sizeof(trace),
             "FIT field job: player=%u stage=%u context=%u kind=%u alias=%llx\r\n",
             static_cast<unsigned>(player), static_cast<unsigned>(stage),
-            static_cast<unsigned>(Field<std::uint8_t>(job, 9)),
+            static_cast<unsigned>(context),
             static_cast<unsigned>(Field<std::uint8_t>(job, 0xB)),
             static_cast<unsigned long long>(Field<std::uint64_t>(job, 0x2C)));
         Log(trace);
     }
     ResolveNamedCall<void(*)(void*, void*), kNamedTickFieldOutfitJob>()(job, manager);
     currentFieldOutfitJob = previous;
+    if (player < kPlayerCount && context == 0) {
+        modular_outfit::FinalizeFieldWardrobe(player);
+    }
 }
 
-struct FitActor104 {
+struct TrackedFitActor {
     std::uint64_t actor{};
+    std::uint64_t mesh{};
+    std::size_t custom{};
 };
 
-std::array<std::array<FitActor104, 2>, kPlayerCount> fitActors104;
+std::array<std::array<TrackedFitActor, 2>, kPlayerCount> fitActors;
 
-void SetWeakObject104(std::uint64_t& handle, void* object) {
+void SetTrackedWeakObject(std::uint64_t& handle, void* object) {
     ResolveSetWeakObject()(&handle, object);
 }
 
-void* WeakObject104(std::uint64_t& handle) {
+void* TrackedWeakObject(std::uint64_t& handle) {
     return ResolveResolveWeakObject()(&handle);
 }
 
@@ -3674,7 +3686,7 @@ bool HasPendingFieldOutfitRebuild(void* job) {
         !Field<std::uint64_t>(job, 0x2C)) {
         return false;
     }
-    if (equipmentRuntime == &kEquipment104) return WeakObject104(fitActors104[player][0].actor) != nullptr;
+    if (equipmentRuntime == &kEquipment104) return TrackedWeakObject(fitActors[player][0].actor) != nullptr;
     const auto find = ResolveNamedCall<void*(*)(std::uint8_t, std::uint8_t), kNamedGetPartyActor>();
     auto* actor = find(0, player);
     return actor && OutfitPlayerForClass(Field<void*>(actor, 0x10)) == player;
@@ -3717,9 +3729,18 @@ std::uint8_t FieldOutfitRebuildComparison() {
 }
 
 void* FindTrackedMenuActor(std::uint8_t player, void* world) {
-    auto* actor = WeakObject104(fitActors104[player][1].actor);
+    auto* actor = TrackedWeakObject(fitActors[player][1].actor);
     auto* level = actor ? Field<void*>(actor, 0x20) : nullptr;
     return level && Field<void*>(level, 0x20) == world ? actor : nullptr;
+}
+
+namespace modular_outfit {
+bool Available();
+bool IsChoice(const OutfitChoice& choice);
+bool CanDiscover(const OutfitChoice& choice);
+void Discover(const OutfitChoice& choice, void* mesh);
+std::uint8_t Player(const OutfitChoice& choice);
+void ApplyToActor(void* actor, const OutfitChoice& choice, bool menu, bool spawned);
 }
 
 void* SpawnPartyActor(void* world, void* type, const void* position, const void* rotation,
@@ -3737,7 +3758,11 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
     const bool menu = worldName == CostumeSpec("MenuRenderingWorld");
     const bool legacy = equipmentRuntime == &kEquipment104;
     const auto recordActor = [&](void* actor) {
-        if (legacy && player < kPlayerCount) SetWeakObject104(fitActors104[player][menu ? 1 : 0].actor, actor);
+        if (player < kPlayerCount) {
+            auto& tracked = fitActors[player][menu ? 1 : 0];
+            tracked = {};
+            SetTrackedWeakObject(tracked.actor, actor);
+        }
         return actor;
     };
     if (!menu) {
@@ -3745,7 +3770,9 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
             fieldOutfitRebuildPending[player] = false;
         }
     }
-    const auto* custom = ModelOverrideForClass(type);
+    const bool modularPreview = menu && modularMenuPreview &&
+        player == modular_outfit::Player(*modularMenuPreview);
+    const auto* custom = modularPreview ? &*modularMenuPreview : ModelOverrideForClass(type);
     if (!custom) {
         auto* actor = recordActor(stock());
         if (worldName == CostumeSpec("EndGame")) {
@@ -3786,6 +3813,15 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
         else if (!legacy) At<ObjectSetter>(steam105::setMaterialPackFallback)(actor, appearance.materialPack);
         Log("Equip trace: material pack applied\r\n");
     }
+    if (actor && player < kPlayerCount && modular_outfit::Available()) {
+        modular_outfit::Discover(*custom, appearance.mesh);
+    }
+    if (actor && player < kPlayerCount && modular_outfit::IsChoice(*custom) && modular_outfit::Available()) {
+        auto& tracked = fitActors[player][menu ? 1 : 0];
+        SetTrackedWeakObject(tracked.mesh, appearance.mesh);
+        tracked.custom = custom->custom;
+        modular_outfit::ApplyToActor(actor, *custom, menu, true);
+    }
     if (worldName == CostumeSpec("EndGame")) {
         Log(actor ? "FIT trace: field actor spawned with replacement mesh\r\n" :
             "FIT trace: field actor spawn returned no actor\r\n");
@@ -3818,7 +3854,7 @@ bool StageChangingRoomOutfit(std::uint8_t player, const OutfitChoice* choice) {
         return false;
     }
     if (equipmentRuntime == &kEquipment104) {
-        if (auto* actor = WeakObject104(fitActors104[player][0].actor)) {
+        if (auto* actor = TrackedWeakObject(fitActors[player][0].actor)) {
             auto* component = Field<void*>(actor, 0x288);
             auto* mesh = component ? Field<void*>(component, 0x518) : nullptr;
             auto* skeleton = mesh ? Field<void*>(mesh, 0x88) : nullptr;
@@ -4419,6 +4455,10 @@ struct OutfitList : FitInfoScroll {
     std::vector<outfit_effects::FamilyRow> families;
     std::vector<OutfitChoice> rootChoices;
     int openFamily = -1;
+    OutfitChoice modularFit{};
+    int modularChoiceRow = -1;
+    int modularChoiceValue = 0;
+    bool refreshing = false;
     std::uint8_t previousState;
     int previousCategory;
     std::vector<VisibilityChange> visibility;
@@ -4431,6 +4471,463 @@ struct OutfitList : FitInfoScroll {
 };
 
 OutfitList outfitList{};
+
+namespace modular_outfit {
+
+const modular_native::Bindings& Native() {
+    static const auto bindings = [] {
+        const auto* pe = At<const IMAGE_NT_HEADERS64*>(At<const IMAGE_DOS_HEADER*>(0)->e_lfanew);
+        const auto* header = IMAGE_FIRST_SECTION(pe);
+        modular_native::Section text{}, data{};
+        const auto imageSize = pe->OptionalHeader.SizeOfImage;
+        for (unsigned i = 0; i < pe->FileHeader.NumberOfSections; ++i, ++header) {
+            const auto rva = header->VirtualAddress;
+            const auto size = header->Misc.VirtualSize;
+            if (rva >= imageSize || size > imageSize - rva) continue;
+            const modular_native::Section section{At<const std::byte*>(rva), size};
+            if (std::memcmp(header->Name, ".text\0", 6) == 0 &&
+                (header->Characteristics & IMAGE_SCN_MEM_EXECUTE)) text = section;
+            if (std::memcmp(header->Name, ".data\0", 6) == 0 &&
+                (header->Characteristics & IMAGE_SCN_MEM_WRITE)) data = section;
+        }
+        const auto resolved = modular_native::Resolve(text, data);
+        Log(resolved.processEvent ? "FITS verified modular native bindings\r\n" :
+            "FITS modular options unavailable because native bindings could not be verified\r\n");
+        return resolved;
+    }();
+    return bindings;
+}
+
+bool Available() {
+    return Native().processEvent != nullptr;
+}
+
+const outfit_effects::ModularOutfit* Profile(const OutfitChoice& choice) {
+    if (!choice.custom || choice.custom > importedEffects.size()) return nullptr;
+    const auto& profile = importedEffects[choice.custom - 1].modular;
+    return profile ? &*profile : nullptr;
+}
+
+bool IsChoice(const OutfitChoice& choice) {
+    return Profile(choice) != nullptr;
+}
+
+bool CanDiscover(const OutfitChoice& choice) {
+    return choice.custom && choice.custom <= importedEffects.size() &&
+        choice.custom <= importedOutfits.size() && importedOutfits[choice.custom - 1].wardrobe &&
+        !importedEffects[choice.custom - 1].modularResolved;
+}
+
+void* FindProperty(void* type, const char* name, const char* propertyClass) {
+    const auto key = CostumeSpec(name);
+    const auto expected = CostumeSpec(propertyClass);
+    for (; type; type = Field<void*>(type, 0x40)) {
+        for (auto* property = Field<void*>(type, 0x50); property; property = Field<void*>(property, 0x20)) {
+            if (Field<std::uint64_t>(property, 0x28) != key) continue;
+            auto* fieldClass = Field<void*>(property, 8);
+            return fieldClass && Field<std::uint64_t>(fieldClass, 0) == expected ? property : nullptr;
+        }
+    }
+    return nullptr;
+}
+
+template<class String>
+std::wstring DiscoveredId(const String& text) {
+    // Hash the stable asset path or slot spelling, never the process-local FName.
+    std::uint64_t hash = 14695981039346656037ull;
+    for (auto ch : text) {
+        if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+        hash = (hash ^ static_cast<std::uint64_t>(ch)) * 1099511628211ull;
+    }
+    return std::to_wstring(hash);
+}
+
+void Discover(const OutfitChoice& choice, void* mesh) {
+    if (!mesh || !CanDiscover(choice) || choice.custom > importedOutfits.size()) return;
+    auto& effects = importedEffects[choice.custom - 1];
+    effects.modularResolved = true;
+    const auto& authored = importedOutfits[choice.custom - 1].wardrobe;
+    const auto meshName = Field<std::uint64_t>(mesh, 0x18);
+    if (std::none_of(authored->meshes.begin(), authored->meshes.end(), [&](const auto& name) {
+        return CostumeSpec(name.c_str()) == meshName;
+    })) return;
+    auto* meshType = Field<void*>(mesh, 0x10);
+    auto* materials = FindProperty(meshType, "Materials", "ArrayProperty");
+    if (!materials || Field<int>(materials, 0x3C) != sizeof(GameArray<std::byte>)) return;
+    auto* inner = Field<void*>(materials, 0x78);
+    auto* innerClass = inner ? Field<void*>(inner, 8) : nullptr;
+    if (!innerClass || Field<std::uint64_t>(innerClass, 0) != CostumeSpec("StructProperty")) return;
+    auto* materialType = Field<void*>(inner, 0x78);
+    if (!materialType || Field<std::uint64_t>(materialType, 0x18) != CostumeSpec("SkeletalMaterial")) return;
+    auto* slot = FindProperty(materialType, "MaterialSlotName", "NameProperty");
+    if (!slot || Field<int>(slot, 0x3C) != sizeof(std::uint64_t)) return;
+    const int stride = Field<int>(inner, 0x3C);
+    const int slotOffset = Field<int>(slot, 0x4C);
+    const int arrayOffset = Field<int>(materials, 0x4C);
+    const int meshSize = Field<int>(meshType, 0x58);
+    if (stride < 8 || stride > 512 || slotOffset < 0 || slotOffset > stride - 8 ||
+        meshSize < 16 || arrayOffset < 0 || arrayOffset > meshSize - 16) return;
+    const auto array = Field<GameArray<std::byte>>(mesh, arrayOffset);
+    if (!array.data || array.count <= 0 || array.count > 128 || array.capacity < array.count) return;
+
+    const auto& asset = importedOutfits[choice.custom - 1].AppearanceAsset();
+    outfit_effects::ModularOutfit profile;
+    profile.discovered = true;
+    const auto slotName = [&](int index) {
+        std::uint64_t name{};
+        std::memcpy(&name, array.data + index * stride + slotOffset, sizeof(name));
+        return name;
+    };
+    {
+        std::vector<outfit_effects::ModularOption> options;
+        const auto wide = [](const std::string& utf8) {
+            const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                                                static_cast<int>(utf8.size()), nullptr, 0);
+            std::wstring result(size, L'\0');
+            if (size) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                                         static_cast<int>(utf8.size()), result.data(), size);
+            return result;
+        };
+        for (const auto& setting : authored->settings) {
+            if (setting.label.empty()) continue;
+            outfit_effects::ModularOption option;
+            option.id = DiscoveredId(setting.key);
+            option.label = wide(setting.label);
+            if (option.label.empty()) continue;
+            if (setting.key == authored->colorKey) {
+                const auto paletteSlot = CostumeSpec(authored->colorSlot.c_str());
+                if (!paletteSlot || authored->colors.size() < 2) continue;
+                int materialIndex = 0;
+                while (materialIndex < array.count && slotName(materialIndex) != paletteSlot) ++materialIndex;
+                if (materialIndex == array.count) continue;
+                option.discoveredSlot = paletteSlot;
+                for (const auto& materialPath : authored->colors) {
+                    const auto dot = materialPath.rfind('.');
+                    const auto mount = authored->controller.find('/', 1);
+                    if (dot == materialPath.npos || mount == std::string::npos ||
+                        materialPath.compare(0, mount + 1, authored->controller, 0, mount + 1) != 0) {
+                        option.materials.clear();
+                        break;
+                    }
+                    option.materials.push_back({DiscoveredId(materialPath),
+                        L"Color " + std::to_wstring(option.materials.size() + 1), wide(materialPath)});
+                }
+                if (option.materials.empty()) continue;
+                option.defaultValue = std::clamp(setting.number, 0, static_cast<int>(option.materials.size()) - 1);
+            } else {
+                const auto mapping = std::find_if(authored->slots.begin(), authored->slots.end(),
+                    [&](const auto& candidate) { return candidate.first == setting.key; });
+                if (mapping == authored->slots.end() || mapping->second < 0 || mapping->second >= array.count) continue;
+                option.discoveredSlot = slotName(mapping->second);
+                if (!option.discoveredSlot) continue;
+                option.defaultValue = setting.hidden;
+            }
+            options.push_back(std::move(option));
+        }
+        if (!options.empty()) {
+            profile.options = std::move(options);
+            profile.id = L"wardrobe-" + DiscoveredId(authored->controller);
+            profile.competingController = authored->controller;
+            Log("FITS imported authored wardrobe options from the installed outfit pack\r\n");
+        }
+    }
+    if (!profile.options.empty()) {
+        const auto trace = "FITS discovered " + std::to_string(profile.options.size()) +
+            " material slots in " + asset + "\r\n";
+        Log(trace.c_str());
+        effects.modular = std::move(profile);
+    }
+}
+
+void DiscoverForPicker(const OutfitChoice& choice) {
+    if (CanDiscover(choice) && Available()) Discover(choice, LoadOutfitAppearance(choice).mesh);
+}
+
+std::uint8_t Player(const OutfitChoice& choice) {
+    return choice.custom && choice.custom <= importedOutfits.size()
+        ? importedOutfits[choice.custom - 1].player : kNoPlayer;
+}
+
+std::wstring SettingsPath() {
+    wchar_t executable[MAX_PATH]{};
+    const auto length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
+    if (!length || length >= MAX_PATH) return {};
+    return (std::filesystem::path(executable).parent_path() / L"retroFITS.ini").wstring();
+}
+
+constexpr wchar_t settingsSection[] = L"ModularOutfits";
+std::unordered_map<std::wstring, std::wstring> savedValues;
+
+std::wstring SettingKey(const outfit_effects::ModularOutfit& profile, const outfit_effects::ModularOption& option) {
+    return profile.id + L"." + option.id;
+}
+
+int Value(const outfit_effects::ModularOutfit& profile, const outfit_effects::ModularOption& option) {
+    const auto key = SettingKey(profile, option);
+    auto found = savedValues.find(key);
+    if (found == savedValues.end()) {
+        wchar_t id[65]{};
+        const auto path = SettingsPath();
+        if (!path.empty()) GetPrivateProfileStringW(settingsSection, key.c_str(), L"",
+                                                   id, ARRAYSIZE(id), path.c_str());
+        found = savedValues.emplace(key, id).first;
+    }
+    if (option.materials.empty()) return found->second.empty() ? option.defaultValue : found->second == L"hidden";
+    const auto match = std::find_if(option.materials.begin(), option.materials.end(),
+        [&](const auto& material) { return material.id == found->second; });
+    return match != option.materials.end() ? static_cast<int>(match - option.materials.begin()) : option.defaultValue;
+}
+
+void* FindNativeFunction(void* object, const char* name, std::uint16_t size) {
+    const auto key = CostumeSpec(name);
+    for (auto* type = Field<void*>(object, 0x10); type; type = Field<void*>(type, 0x40)) {
+        for (auto* child = Field<void*>(type, 0x48); child; child = Field<void*>(child, 0x28)) {
+            if (Field<std::uint64_t>(child, 0x18) != key) continue;
+            auto* childClass = Field<void*>(child, 0x10);
+            constexpr unsigned native = 0x400;
+            return childClass && Field<std::uint64_t>(childClass, 0x18) == CostumeSpec("Function") &&
+                (Field<unsigned>(child, 0xB0) & native) &&
+                Field<std::uint16_t>(child, 0xB6) == size ? child : nullptr;
+        }
+    }
+    return nullptr;
+}
+
+void ProcessEvent(void* object, void* function, void* params) {
+    using Dispatch = void(*)(void*, void*, void*);
+    reinterpret_cast<Dispatch>(const_cast<void*>(Native().processEvent))(object, function, params);
+}
+
+void StopCompetingController(const outfit_effects::ModularOutfit& profile) {
+    const auto& path = profile.competingController;
+    if (path.empty()) return;
+    auto* objects = const_cast<void*>(Native().objectChunks);
+    auto** chunks = Field<std::byte**>(objects, 0);
+    const int count = Field<int>(objects, 0x14);
+    const int chunkCount = Field<int>(objects, 0x1C);
+    if (!chunks || count <= 0 || chunkCount <= 0 || chunkCount > 128 ||
+        count > chunkCount * 65536) return;
+    const auto dot = path.find('.');
+    const auto actorName = CostumeSpec(path.c_str() + dot + 1);
+    const auto packageName = CostumeSpec(path.substr(0, dot).c_str());
+    static std::vector<std::uint64_t> stopped;
+    stopped.erase(std::remove_if(stopped.begin(), stopped.end(), [](auto& handle) {
+        return !TrackedWeakObject(handle);
+    }), stopped.end());
+    for (int index = 0; index < count; ++index) {
+        auto* chunk = chunks[index / 65536];
+        if (!chunk) continue;
+        auto* item = chunk + (index % 65536) * 0x18;
+        auto* actor = Field<void*>(item, 0);
+        if (!actor || (Field<unsigned>(item, 8) & 0x30000000) ||
+            (Field<unsigned>(actor, 8) & 0x30)) continue;
+        auto* type = Field<void*>(actor, 0x10);
+        auto* package = type && Field<std::uint64_t>(type, 0x18) == actorName
+            ? Field<void*>(type, 0x20) : nullptr;
+        if (!package || Field<std::uint64_t>(package, 0x18) != packageName) continue;
+        if (profile.discovered) {
+            // A conventional ModActor can implement unrelated gameplay.
+            // Only recognize the existing slot-toggle wardrobe convention.
+            if (!FindProperty(type, "SlotToggles", "MapProperty") &&
+                !FindProperty(type, "ColorMaterials", "ArrayProperty")) continue;
+            const auto apply = CostumeSpec("ApplyWardrobe");
+            auto* entry = Field<void*>(type, 0x48);
+            while (entry && Field<std::uint64_t>(entry, 0x18) != apply) entry = Field<void*>(entry, 0x28);
+            if (!entry) continue;
+        }
+        std::uint64_t handle{};
+        SetTrackedWeakObject(handle, actor);
+        if (!handle || std::find(stopped.begin(), stopped.end(), handle) != stopped.end()) continue;
+        if (auto* setTick = FindNativeFunction(actor, "SetActorTickEnabled", 1)) {
+            bool enabled = false;
+            ProcessEvent(actor, setTick, &enabled);
+            stopped.push_back(handle);
+            Log("FITS stopped the configured competing wardrobe controller\r\n");
+        }
+    }
+}
+
+bool Apply(void* component, const outfit_effects::ModularOption& option, int value) {
+    auto* findMaterial = FindNativeFunction(component, "GetMaterialIndex", 12);
+    if (!findMaterial) return false;
+    struct { std::uint64_t slot; int index; } lookup{
+        option.discoveredSlot ? option.discoveredSlot : CostumeSpec(option.slot.c_str()), -1};
+    ProcessEvent(component, findMaterial, &lookup);
+    if (lookup.index < 0) return false;
+
+    if (!option.materials.empty()) {
+        auto* setMaterial = FindNativeFunction(component, "SetMaterialByName", 16);
+        if (!setMaterial) return false;
+        auto* material = LoadMenuObject(option.materials[value].asset.c_str());
+        if (!material) return false;
+        const auto materialClass = CostumeSpec("MaterialInterface");
+        auto* type = Field<void*>(material, 0x10);
+        while (type && Field<std::uint64_t>(type, 0x18) != materialClass) type = Field<void*>(type, 0x40);
+        if (!type) return false;
+        if (auto* getMaterial = FindNativeFunction(component, "GetMaterial", 16)) {
+            struct { int index; void* material; } current{lookup.index, nullptr};
+            ProcessEvent(component, getMaterial, &current);
+            if (current.material == material) return true;
+        }
+        struct { std::uint64_t slot; void* material; } params{lookup.slot, material};
+        ProcessEvent(component, setMaterial, &params);
+        return true;
+    }
+
+    auto* getLods = FindNativeFunction(component, "GetNumLODs", 4);
+    auto* show = FindNativeFunction(component, "ShowMaterialSection", 16);
+    if (!getLods || !show) return false;
+    int lods = 0;
+    ProcessEvent(component, getLods, &lods);
+    if (lods <= 0 || lods > 16) return false;
+    struct { int material; int section; bool shown; int lod; } params{lookup.index, -1, !value, 0};
+    static_assert(sizeof(params) == 16);
+    auto* isShown = FindNativeFunction(component, "IsMaterialSectionShown", 9);
+    for (; params.lod < lods; ++params.lod) {
+        if (isShown) {
+            struct { int material; int lod; bool shown; } current{lookup.index, params.lod, false};
+            ProcessEvent(component, isShown, &current);
+            if (current.shown == params.shown) continue;
+        }
+        ProcessEvent(component, show, &params);
+    }
+    return true;
+}
+
+void* Component(void* actor, const OutfitChoice& choice, bool menu) {
+    const auto player = Player(choice);
+    if (!actor || player >= kPlayerCount) return nullptr;
+    auto& tracked = fitActors[player][menu ? 1 : 0];
+    if (tracked.custom != choice.custom || TrackedWeakObject(tracked.actor) != actor) return nullptr;
+    auto* component = Field<void*>(actor, 0x288);
+    const auto offset = equipmentRuntime == &kEquipment104 ? 0x518 : 0x508;
+    auto* mesh = TrackedWeakObject(tracked.mesh);
+    return mesh && component && Field<void*>(component, offset) == mesh ? component : nullptr;
+}
+
+void ApplyToActor(void* actor, const OutfitChoice& choice, bool menu, bool spawned) {
+    const auto* profile = Profile(choice);
+    if (!profile || !Available()) return;
+    if (auto* component = Component(actor, choice, menu)) {
+        const bool draft = menu && outfitList.modularFit.custom == choice.custom &&
+            outfitList.modularChoiceRow >= 0;
+        if (spawned && (!profile->discovered || (draft && outfitList.modularChoiceValue) ||
+            std::any_of(profile->options.begin(), profile->options.end(), [&](const auto& option) {
+                return Value(*profile, option) != 0;
+            }))) StopCompetingController(*profile);
+        for (std::size_t row = 0; row < profile->options.size(); ++row) {
+            const auto& option = profile->options[row];
+            const int value = draft && static_cast<int>(row) == outfitList.modularChoiceRow
+                ? outfitList.modularChoiceValue : Value(*profile, option);
+            if (value || !option.materials.empty()) Apply(component, option, value);
+        }
+    }
+}
+
+void FinalizeFieldWardrobe(std::uint8_t player) {
+    if (player >= kPlayerCount || !IsChoice(customOutfits[player])) return;
+    ApplyToActor(TrackedWeakObject(fitActors[player][0].actor), customOutfits[player], false, false);
+}
+
+void EndPreview() {
+    if (!modularMenuPreview) return;
+    const auto player = Player(*modularMenuPreview);
+    modularMenuPreview.reset();
+    if (player < kPlayerCount) QueueMenuPreview(player, EquippedSpec(player));
+}
+
+void Preview(const OutfitChoice& choice) {
+    const auto player = Player(choice);
+    if (player >= kPlayerCount || !IsChoice(choice)) return;
+    if (choice.custom == customOutfits[player].custom) {
+        EndPreview();
+        return;
+    }
+    if (modularMenuPreview && modularMenuPreview->custom == choice.custom) return;
+    modularMenuPreview = choice;
+    QueueMenuPreview(player, EquippedSpec(player));
+}
+
+int OptionCount(const OutfitChoice& choice = outfitList.modularFit) {
+    const auto* config = Profile(choice);
+    return config ? static_cast<int>(config->options.size()) : 0;
+}
+
+int Row(int index) {
+    if (outfitList.openFamily < 0) return -1;
+    const auto first = static_cast<int>(outfitList.options.choices.size());
+    if (index < first || index >= first + OptionCount()) return -1;
+    return index - first;
+}
+
+const std::vector<outfit_effects::ModularOption>& MenuOptions() {
+    return Profile(outfitList.modularFit)->options;
+}
+
+int ChoiceCount(int row) {
+    return std::max(2, static_cast<int>(MenuOptions()[row].materials.size()));
+}
+
+int MenuValue(int row) {
+    const auto& profile = *Profile(outfitList.modularFit);
+    return Value(profile, profile.options[row]);
+}
+
+const wchar_t* ValueLabel(int row, int value) {
+    const auto& materials = MenuOptions()[row].materials;
+    return materials.empty() ? (value ? L"Hidden" : L"Shown") : materials[value].label.c_str();
+}
+
+bool PreviewValue(int row, int value) {
+    const auto& choice = outfitList.modularFit;
+    const auto player = Player(choice);
+    if (player >= kPlayerCount) return false;
+    auto* preview = Component(TrackedWeakObject(fitActors[player][1].actor), choice, true);
+    if (preview) StopCompetingController(*Profile(choice));
+    if (preview && !Apply(preview, MenuOptions()[row], value)) {
+        Log("FITS preview could not apply the modular setting\r\n");
+        return false;
+    }
+    return true;
+}
+
+void CancelChoice() {
+    const int row = std::exchange(outfitList.modularChoiceRow, -1);
+    if (row < 0 || row >= OptionCount()) return;
+    const auto player = Player(outfitList.modularFit);
+    if (player < kPlayerCount && outfitList.modularChoiceValue != MenuValue(row) &&
+        !PreviewValue(row, MenuValue(row))) QueueMenuPreview(player, EquippedSpec(player));
+}
+
+bool ConfirmChoice(int row, int next) {
+    const auto& choice = outfitList.modularFit;
+    const auto player = Player(choice);
+    if (player >= kPlayerCount) return false;
+    const auto& profile = *Profile(choice);
+    const auto& option = profile.options[row];
+    if (outfitList.modularChoiceValue != next && !PreviewValue(row, next)) return false;
+    if (next == Value(profile, option)) return true;
+    const auto key = SettingKey(profile, option);
+    const auto id = option.materials.empty() ? (next ? L"hidden" : L"shown") : option.materials[next].id;
+    savedValues[key] = id;
+    const auto& active = customOutfits[player];
+    const auto* activeProfile = Profile(active);
+    if (activeProfile && activeProfile->id == profile.id) {
+        const auto match = std::find_if(activeProfile->options.begin(), activeProfile->options.end(),
+            [&](const auto& candidate) { return candidate.id == option.id; });
+        if (match != activeProfile->options.end()) {
+            if (auto* field = Component(TrackedWeakObject(fitActors[player][0].actor), active, false)) {
+                Apply(field, *match, Value(*activeProfile, *match));
+            }
+        }
+    }
+    const auto path = SettingsPath();
+    if (path.empty() || !WritePrivateProfileStringW(settingsSection, key.c_str(), id.c_str(), path.c_str())) {
+        Log("FITS could not save modular outfit settings\r\n");
+    }
+    return true;
+}
+}
 
 void SetWidgetScale(void* widget, Size scale) {
     *reinterpret_cast<Size*>(static_cast<std::byte*>(widget) + 0x98) = scale;
@@ -5400,6 +5897,8 @@ void SetOutfitComparison(void* window, const outfit_effects::Effects* effects,
 }
 
 void SetOutfitListOptions(OutfitDialog options) {
+    modular_outfit::CancelChoice();
+    modular_outfit::EndPreview();
     std::vector<std::size_t> candidates;
     for (const auto& choice : options.choices) {
         if (choice.custom) {
@@ -5410,6 +5909,7 @@ void SetOutfitListOptions(OutfitDialog options) {
     outfitList.families.clear();
     outfitList.rootChoices.clear();
     outfitList.openFamily = -1;
+    outfitList.modularFit = {};
     auto choices = std::move(options.choices);
     options.choices.clear();
     auto group = groups.begin();
@@ -5426,6 +5926,11 @@ void SetOutfitListOptions(OutfitDialog options) {
                 if (replacement != choices.end()) {
                     choice = *replacement;
                 }
+            }
+            // Modular outfits need a submenu even when only one base is available.
+            if (group->family.empty() && (modular_outfit::IsChoice(choice) || modular_outfit::CanDiscover(choice)) &&
+                modular_outfit::Available()) {
+                group->family = choice.label;
             }
             outfitList.families.push_back(std::move(*group++));
         } else {
@@ -5485,11 +5990,21 @@ void RefreshOutfitList(void* window, void* list, int selected = -1) {
             }
         }
     }
-    ResolveNamedCall<void(*)(void*, int), kNamedSetItemCount>()(list, count);
+    const auto settingsCount = modular_outfit::OptionCount();
+    const int setting = outfitList.modularChoiceRow;
+    const int rows = setting >= 0 ? modular_outfit::ChoiceCount(setting) : count + settingsCount;
+    outfitList.refreshing = true;
+    ResolveNamedCall<void(*)(void*, int), kNamedSetItemCount>()(list, rows);
     ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(list);
     ResolveNamedCall<void(*)(void*, float, bool), kNamedSetPickerScrollOffset>()(list, 0.0f, false);
     FocusListRow(list, selected);
+    outfitList.refreshing = false;
     SelectEquipmentPickerRow(window, selected);
+}
+
+void ReturnToModularSetting(void* window, void* list, int setting) {
+    const int row = static_cast<int>(outfitList.options.choices.size()) + setting;
+    RefreshOutfitList(window, list, row);
 }
 
 void RefreshEquippedOutfitRow(void* window, int index) {
@@ -5520,6 +6035,8 @@ void CloseOutfitList(void* window) {
         return;
     }
 
+    modular_outfit::CancelChoice();
+    modular_outfit::EndPreview();
     SetOutfitComparison(window, nullptr);
     for (auto* handle : {&outfitList.infoScroll, &outfitList.infoScrollPrompt,
                          &outfitList.infoScrollTrack, &outfitList.infoScrollThumb}) {
@@ -5568,17 +6085,28 @@ void CloseOutfitList(void* window) {
         }
     }
     SelectCategory(window, kOutfits);
+    modular_outfit::FinalizeFieldWardrobe(SelectedPlayer(window));
     Log("Outfit list closed\r\n");
 }
 
 void BackOutfitList(void* window) {
     if (IsOutfitList(window) && outfitList.openFamily >= 0) {
+        auto* picker = Field<void*>(window, 0x540);
+        auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr;
+        if (const int setting = outfitList.modularChoiceRow; setting >= 0) {
+            modular_outfit::CancelChoice();
+            if (list) {
+                ReturnToModularSetting(window, list, setting);
+                return;
+            }
+        }
         const auto selected = outfitList.openFamily;
+        modular_outfit::EndPreview();
         outfitList.openFamily = -1;
+        outfitList.modularFit = {};
         outfitList.options.choices = std::move(outfitList.rootChoices);
         outfitList.highlighted = -1;
-        auto* picker = Field<void*>(window, 0x540);
-        if (auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr) {
+        if (list) {
             RefreshOutfitList(window, list, selected);
             return;
         }
@@ -5602,19 +6130,44 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
         ResolveNamedCall<void(*)(void*, void*, int), kNamedSetupPicker>()(window, row, index);
         return;
     }
-    if (!row || index < 0 || static_cast<std::size_t>(index) >= outfitList.options.choices.size()) {
+    const int choosing = outfitList.modularChoiceRow;
+    const int setting = choosing < 0 ? modular_outfit::Row(index) : -1;
+    const int count = choosing >= 0 ? modular_outfit::ChoiceCount(choosing) :
+        static_cast<int>(outfitList.options.choices.size());
+    if (!row || index < 0 || (setting < 0 && index >= count)) {
         return;
     }
 
     auto* label = FindWidget(row, "Txt_Title");
-    SetText(label, PickerOutfitText(index));
-    SetCostumeIcon(FindWidget(row, "Icon_Item"));
+    auto* icon = FindWidget(row, "Icon_Item");
+    auto* pageIcons = icon ? FindWidget(icon, "Icon_PageCategory") : nullptr;
+    if (choosing >= 0 || setting >= 0) {
+        const auto text = choosing >= 0
+            ? std::wstring(modular_outfit::ValueLabel(choosing, index))
+            : modular_outfit::MenuOptions()[setting].label + L": " +
+                modular_outfit::ValueLabel(setting, modular_outfit::MenuValue(setting)) + L"  \u203A";
+        SetText(label, {text.c_str(), static_cast<int>(text.size() + 1), static_cast<int>(text.size() + 1)});
+        if (setting >= 0 && pageIcons) {
+            // The cooked Icon_PageCategory list uses U_Icon_Options at index 20.
+            constexpr int optionsIcon = 20;
+            SetOutfitVisibility(icon, kHitTestInvisible);
+            SetOutfitVisibility(FindWidget(icon, "Icon_ItemList"), kCollapsed);
+            SetOutfitVisibility(pageIcons, kHitTestInvisible);
+            ResolveNamedCall<void(*)(void*, int), kNamedSelectIcon>()(pageIcons, optionsIcon);
+        } else {
+            SetOutfitVisibility(icon, kCollapsed);
+        }
+    } else {
+        SetText(label, PickerOutfitText(index));
+        SetCostumeIcon(icon);
+        SetOutfitVisibility(pageIcons, kCollapsed);
+    }
     for (const auto* name : kStockGearRowWidgets) {
         SetOutfitVisibility(FindWidget(row, name), kCollapsed);
     }
 
     const auto player = outfitList.options.player;
-    const bool equippedRow = IsEquippedPickerRow(window, index);
+    const bool equippedRow = choosing < 0 && setting < 0 && IsEquippedPickerRow(window, index);
     // Both stock row callbacks populate this badge directly.
     if (auto* badge = Field<void*>(row, 0x3F0)) {
         if (equippedRow) {
@@ -5629,8 +6182,37 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
 void SelectEquipmentPickerRow(void* window, int index) {
     if (!IsOutfitList(window)) {
         ResolveNamedCall<void(*)(void*, int), kNamedSelectPicker>()(window, index);
-    } else {
-        UpdateOutfitEffectsPanel(window, index);
+        return;
+    }
+    if (outfitList.refreshing) return;
+    const int choosing = outfitList.modularChoiceRow;
+    if (choosing >= 0) {
+        if (index >= 0 && index < modular_outfit::ChoiceCount(choosing) &&
+            index != outfitList.modularChoiceValue && modular_outfit::PreviewValue(choosing, index)) {
+            outfitList.modularChoiceValue = index;
+        }
+        return;
+    }
+    if (modular_outfit::Row(index) >= 0) return;
+    UpdateOutfitEffectsPanel(window, index);
+    if (outfitList.openFamily < 0 || index < 0 ||
+        static_cast<std::size_t>(index) >= outfitList.options.choices.size()) return;
+    const auto& choice = outfitList.options.choices[index];
+    modular_outfit::DiscoverForPicker(choice);
+    const auto settings = modular_outfit::IsChoice(choice) && modular_outfit::Available() ? choice : OutfitChoice{};
+    if (settings.custom != outfitList.modularFit.custom) {
+        const bool updateRows = modular_outfit::OptionCount() || modular_outfit::OptionCount(settings);
+        outfitList.modularFit = settings;
+        if (settings.custom) modular_outfit::Preview(settings);
+        else modular_outfit::EndPreview();
+        if (updateRows) {
+            auto* picker = Field<void*>(window, 0x540);
+            if (auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr) {
+                RefreshOutfitList(window, list, index);
+            }
+        }
+    } else if (settings.custom) {
+        modular_outfit::Preview(settings);
     }
 }
 
@@ -6799,7 +7381,31 @@ void PressEquipmentPickerRow(void* window, int index) {
         ResolveNamedCall<void(*)(void*, int), kNamedPressPicker>()(window, index);
         return;
     }
+    if (const int choosing = outfitList.modularChoiceRow; choosing >= 0) {
+        auto* picker = Field<void*>(window, 0x540);
+        auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr;
+        if (list && index >= 0 && index < modular_outfit::ChoiceCount(choosing) &&
+            modular_outfit::ConfirmChoice(choosing, index)) {
+            outfitList.modularChoiceRow = -1;
+            ReturnToModularSetting(window, list, choosing);
+        }
+        return;
+    }
+    if (const int setting = modular_outfit::Row(index); setting >= 0) {
+        auto* picker = Field<void*>(window, 0x540);
+        if (auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr) {
+            outfitList.modularChoiceRow = setting;
+            outfitList.modularChoiceValue = modular_outfit::MenuValue(setting);
+            RefreshOutfitList(window, list, outfitList.modularChoiceValue);
+        }
+        return;
+    }
     if (index >= 0 && static_cast<std::size_t>(index) < outfitList.options.choices.size()) {
+        if (const auto* family = PickerFamily(index); family && family->variants.size() == 1) {
+            const auto& choice = outfitList.options.choices[index];
+            modular_outfit::DiscoverForPicker(choice);
+            if (!modular_outfit::IsChoice(choice)) outfitList.families[index].family.clear();
+        }
         if (const auto* family = PickerFamily(index)) {
             auto* picker = Field<void*>(window, 0x540);
             auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr;
@@ -6831,6 +7437,7 @@ void PressEquipmentPickerRow(void* window, int index) {
         const auto player = outfitList.options.player;
         const auto choice = outfitList.options.choices[index];
         if (UpdateOutfitEffectsPanel(window, index) || !ShowOutfitDetails(window, player, choice)) {
+            modular_outfit::EndPreview();
             QueueOutfitChange(window, player, choice);
             RefreshEquippedOutfitRow(window, index);
         }
@@ -8508,8 +9115,10 @@ bool Install() {
     game = reinterpret_cast<std::byte*>(GetModuleHandleW(nullptr));
     switch (DetectRebirthBuild()) {
     case RebirthBuild::Steam105:
+        modular_outfit::Available();
         return InstallRebirth105();
     case RebirthBuild::Steam104: {
+        modular_outfit::Available();
         if (VerifyEquipmentCalls(kEquipment104)) {
             equipmentRuntime = &kEquipment104;
             Log("Rebirth 1.004 equipment category and picker calls verified.\r\n");

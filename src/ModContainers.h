@@ -17,6 +17,7 @@ using Decompress = bool(*)(const std::string& method, const Bytes& source, Bytes
 struct Report {
     std::size_t convertedMeshes = 0;
     std::vector<Bytes> characterRegistrations;
+    std::vector<Bytes> wardrobePackages;
 };
 
 // Reads an unsigned UE4 IoStore mod. If legacy meshes are present, writes a

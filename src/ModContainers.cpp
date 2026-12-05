@@ -429,6 +429,13 @@ Report Prepare(const Path& tocPath, const Path& outputDirectory, Decompress deco
         inspection = source.ReadChunk(chunk, decode, static_cast<std::size_t>(end));
         const bool mesh = HasExportClass(inspection, kSkeletalMesh);
         const bool registration = HasExportClass(inspection, kCharacterRegistration);
+        const auto hasName = [&](std::string_view name) {
+            return std::search(inspection.begin(), inspection.end(), name.begin(), name.end()) != inspection.end();
+        };
+        if (chunk.length <= 2 * 1024 * 1024 &&
+            (hasName("ModConfiguration") || hasName("SlotToggles") || hasName("ColorMaterials"))) {
+            report.wardrobePackages.push_back(source.ReadChunk(chunk, decode, 2 * 1024 * 1024));
+        }
         if (!mesh && !registration) {
             continue;
         }

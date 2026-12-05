@@ -125,6 +125,7 @@ struct Tagged {
 struct Tag {
     std::string_view name, type, inner;
     std::size_t end;
+    bool boolean = false;
 };
 
 Tag ReadTag(Tagged& tagged) {
@@ -136,6 +137,7 @@ Tag ReadTag(Tagged& tagged) {
     const auto size = tagged.bytes.Take<std::uint32_t>();
     tagged.bytes.Skip(4);
     std::string_view inner;
+    bool boolean = false;
     if (type == "StructProperty") {
         inner = tagged.Name();
         tagged.bytes.Skip(16);
@@ -143,16 +145,16 @@ Tag ReadTag(Tagged& tagged) {
                type == "EnumProperty" || type == "ByteProperty") {
         inner = tagged.Name();
     } else if (type == "MapProperty") {
-        tagged.Name();
+        inner = tagged.Name();
         tagged.Name();
     } else if (type == "BoolProperty") {
-        tagged.bytes.Skip(1);
+        boolean = tagged.bytes.Take<std::uint8_t>() != 0;
     }
     const auto hasGuid = tagged.bytes.Take<std::uint8_t>();
     Require(hasGuid <= 1);
     tagged.bytes.Skip(hasGuid ? 16 : 0);
     Require(size <= tagged.bytes.end - tagged.bytes.position);
-    return {name, type, inner, tagged.bytes.position + size};
+    return {name, type, inner, tagged.bytes.position + size, boolean};
 }
 
 bool IsField(std::string_view tag, std::string_view name) {
@@ -412,6 +414,112 @@ std::vector<Outfit> Read(const std::vector<std::uint8_t>& package) {
         offset = end;
     }
     return outfits;
+}
+
+void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe) {
+    try {
+        Cursor header{package, 24, package.size()};
+        const auto nameStart = header.Take<std::uint32_t>();
+        const auto nameSize = header.Take<std::uint32_t>();
+        header.Skip(4);
+        const auto hashes = header.Take<std::uint32_t>();
+        header.Skip(4);
+        const auto exports = header.Take<std::uint32_t>();
+        const auto bundles = header.Take<std::uint32_t>();
+        const auto graph = header.Take<std::uint32_t>();
+        const auto graphSize = header.Take<std::uint32_t>();
+        Require(nameStart <= package.size() && nameSize <= package.size() - nameStart &&
+                hashes >= 8 && hashes % 8 == 0 && exports <= bundles && bundles <= graph &&
+                graph <= package.size() && graphSize <= package.size() - graph &&
+                (bundles - exports) % 72 == 0);
+        const auto names = Names({package, nameStart, std::size_t{nameStart} + nameSize}, hashes / 8 - 1);
+        Tagged root{{package, 0, package.size()}, names};
+        const auto packagePath = root.Name();
+        const auto mountEnd = packagePath.find('/', 1);
+        if (packagePath.empty() || packagePath.front() != '/' || mountEnd == packagePath.npos) return;
+        const auto relativePath = packagePath.substr(mountEnd);
+        // Match the metadata path constructed by RML's GetModConfigDA.
+        const bool configPackage = relativePath == "/MetaData/DA_ModConfig";
+        const bool actorPackage = relativePath == "/ModActor";
+        if (!configPackage && !actorPackage) return;
+        const auto count = (bundles - exports) / 72;
+        Require(count && count <= 4096 && std::size_t{graph - bundles} >= count * 16 + 8);
+        const auto commands = graph - count * 16;
+        std::size_t offset = std::size_t{graph} + graphSize;
+        Wardrobe next = wardrobe;
+        Cursor order{package, commands, graph};
+        std::vector<bool> seen(count);
+        while (order.position < order.end) {
+            const auto index = order.Take<std::uint32_t>();
+            const auto command = order.Take<std::uint32_t>();
+            Require(index < count && command <= 1);
+            if (!command) continue;
+            Require(!seen[index]);
+            seen[index] = true;
+            Tagged entry{{package, exports + index * 72 + 8, bundles}, names};
+            const auto size = entry.bytes.Take<std::uint64_t>();
+            const auto name = entry.Name();
+            Require(size <= package.size() - offset);
+            Tagged payload{{package, offset, offset + static_cast<std::size_t>(size)}, names};
+            offset = payload.bytes.end;
+            if (configPackage && name == "DA_ModConfig") {
+                Properties(payload, [&](Tag tag, Tagged value) {
+                    if (tag.name != "ModConfiguration" || tag.type != "MapProperty" ||
+                        tag.inner != "NameProperty") return;
+                    Require(value.bytes.Take<std::uint32_t>() == 0);
+                    const auto rows = value.bytes.Take<std::uint32_t>();
+                    Require(rows > 0 && rows <= 64);
+                    std::vector<WardrobeSetting> settings;
+                    for (unsigned row = 0; row < rows; ++row) {
+                        WardrobeSetting setting;
+                        setting.key = value.Name();
+                        Properties(value, [&](Tag field, Tagged item) {
+                            if (IsField(field.name, "Label") && field.type == "StrProperty") {
+                                setting.label = item.String();
+                            } else if (IsField(field.name, "DefaultBool") && field.type == "BoolProperty") {
+                                setting.hidden = field.boolean;
+                            } else if (IsField(field.name, "DefaultInt") && field.type == "IntProperty") {
+                                setting.number = item.bytes.Take<std::int32_t>();
+                            }
+                        });
+                        settings.push_back(std::move(setting));
+                    }
+                    next.settings = std::move(settings);
+                });
+            } else if (actorPackage && name == "Default__ModActor_C") {
+                next.controller = std::string(packagePath) + ".ModActor_C";
+                Properties(payload, [&](Tag tag, Tagged value) {
+                    if ((tag.name == "WhitelistMeshNames" || tag.name == "ColorMaterials") &&
+                        tag.type == "ArrayProperty") {
+                        const auto rows = value.bytes.Take<std::uint32_t>();
+                        Require(rows <= 64);
+                        auto& list = tag.name == "WhitelistMeshNames" ? next.meshes : next.colors;
+                        list.clear();
+                        for (unsigned row = 0; row < rows; ++row) {
+                            if (tag.name == "WhitelistMeshNames" && tag.inner == "NameProperty") list.emplace_back(value.Name());
+                            else if (tag.name == "ColorMaterials" && tag.inner == "SoftObjectProperty") list.push_back(value.SoftPath());
+                        }
+                    } else if (tag.name == "SlotToggles" && tag.type == "MapProperty" && tag.inner == "NameProperty") {
+                        Require(value.bytes.Take<std::uint32_t>() == 0);
+                        const auto rows = value.bytes.Take<std::uint32_t>();
+                        Require(rows <= 64);
+                        next.slots.clear();
+                        for (unsigned row = 0; row < rows; ++row) {
+                            const std::string key(value.Name());
+                            next.slots.emplace_back(key, value.bytes.Take<std::int32_t>());
+                        }
+                    } else if (tag.type == "NameProperty") {
+                        if (tag.name == "ColorConfigKey") next.colorKey = value.Name();
+                        if (tag.name == "ColorSlotName") next.colorSlot = value.Name();
+                    }
+                });
+            }
+        }
+        Require(std::all_of(seen.begin(), seen.end(), [](bool value) { return value; }));
+        wardrobe = std::move(next);
+    } catch (const std::exception&) {
+        // Unknown or malformed wardrobe packages leave mesh discovery available.
+    }
 }
 
 } // namespace dresscode_catalog
