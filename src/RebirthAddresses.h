@@ -61,6 +61,7 @@ inline constexpr std::size_t checkShopProductStock = 0x3A437D0;
 inline constexpr std::size_t appendShopProductNames = 0x3A41EC8;
 inline constexpr std::size_t buildShopProducts = 0x3A4C1D0;
 inline constexpr std::size_t reserveShopProductNames = 0x93DFDC;
+inline constexpr std::size_t lookupAccessoryEffects = 0xD26754;
 inline constexpr std::size_t lookupShopCurrency = 0x16277D0;
 inline constexpr std::size_t testChangingRoomOutfit = 0x3843E68;
 inline constexpr std::size_t queueChangingRoomRefresh = 0x3853B1C;

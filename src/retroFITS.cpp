@@ -527,10 +527,10 @@ constexpr NamedNativeCall kNamedFindChangingRoomBillboard{
     "OnCellCleanup", 0x77,
     {0x74, 0x42, 0x48, 0x8D, 0x15, 0x5C, 0x33, 0x70, 0x07, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x85, 0xC0},
     [] { return steam105::findChangingRoomBillboard; },
-    0, {},
-    0,
+    0, {}, 0, {}, 0,
     steam104::findChangingRoomBillboard,
 };
+static_assert(kNamedFindChangingRoomBillboard.expectedTarget104 == steam104::findChangingRoomBillboard);
 
 constexpr NamedNativeCall kNamedGetWorldFromObject{
     "SpawnDecalAttached", 0x287,
@@ -548,6 +548,13 @@ constexpr NamedNativeCall kNamedLookupAccessoryEffects{
     0, {},
 };
 
+constexpr NamedNativeCall kNamedLookupAccessoryEffects104{
+    "BPGetCurrentEquipment", 0xF5,
+    {0x93, 0x66, 0x0A, 0x00, 0x48, 0x8B, 0x55, 0xD0, 0x48, 0x8D, 0x4D, 0xD8, 0xE8}, {0x48, 0x8B, 0x4D},
+    [] { return steam104::lookupAccessoryEffects; },
+    0, {}, 0, {}, 0, steam104::lookupAccessoryEffects,
+};
+
 constexpr NamedNativeCall kNamedLookupMateria{
     "OnMateriaEditListSetupItem", 0x1DB,
     {0x19, 0x3E, 0xCC, 0xFC, 0x48, 0x8B, 0x55, 0x7F, 0x48, 0x8D, 0x4D, 0xCF, 0xE8}, {0x48, 0x8B, 0x55},
@@ -561,10 +568,10 @@ constexpr NamedNativeCall kNamedReserveShopProductNames{
     "GetDataTableRowNames", 0xF3,
     {0xE8, 0x70, 0x3F, 0x6D, 0xFB, 0xEB, 0x0A, 0x33, 0xD2, 0x48, 0x8B, 0xCF, 0xE8}, {0x48, 0x8B, 0x4D},
     [] { return steam105::reserveShopProductNames; },
-    0, {},
-    0,
+    0, {}, 0, {}, 0,
     steam104::reserveShopProductNames,
 };
+static_assert(kNamedReserveShopProductNames.expectedTarget104 == steam104::reserveShopProductNames);
 
 constexpr NamedNativeCall kNamedShowOptionDialog{
     "ShowMessageWindow", 0x1D9,
@@ -593,10 +600,10 @@ constexpr NamedNativeCall kNamedFindNamedPanel{
     "OnAreaReportListSetupItem", 0x269,
     {0x24, 0x28, 0x48, 0x8D, 0x15, 0x96, 0xCB, 0x45, 0x05, 0x48, 0x8B, 0xCE, 0xE8}, {0x48, 0x85, 0xC0},
     [] { return steam105::findNamedPanel; },
-    0, {},
-    0,
+    0, {}, 0, {}, 0,
     steam104::findNamedPanel,
 };
+static_assert(kNamedFindNamedPanel.expectedTarget104 == steam104::findNamedPanel);
 
 constexpr NamedNativeCall kNamedSetSlateBrushTint{
     "GetSlateValue", 0x2F,
@@ -618,10 +625,10 @@ constexpr NamedNativeCall kNamedFindNamedTextWidget{
     "OnAreaReportListSetupItem", 0x243,
     {0x24, 0x28, 0x48, 0x8D, 0x15, 0xDC, 0xCB, 0x45, 0x05, 0x48, 0x8B, 0xCE, 0xE8}, {0x48, 0x85, 0xC0},
     [] { return steam105::findNamedTextWidget; },
-    0, {},
-    0,
+    0, {}, 0, {}, 0,
     steam104::findNamedTextWidget,
 };
+static_assert(kNamedFindNamedTextWidget.expectedTarget104 == steam104::findNamedTextWidget);
 
 constexpr NamedNativeCall kNamedInitializeGameString{
     "MakeLiteralString", 0x7F,
@@ -2146,6 +2153,7 @@ struct VersionedNamedCall {
 };
 
 constexpr VersionedNamedCall kNamedOverrides104[] = {
+    {&kNamedLookupAccessoryEffects, &kNamedLookupAccessoryEffects104},
     {&kNamedPlayWidgetAnimation, &kNamedPlayWidgetAnimation104},
     {&kNamedConstructName, &kNamedConstructName104},
     {&kNamedNameToString, &kNamedNameToString104},
