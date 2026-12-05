@@ -7489,7 +7489,9 @@ void* EquipmentKeyDown(void* window, void* reply, void* geometry, void* event) {
                     if (auto* category = Field<void*>(window, 0x538)) {
                         UpdateModifierPrompt(Field<void*>(category, 0x3E8), player);
                     }
-                    SetOutfitComparison(window, OutfitModifiersEnabled(player) ? WornOutfitEffects(window) : nullptr);
+                    // The stats are recalculated after this key press. Previewing the worn FIT
+                    // now would add its modifiers on top of the recalculated ones.
+                    SetOutfitComparison(window, nullptr);
                 }
             }
             ResolveNamedCall<void(*)(void*), kNamedSetInputHandled>()(reply);
