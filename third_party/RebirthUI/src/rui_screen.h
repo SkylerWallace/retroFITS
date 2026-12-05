@@ -13,6 +13,7 @@ bool ScreenFocusRow(Registry* r, uint32_t handle);
 void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* result, void* original);
 void* ScreenKeyDown(Registry* r, int32_t slot, void* window, void* reply, const void* geometry, const void* event, void* original);
 void ScreenCategoryRefresh(Registry* r, int32_t slot, void* window, void* original);
+void ScreenTick(Registry* r, int32_t slot, void* window, const void* geometry, float delta, void* original);
 void ScreenAdopt(Registry* r);
 void ScreenArmReturn(Registry* r, uint32_t handle);   // pages: the row the highlight goes back to
 
@@ -67,6 +68,28 @@ constexpr uint32_t kEntryIcon = 0x3E0, kEntryAbility = 0x3E8;        // Icon_Ite
 constexpr uint32_t kMateriaBox = 0x3C8, kMateriaSummon = 0x3D0;      // UEndMateriaListNew::Materia_List_Box, SummonPnl
 constexpr uint32_t kSocketLine = 0x3D0, kSocketIcon = 0x3D8;         // UEndMateriaListCellNew::Line, Icon_Item
 constexpr int kChainVanillaEntries = 3;
+// 1.2, turn 2: the stage, the window's own rulers and the clipping (the same header dump).
+constexpr uint32_t kObjectOuter = 0x20;                              // UObjectBase::OuterPrivate
+constexpr uint32_t kWidgetClipping = 0xC2;                           // UWidget::Clipping (EWidgetClipping)
+constexpr uint32_t kWidgetRenderOpacity = 0xC4;                      // UWidget::RenderOpacity (float)
+constexpr uint32_t kWindowMemberList = 0x4E8;                        // UEndEquipWindow::MemberList
+constexpr uint32_t kWindowMemberTitle = 0x518;                       // UEndEquipWindow::CategoryTitle_Member
+constexpr uint32_t kEquipBg = 0x2160;                                // UEquip_C::Bg (the window's Attributes box)
+constexpr uint32_t kEquipBgMateria = 0x2168;                         // UEquip_C::Bg_MateriaList
+constexpr uint32_t kEquipLines = 0x2180;                             // UEquip_C::Line_1 .. Line_10, 8 apart
+constexpr uint32_t kStatCellIcon = 0x3C8;                            // UEndStatusListCell::Icon_Item
+constexpr uint32_t kTextJustification = 0x108;                       // UEndTextBlock::Justification
+// 1.2, turn 3: the scrolling category box, the stage and the comparison (the same header dump).
+constexpr uint32_t kBoxCulling = 0x860;                              // UEndVirtualScrollBox::CullingBoundsExtension (FMargin)
+constexpr uint32_t kWidgetPivot = 0xAC;                              // UWidget::RenderTransformPivot (FVector2D)
+constexpr uint32_t kStatCellTitle = 0x3D0;                           // UEndStatusListCell::Txt_Title
+constexpr uint32_t kTextString = 0x128;                              // UEndTextBlock::Text (FString)
+// 1.2, turn 4: the way into the categories, and the scrolling box's shadows (EndGame.hpp UEndVirtualScrollBox::
+// WidgetStyle at 0x108, an FScrollBoxStyle; SlateCore.hpp: its TopShadowBrush at +0x8 and BottomShadowBrush at +0x90,
+// each an FSlateBrush with its TintColor's alpha at +0x2C).
+// Turn 4's vanilla log (a0): opening none -> 1 -> 2, A on a member 2 -> 3 -> 4, Back 4 -> 5 -> 2, closing 2 -> 39 -> 0.
+constexpr uint8_t kWindowStateToCategories = 3;                      // the member list fading to the categories
+constexpr uint32_t kBoxTopShadowAlpha = 0x13C, kBoxBottomShadowAlpha = 0x1C4;
 }  // namespace layout
 
 extern const char* const kIconImageNames[layout::kIconCount];

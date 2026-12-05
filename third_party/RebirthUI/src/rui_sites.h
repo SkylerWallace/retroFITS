@@ -1,7 +1,7 @@
 // The game sites the hook layer uses, per build, and the all-or-nothing pointer swaps that install it. No code is
 // patched: the exec thunks are shared between classes (identical-code folding), so the layer swaps per-class pointers
 // instead: natives table entries before UEndEquipWindow exists (early), UFunction::Func after (late), and the window's
-// vtable slots 118 (keys) and 151 (the category refresh). Tables come from tools/find_sites.py.
+// vtable slots 118 (keys), 151 (the category refresh) and 103 (the window's tick). Tables come from tools/find_sites.py.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -41,14 +41,24 @@ enum CallSite : int {
     CallSlotSetLayout = 14,          // UEndCanvasPanelSlot (FAnchorData)
     CallAddChildToCanvas = 15,       // UEndCanvasPanel (1.2: chain entries)
     CallCreateWidget = 16,           // UWidgetBlueprintLibrary::Create (static)
-    CallStatusMeasureItem = 17,      // UEndStatusList::OnStatusListMeasureItem
-    kCallSites = 18,
+    CallSetClipping = 17,            // UWidget (1.2: the Attributes columns and the scrolling category list)
+    CallGetCachedGeometry = 18,      // UWidget (1.2: the dev probe's measures)
+    CallSlotSetAutoSize = 19,        // UEndCanvasPanelSlot (1.2: the scrolling category box sized to its rows)
+    CallSetCullingBounds = 20,       // UEndVirtualScrollBox::SetCullingBoundsExtension (... and culled to them)
+    CallForceLayoutPrepass = 21,     // UWidget (1.2: the comparison's texts measured as the game just set them)
+    CallGetDesiredSize = 22,
+    CallGetScrollOffset = 23,        // UEndVirtualScrollBox (1.2, turn 4: the category box's scroll position, logged)
+    kCallSites = 24,
 };
 
 struct CallSiteRow {
     uint32_t load_rva;    // the UFunction constructor's `mov rax, [rip+C]`
     uint32_t cache_rva;   // C
 };
+
+// Pages: UFunctions called through ProcessEvent (find_sites.py's PAGE_CALLS order): SetColorAndOpacity(FLinearColor)
+// on an icon's image set and on the icon widget itself; UUserWidget::PlayAnimation (an item cell's own focus animation).
+enum PageCall : int { ColorImageSet = 0, ColorUserWidget = 1, PageCallPlayAnimation = 2, kPageCalls = 3 };
 
 struct BuildSites {
     uint32_t natives_rva;
@@ -69,6 +79,13 @@ struct BuildSites {
     uint32_t back_name_rva;       // Virtual_Back's FName global: the key handler's `cmp rcx, [rip+d]` at +0x7c
     uint32_t reply_handled_rva;   // FReply::Handled (its whole body is checked)
     CallSiteRow member_select;    // UEndEquipWindow::OnMemberListSelectedIndexChanged (refresh_stats, refresh_overview)
+    uint32_t name_pool_lea_rva;   // the name pool's getter: its `lea rax, [rip+P]` (checked before P is trusted)
+    uint32_t name_pool_rva;       // P: the static FNamePool (src/rui_names.cpp)
+    CallSiteRow page_calls[kPageCalls];   // PageCall order
+    // ---- the window's tick (1.2, turn 4; appended) ----
+    uint32_t tick_slot;           // UEndEquipWindow vtable slot (103): NativeTick, the window's state machine each frame
+    uint32_t tick_rva;
+    uint32_t tick_state_rva;      // its `movzx ecx, byte ptr [rdi+0x590]` (the state the left column follows; checked)
 };
 
 // Pages: where the key handler's Virtual_Back compare sits, and FReply::Handled's bytes (Materia Loadouts' native).

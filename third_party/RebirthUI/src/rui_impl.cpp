@@ -263,6 +263,12 @@ void OnCategoryRefresh(Registry* r, int32_t slot, void* window, void* original)
     ScreenCategoryRefresh(r, slot, window, original);
 }
 
+void OnTick(Registry* r, int32_t slot, void* window, const void* geometry, float delta, void* original)
+{
+    ScreenTick(r, slot, window, geometry, delta, original);
+    PageTick(r, window);     // pages: the page cells' icons in colour again
+}
+
 void Adopt(Registry* r)
 {
 #ifdef RUI_TESTING
@@ -282,6 +288,7 @@ const Impl kImpl = {
     InstallHooks, OnExec, OnKeyDown, Adopt, OnCategoryRefresh,
     FocusRow,
     SetChainEntry,
+    OnTick,
 };
 
 }  // namespace rui

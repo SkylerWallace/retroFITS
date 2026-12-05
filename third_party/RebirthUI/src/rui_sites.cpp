@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "rui_internal.h"
+#include "rui_names.h"
 #include "rui_sites.h"
 
 namespace rui {
@@ -56,10 +57,23 @@ const BuildSites kSteam105Sites = {
         {0x03c10f49, 0x091fe730},  // EndCanvasPanelSlot::SetLayout
         {0x03c11141, 0x091fe770},  // EndCanvasPanel::AddChildToCanvas
         {0x04ad8d1d, 0x0927ab10},  // WidgetBlueprintLibrary::Create
-        {0x03d1de39, 0x09202ae0},  // EndStatusList::OnStatusListMeasureItem
+        {0x04ad478d, 0x0927a5c8},  // Widget::SetClipping
+        {0x04ad41dd, 0x0927a678},  // Widget::GetCachedGeometry
+        {0x03c10f11, 0x091fe738},  // EndCanvasPanelSlot::SetAutoSize
+        {0x03d3793d, 0x09203430},  // VirtualScrollBox::SetCullingBoundsExtension
+        {0x04ad40fd, 0x0927a690},  // Widget::ForceLayoutPrepass
+        {0x04ad424d, 0x0927a668},  // Widget::GetDesiredSize
+        {0x03d377b5, 0x09203468},  // VirtualScrollBox::GetScrollOffset
     },
     0x0907f4e0, 0x00dd8bb4,  // pages: Virtual_Back's FName (the key handler's compare at +0x7c), FReply::Handled
     {0x03c63ea9, 0x091ff8f0},  // pages: EquipWindow::OnMemberListSelectedIndexChanged
+    0x00b7ba62, 0x090d3c00,  // pages: the name pool getter's `lea rax, [rip+P]`, and P
+    {  // pages: UFunctions (PageCall order)
+        {0x03c89579, 0x09200558},  // ImageSet::SetColorAndOpacity
+        {0x04ace915, 0x0927a260},  // UserWidget::SetColorAndOpacity
+        {0x04ace675, 0x0927a218},  // UserWidget::PlayAnimation
+    },
+    103, 0x0139e7a4, 0x0139e7d6,  // the window's tick: vtable slot, function, its state read (checked)
 };
 
 // Epic 1.005: sha256 73d13281072fa54d8fdcae8323bd76dbf6c2662c37e0d3a2f2b61ac2eb60168c
@@ -98,10 +112,23 @@ const BuildSites kEpic105Sites = {
         {0x03c10f95, 0x091fe710},  // EndCanvasPanelSlot::SetLayout
         {0x03c1118d, 0x091fe750},  // EndCanvasPanel::AddChildToCanvas
         {0x04ad8dc9, 0x0927ab08},  // WidgetBlueprintLibrary::Create
-        {0x03d1de85, 0x09202ac0},  // EndStatusList::OnStatusListMeasureItem
+        {0x04ad4839, 0x0927a5b0},  // Widget::SetClipping
+        {0x04ad4289, 0x0927a658},  // Widget::GetCachedGeometry
+        {0x03c10f5d, 0x091fe718},  // EndCanvasPanelSlot::SetAutoSize
+        {0x03d37989, 0x09203418},  // VirtualScrollBox::SetCullingBoundsExtension
+        {0x04ad41a9, 0x0927a670},  // Widget::ForceLayoutPrepass
+        {0x04ad42f9, 0x0927a6a0},  // Widget::GetDesiredSize
+        {0x03d37801, 0x09203450},  // VirtualScrollBox::GetScrollOffset
     },
     0x0907f4e0, 0x00dd8bb4,  // pages: Virtual_Back's FName (the key handler's compare at +0x7c), FReply::Handled
     {0x03c63ef5, 0x091ff8d8},  // pages: EquipWindow::OnMemberListSelectedIndexChanged
+    0x00b7ba62, 0x090d3c00,  // pages: the name pool getter's `lea rax, [rip+P]`, and P
+    {  // pages: UFunctions (PageCall order)
+        {0x03c895c5, 0x09200538},  // ImageSet::SetColorAndOpacity
+        {0x04ace9c1, 0x0927a248},  // UserWidget::SetColorAndOpacity
+        {0x04ace721, 0x0927a200},  // UserWidget::PlayAnimation
+    },
+    103, 0x0139e7b4, 0x0139e7e6,  // the window's tick: vtable slot, function, its state read (checked)
 };
 
 // FReply::Handled's whole body (tools/find_sites.py REPLY_HANDLED; Materia Loadouts' ReplyHandledBytes).
@@ -119,6 +146,9 @@ namespace {
 
 // `mov edx, 3; mov rcx, [rcx+0x3d0]; call` (the rel32 follows).
 const uint8_t kCountCallHead[] = {0xBA, 0x03, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x89, 0xD0, 0x03, 0x00, 0x00, 0xE8};
+
+// The window tick's read of the window's state: `movzx ecx, byte ptr [rdi+0x590]`.
+const uint8_t kTickStateRead[] = {0x0F, 0xB6, 0x8F, 0x90, 0x05, 0x00, 0x00};
 
 // The key handler's first bytes (Materia Loadouts' KeyDownHead; the same in both builds).
 const uint8_t kKeyHead[] = {0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC};
@@ -266,6 +296,23 @@ bool CheckSitesAt(const uint8_t* base, const BuildSites& s, char* why, size_t wh
         return Fail(why, why_size, "FReply::Handled's bytes differ");
     if (!LoadsGlobal(base, s.member_select.load_rva, s.member_select.cache_rva))
         return Fail(why, why_size, "the member select's constructor differs");
+    // pages: the name pool's getter (`lea rax, [rip+P]`), and the icon colour functions
+    const uint32_t lea = s.name_pool_lea_rva;
+    if (!inside(lea, 7) || !inside(s.name_pool_rva, 0x10 + 8 * kNameMaxBlocks))
+        return Fail(why, why_size, "the name pool lies outside the image");
+    memcpy(&disp, base + lea + 3, 4);
+    if (base[lea] != 0x48 || base[lea + 1] != 0x8D || base[lea + 2] != 0x05 || int64_t(lea) + 7 + disp != int64_t(s.name_pool_rva))
+        return Fail(why, why_size, "the name pool's getter differs");
+    for (int i = 0; i < kPageCalls; ++i)
+        if (!inside(s.page_calls[i].load_rva, 7) || !inside(s.page_calls[i].cache_rva, 8) ||
+            !LoadsGlobal(base, s.page_calls[i].load_rva, s.page_calls[i].cache_rva))
+            return Fail(why, why_size, "a page function's constructor differs");
+    // the window's tick (vtable slot 103) and its read of the window's state, which the left column follows (read only)
+    const uint32_t read = s.tick_state_rva;
+    if (s.tick_slot < 90 || s.tick_slot > 117 || !inside(s.tick_rva, 1) || Q(base, s.vtable_rva + 8 * s.tick_slot) == 0 ||
+        read < s.tick_rva || read - s.tick_rva > 0x80 || !inside(read, sizeof kTickStateRead) ||
+        memcmp(base + read, kTickStateRead, sizeof kTickStateRead) != 0)
+        return Fail(why, why_size, "the window's tick differs");
     if (why && why_size) why[0] = 0;
     return true;
 }
@@ -319,6 +366,11 @@ bool PlanHooks(uint8_t* base, const BuildSites& s, HookPlan* plan, char* why, si
     plan->expected[SlotCategoryRefresh] = *refresh;
     plan->protect[SlotCategoryRefresh] = true;
     if (*refresh != b + s.refresh_rva) NoteTaken(plan, "category refresh", *refresh);
+    auto* tick = reinterpret_cast<uint64_t*>(base + s.vtable_rva + 8 * s.tick_slot);
+    plan->targets[SlotEquipTick] = tick;
+    plan->expected[SlotEquipTick] = *tick;
+    plan->protect[SlotEquipTick] = true;
+    if (*tick != b + s.tick_rva) NoteTaken(plan, "window tick", *tick);
     AppendNote(plan, plan->mode == InstallEarly ? "early: natives table" : "late: UFunction::Func");
     if (why && why_size) why[0] = 0;
     return true;

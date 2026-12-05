@@ -37,6 +37,7 @@ bool InstallGameHooks(Registry* r)
     for (int slot = 0; slot < SlotExecCount; ++slot) forwarders[slot] = ExecForwarderFor(slot);
     forwarders[SlotEquipKeyDown] = KeyDownForwarderAddress();
     forwarders[SlotCategoryRefresh] = RefreshForwarderAddress();
+    forwarders[SlotEquipTick] = TickForwarderAddress();
     // The forwarders read these as soon as the first swap lands.
     for (int slot = 0; slot < kHookSlots; ++slot) {
         r->originals[slot] = plan.targets[slot] ? plan.expected[slot] : 0;

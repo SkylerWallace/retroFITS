@@ -57,7 +57,22 @@ void RefreshForwarder(void* window)
         reinterpret_cast<RefreshFn>(original)(window);
 }
 
+using TickFn = void (*)(void* window, const void* geometry, float delta);
+
+void TickForwarder(void* window, const void* geometry, float delta)
+{
+    Registry* r = EnterHook();
+    const Impl* impl = r->active_impl;
+    void* original = reinterpret_cast<void*>(r->originals[SlotEquipTick]);
+    if (impl && impl->size > offsetof(Impl, on_tick) && impl->on_tick)
+        impl->on_tick(r, SlotEquipTick, window, geometry, delta, original);
+    else if (original)
+        reinterpret_cast<TickFn>(original)(window, geometry, delta);
+}
+
 }  // namespace
+
+void* TickForwarderAddress() { return reinterpret_cast<void*>(&TickForwarder); }
 
 void* RefreshForwarderAddress() { return reinterpret_cast<void*>(&RefreshForwarder); }
 
@@ -85,6 +100,7 @@ namespace {
 long g_test_original_calls = 0;
 void TestOriginal(void*, void*, void*) { InterlockedIncrement(&g_test_original_calls); }
 void TestRefresh(void*) { InterlockedIncrement(&g_test_original_calls); }
+void TestTick(void*, const void*, float) { InterlockedIncrement(&g_test_original_calls); }
 }  // namespace
 long TestOriginalCalls() { return g_test_original_calls; }
 
@@ -101,6 +117,8 @@ bool InstallHookLayer(Registry* r)
     }
     r->originals[SlotCategoryRefresh] = reinterpret_cast<uint64_t>(&TestRefresh);
     r->sites[SlotCategoryRefresh] = reinterpret_cast<uint64_t>(RefreshForwarderAddress());
+    r->originals[SlotEquipTick] = reinterpret_cast<uint64_t>(&TestTick);
+    r->sites[SlotEquipTick] = reinterpret_cast<uint64_t>(TickForwarderAddress());
     Log("test hook layer installed");
     return true;
 }

@@ -11,6 +11,10 @@ struct PageOps {
     uint64_t (*back_name)();                                   // Virtual_Back's FName value, or 0
     void* (*reply_handled)(void* reply);                       // FReply::Handled on the key handler's reply; null: can't
     bool (*member_select)(void* window, int32_t index);        // UEndEquipWindow::OnMemberListSelectedIndexChanged
+                                                               // (also the gear rows' redraw back on the overview, L16)
+    bool (*set_color)(void* widget, int call, const float rgba[4]);   // SetColorAndOpacity (PageCall)
+    bool (*play_animation)(void* widget, void* animation, uint8_t mode);   // UUserWidget::PlayAnimation, once, from 0
+    bool (*hold_icon_color)(void* icon);   // the icon colour filter into UUserWidget::SetColorAndOpacity (once)
 };
 const PageOps& PageGame();
 void SetPageOpsForTesting(const PageOps* ops);
@@ -29,6 +33,9 @@ void PageAfterGamePress(Registry* r, void* window);
 bool PageKeyDown(Registry* r, void* window, void* reply, const void* geometry, const void* event, void* original, void** out);
 // The window's category refresh (it runs when the overview is built).
 void PageCategoryRefresh(Registry* r, void* window);
+// The window's tick (rui_impl.cpp, after the screen's, page open or not): a live page's cells kept as painted, and the
+// overview's gear rows redrawn once the window is back on it (L16).
+void PageTick(Registry* r, void* window);
 // A row's icon for painting: the image set (index into kIconImageNames) and its SelectedIndex, or false for none.
 // Resolves RUI_ICON_BORROWED names against the window's own widgets.
 bool PageResolveIcon(void* window, uint32_t kind, const char* name, int32_t index, int* set_out, int32_t* index_out);
@@ -45,6 +52,8 @@ RuiResult PageRefreshMember(Registry* r, int32_t member);   // refresh_stats(mem
 void PageDisconnect(Registry* r, int32_t client);
 #ifdef RUI_TESTING
 void PageResetForTesting();    // closes nothing: forgets the page, its records and the game thread
+void* PageFindFunctionForTesting(void* object, int call);   // a PageCall's UFunction looked up by name (rui_page.cpp)
+void PageIconColorSetForTesting(void* widget);   // what the icon colour filter does after the game's setter
 #endif
 
 // ---- game object layout the page relies on (header dump, both 1.005 builds) ----
@@ -62,9 +71,29 @@ constexpr uint32_t kUserWidgetTree = 0x1D8;       // UUserWidget::WidgetTree
 constexpr uint32_t kTreeRoot = 0x28;              // UWidgetTree::RootWidget
 constexpr uint32_t kWidgetOpacity = 0xC4;         // UWidget::RenderOpacity
 constexpr uint32_t kImageSetIndex = 0x13C;        // UEndImageSet::SelectedIndex
+constexpr uint32_t kImageSetImages = 0x108;       // UEndImageSet::Images (TArray<FEndMenuImage>)
+constexpr uint32_t kImageSetColor = 0x118;        // UEndImageSet::ColorAndOpacity (FLinearColor)
+constexpr uint32_t kUserWidgetColor = 0x110;      // UUserWidget::ColorAndOpacity (FLinearColor)
 constexpr uint32_t kObjectClass = 0x10, kObjectName = 0x18;   // UObjectBase::ClassPrivate, NamePrivate
 constexpr uint32_t kStructSize = 0x58;            // UStruct::PropertiesSize
 constexpr uint32_t kItemCellBpSize = 0x5F0;       // Item_Cell_C (the BP class the item list's cells are)
+constexpr uint32_t kCellBaseHover = 0x560, kCellBaseSelected = 0x568;   // Item_Cell_C::Base_Hover, Base_Selected
+constexpr uint32_t kCellAnims = 0x4E8;            // Item_Cell_C's 12 UWidgetAnimation pointers (BtnHover_Gray .. BtnHover)
+constexpr int kCellAnimCount = 12;
+constexpr uint32_t kActivePlayers = 0x1A0, kStoppedPlayers = 0x1B8;   // UUserWidget::Active/StoppedSequencePlayers (TArray)
+constexpr uint32_t kPlayerAnimation = 0x410;      // UUMGSequencePlayer::Animation
+constexpr uint32_t kInfoStatusCell = 0x3C8;       // UEndEquipInfo::Pnl_StatusCell (the materia "Lv." row and its bar)
+constexpr uint32_t kStructSuper = 0x40;           // UStruct::SuperStruct
+constexpr uint32_t kClassAnimations = 0x348;      // UWidgetBlueprintGeneratedClass::Animations (TArray; dev probe)
+constexpr uint32_t kFunctionOuter = 0x20;         // UObjectBase::OuterPrivate: a UFunction's class
+constexpr uint32_t kStructChildren = 0x48;        // UStruct::Children (a class's UFunctions)
+constexpr uint32_t kFieldNext = 0x28;             // UField::Next
+constexpr uint32_t kFunctionParmsSize = 0xB6;     // UFunction::ParmsSize
+constexpr uint32_t kInfoBpSize = 0x588;           // EquipInfo_C (the BP class the info panel is): its own parts below
+constexpr uint32_t kInfoBaseBlack = 0x498;        // EquipInfo_C::Base_Black (64 x 64 at 0, 0: the ring behind the icon)
+constexpr uint32_t kInfoAnims = 0x440;            // EquipInfo_C's 11 mode animations (Craft .. Weapon; dev probe)
+constexpr int kInfoAnimCount = 11;
+constexpr uint32_t kKeyCharacterCode = 0x30, kKeyCode = 0x34;   // FKeyEvent::CharacterCode, KeyCode
 constexpr uint8_t kStateListA = 34, kStateListB = 35;   // window state: the item list shows (Materia Loadouts, turn 1/7)
 }  // namespace page_layout
 

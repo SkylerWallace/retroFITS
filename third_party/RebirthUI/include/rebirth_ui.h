@@ -152,8 +152,10 @@ typedef struct RuiChainEntry {
  * on_close: always, once, however the page closed (Back, RUI_CLOSE, close_page, the window leaving its list).
  *   After it the highlight goes back to the page's row. Not called after rui_disconnect.
  * refresh_stats(member) / refresh_overview(): game thread with the window up: the window's own member select, which
- *   redraws Attributes and the overview's gear rows (a page may be open). refresh_overview stays RUI_OK elsewhere (the
- *   rows show at the game's next build, as in 1.0/1.1).
+ *   redraws Attributes (a page may be open) and, on the overview, its gear rows. Asked while the item list shows, the
+ *   gear rows are redrawn by the window's member select once the window is back on the overview (the member list
+ *   builds the overview afresh). refresh_overview stays RUI_OK elsewhere (the rows show at the game's next build, as in
+ *   1.0/1.1).
  * A callback that faults turns the page's callbacks off (Back then closes it). */
 
 typedef struct RuiApi {

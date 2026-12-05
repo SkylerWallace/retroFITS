@@ -53,6 +53,7 @@ enum HookSlot : int32_t {
     SlotExecCount = 8,
     SlotEquipKeyDown = 16,       // UEndEquipWindow vtable slot 118 (NativeOnKeyDown)
     SlotCategoryRefresh = 17,    // UEndEquipWindow vtable slot 151: the category refresh (sets the list's count)
+    SlotEquipTick = 18,          // UEndEquipWindow vtable slot 103: NativeTick, the window's state machine (1.2)
 };
 
 constexpr uint32_t kCandidateEligible = 1u;    // this copy's build checks passed
@@ -97,6 +98,8 @@ struct Impl {
     RuiResult (*focus_row)(Registry* r, int32_t client, RuiRow row);
     // 1.2
     RuiResult (*set_chain_entry)(Registry* r, int32_t client, RuiRow row, int32_t member, const RuiChainEntry* entry);
+    // 1.2, turn 4: the window's tick, each frame the window is drawn (slot SlotEquipTick).
+    void (*on_tick)(Registry* r, int32_t slot, void* window, const void* geometry, float delta, void* original);
 };
 
 struct Candidate {

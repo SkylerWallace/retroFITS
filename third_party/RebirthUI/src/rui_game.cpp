@@ -163,20 +163,66 @@ void* CreateWidget(void* context, void* widget_class)
     return Invoke(context, CallCreateWidget, &parms, sizeof parms) ? parms.result : nullptr;
 }
 
-// OnStatusListMeasureItem(CellIndex) -> FVector2D: ParmsSize 0xC.
-bool MeasureStatus(void* status_list, int32_t index, Vec2* size)
+// SetClipping(EWidgetClipping): ParmsSize 1.
+bool SetClipping(void* widget, uint8_t clipping)
 {
-    struct { int32_t index; Vec2 result; } parms{index, {0.0f, 0.0f}};
-    static_assert(sizeof parms == 0xC, "OnStatusListMeasureItem parameters");
-    if (!Invoke(status_list, CallStatusMeasureItem, &parms, sizeof parms)) return false;
-    *size = parms.result;
+    uint8_t parms = clipping;
+    return Invoke(widget, CallSetClipping, &parms, 1);
+}
+
+// GetCachedGeometry() -> FGeometry: ParmsSize 0x38.
+bool CachedGeometry(void* widget, Geometry* out)
+{
+    Geometry parms{};
+    if (!Invoke(widget, CallGetCachedGeometry, &parms, sizeof parms)) return false;
+    *out = parms;
+    return true;
+}
+
+// SetAutoSize(bool): ParmsSize 1.
+bool SetAutoSize(void* slot, bool auto_size)
+{
+    uint8_t parms = auto_size ? 1 : 0;
+    return Invoke(slot, CallSlotSetAutoSize, &parms, 1, true);
+}
+
+// SetCullingBoundsExtension(FMargin): ParmsSize 0x10.
+bool SetCulling(void* box, const Margin& extension)
+{
+    Margin parms = extension;
+    return Invoke(box, CallSetCullingBounds, &parms, sizeof parms);
+}
+
+// ForceLayoutPrepass(): no parameters. The widget's desired sizes follow the texts set this frame.
+bool LayoutPrepass(void* widget)
+{
+    uint64_t unused = 0;
+    return Invoke(widget, CallForceLayoutPrepass, &unused, 0);
+}
+
+// GetDesiredSize() -> FVector2D: ParmsSize 8.
+bool DesiredSize(void* widget, Vec2* out)
+{
+    Vec2 parms{};
+    if (!Invoke(widget, CallGetDesiredSize, &parms, sizeof parms)) return false;
+    *out = parms;
+    return true;
+}
+
+// GetScrollOffset() -> float: ParmsSize 4.
+bool ScrollOffset(void* box, float* out)
+{
+    float parms = 0.0f;
+    if (!Invoke(box, CallGetScrollOffset, &parms, sizeof parms)) return false;
+    *out = parms;
     return true;
 }
 
 const GameOps kRealOps = {SetText, SetVisibility, SetSelectedIndex, SetRenderScale, SetRenderPivot,
                           SetPadding, SetDesiredCount, ChildAt, SetItemCount, RefreshItems,
                           SelectItem, RefreshItem, SetOpacity,
-                          SetTranslation, SetLayout, AddToCanvas, CreateWidget, MeasureStatus};
+                          SetTranslation, SetLayout, AddToCanvas, CreateWidget, SetClipping, CachedGeometry,
+                          SetAutoSize, SetCulling, LayoutPrepass, DesiredSize, ScrollOffset};
 const GameOps* g_ops = &kRealOps;
 
 }  // namespace
@@ -200,6 +246,17 @@ bool ReadBytes(const void* object, uint32_t offset, void* out, size_t size)
     if (!object) return false;
     __try {
         memcpy(out, static_cast<const uint8_t*>(object) + offset, size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool WriteF32(void* object, uint32_t offset, float value)
+{
+    if (!object) return false;
+    __try {
+        *reinterpret_cast<volatile float*>(static_cast<uint8_t*>(object) + offset) = value;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;

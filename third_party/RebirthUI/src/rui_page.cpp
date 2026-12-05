@@ -13,9 +13,23 @@
 //   Every other part of the game's cell is collapsed (the gear lists leave their parts showing: Materia Loadouts turns 8,
 //   14, 33); the cell's base, hover and selection images stay. What the framework changed is recorded per cell address
 //   the first time, as the game had left it, and put back when the page closes, and before the game sets that cell up
-//   for its own list if it is still recorded then (the list reuses its cells for every gear list).
-// - The info panel (EquipInfo) shows the page's title and text: its item sub-panels and the accessory detail are hidden,
-//   its root shown (it stays Hidden unless the game's own select shows it), all recorded and put back at close.
+//   for its own list if it is still recorded then (the list reuses its cells for every gear list). That includes
+//   Txt_Num's text: the gear lists show it but never write it (Materia Loadouts turn, L11: a page's values stayed on
+//   the weapon and accessory lists).
+// - The info panel (EquipInfo) shows the page's title and text: its item sub-panels (the materia "Lv." row and its bar,
+//   Pnl_StatusCell, among them) and the accessory detail are hidden, its root shown (it stays Hidden unless the game's
+//   own select shows it), and its icon shows the highlighted row's icon in the game's ring, as the game's own info does
+//   (turn 2: an empty ring otherwise). All recorded and put back at close.
+// - The list title: a page shows its header. When the list goes back to the game (handback) the title goes back to the
+//   game's own text for its accessory list, as the game wrote it at the accessory row's select (the title is an
+//   UEndTextBlock: its own FString, copied); when that was never seen, to the row's header (turn 2: "Test Pages" over the
+//   game's list). Turn 5: UTextBlock::GetText can't be called on it (the name finds UEndTextBlock's FString GetText).
+// - The overview's gear rows: a refresh asked for while the item list shows (refresh_overview, refresh_stats) runs the
+//   member select at once (Attributes), and the member select again at the first window tick back on the overview's own
+//   input (state 4), with the page closed: the member select doesn't redraw the gear rows while the list shows
+//   (Materia Loadouts turn, L16). The window's category refresh (slot 151) is never called: on the way back (states
+//   35 -> 36 -> 37 -> 4) it sent the window to its member list and wedged the screen (game, 2026-12-05). The member
+//   list (2) or a closing window (0) drops the redraw: A on a member builds the overview afresh.
 // - Keys (the window's key handler, slot 118): Back (the key's FName against the game's Virtual_Back global) goes to
 //   on_back: RUI_HANDLED answers Handled with the game's own FReply::Handled (the page went up a level); RUI_PASS or
 //   RUI_CLOSE closes the page, then the game's handler closes its list as it does for Accessory. Repeats of Back are
@@ -55,7 +69,7 @@ namespace P = page_layout;
 namespace L = layout;
 
 constexpr int kMaxPageRows = 64;
-constexpr int kTitleChars = 64, kValueChars = 32, kIconNameChars = 32;
+constexpr int kTitleChars = 64, kValueChars = 32, kIconNameChars = 32, kNumTextChars = 64;
 constexpr int kHeaderChars = 64, kInfoTitleChars = 64, kInfoTextChars = 768;
 constexpr int kMaxSwallow = 8, kKeyNameChars = 48, kKeyCache = 32;
 constexpr int kPageCells = 32;
@@ -117,7 +131,8 @@ constexpr int kEquippedPartCount = 0;
 
 // EquipInfo's item sub-panels, hidden while a page shows (UEndEquipInfo; header dump).
 const uint32_t kInfoParts[] = {
-    0x3D0,   // Icon_Item
+    0x3C8,   // Pnl_StatusCell: the materia "Lv." row and its bar (turn 2 probe: the game hides it on its accessory info)
+    0x3D0,   // Icon_Item (shown again with the row's icon: ApplyInfoIcon)
     0x3E0,   // Icon_Member
     0x3E8,   // EquipStatus
     0x3F0,   // EquipStatus_Upgrade
@@ -150,15 +165,36 @@ struct PageCell {
     uint8_t bp;
     uint8_t vis[kPartCount];
     uint8_t images[L::kIconCount];
+    uint8_t num_kept;        // Txt_Num's text as the game left it (the gear lists show it empty: L11)
+    wchar_t num_text[kNumTextChars];
     float opacity;
+    int8_t tint_set;         // the image set drawn untinted (-1: none), and the colours it replaced
+    float icon_color[4], set_color[4];
     long seq;          // the rows' seq at the last paint (text and icon index skipped when unchanged)
     int32_t index;
+    uint8_t focused;   // dev probe build: the focus animation played on it (FocusExperiment)
 };
+
+constexpr int kInfoRowMax = 16;
 
 struct InfoRecord {
     void* window;
     uint8_t parts[kInfoPartCount];
     uint8_t root, detail, title, text;
+    void* ring;        // EquipInfo_C's Base_Black: null on another class
+    uint8_t ring_vis;
+    int row_count;     // the rows beside the text's panel (InfoRows), with their visibility
+    void* rows[kInfoRowMax];
+    uint8_t row_vis[kInfoRowMax];
+    uint8_t icon_images[L::kIconCount];    // Icon_Item's image sets: visibility and SelectedIndex
+    int32_t icon_index[L::kIconCount];
+};
+
+// The list title as the game wrote it at its accessory row's select, for the handback.
+struct GameTitle {
+    void* window;
+    wchar_t text[kHeaderChars];
+    uint8_t held;
 };
 
 struct KeyEntry {
@@ -182,6 +218,8 @@ struct Page {
     uint8_t retake_due;      // the game set its count again (a rebuild): take the list over at its select
     uint8_t applying;        // the framework's own count, refresh and select are running
     uint8_t has_header, has_info;
+    uint8_t icon_range_logged;   // a row's icon index past its image set's images was logged
+    uint32_t color_holds;        // the game's setter darkened a full-colour icon: put back white at once (logged at close)
     wchar_t header[kHeaderChars];
     wchar_t info_title[kInfoTitleChars];
     wchar_t info_text[kInfoTextChars];
@@ -208,12 +246,26 @@ PageCell g_cells[kPageCells];
 int g_cell_count = 0;
 InfoRecord g_info;
 uint8_t g_info_recorded = 0;
+GameTitle g_title;
+void* g_overview_due = nullptr;      // the window whose gear rows a refresh asked for while its item list showed
+int32_t g_overview_member = -1;      // the member that refresh selected
+int32_t g_category_select = -1;     // the index of the category select running (PageExec -> PageAfterExec)
+constexpr int32_t kGameAccessoryRow = 2;   // the game's accessory row in the category list (rui_screen.cpp)
 void* g_bp_class = nullptr;          // the last cell class checked, and whether it is Item_Cell_C
 uint8_t g_bp_class_is = 0;
-uint8_t g_logged_borrow = 0, g_logged_pool = 0, g_logged_handled = 0;
+uint8_t g_logged_borrow = 0, g_logged_pool = 0, g_logged_handled = 0, g_logged_select = 0, g_logged_num = 0;
+void* g_page_fn[kPageCalls];         // PageCalls found by name (UFunctions live as long as the game)
+char g_refusal[128];                 // why the last PageCall didn't run, for the log
+int g_own_color = 0;                 // the framework's own SetColorAndOpacity on a user widget is running (the filter skips it)
+void* volatile g_color_original = nullptr;   // UUserWidget::SetColorAndOpacity's Func that the icon colour filter replaced
+uint8_t g_color_hook_tried = 0;      // the filter's install was tried (once for the process)
 #ifdef RUI_DEV_PAGE_PROBES
 int g_probe_lines = 0;
-constexpr int kProbeLines = 600;
+constexpr int kProbeLines = 1500;
+char g_focus_anim[2][24];           // RebirthUI.focusanim beside the exe: "<focus>[,<unfocus>]" (FocusExperiment)
+char g_info_anim[24];               // RebirthUI.infoanim: one of the info panel's mode animations (InfoExperiment)
+uint8_t g_info_anim_played = 0;
+uint8_t g_category_code = 0;        // the category select running came from script (its index isn't in the locals)
 #endif
 
 // ---- reads (SEH) ----
@@ -236,6 +288,27 @@ bool ReadF32(const void* object, uint32_t offset, float* out)
         *out = *reinterpret_cast<const volatile float*>(static_cast<const uint8_t*>(object) + offset);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// An UEndTextBlock's own text (its FString). False when unreadable or longer than `out` holds (a cut copy would put
+// back the wrong text).
+bool ReadText(void* text_block, wchar_t* out, size_t out_chars)
+{
+    out[0] = 0;
+    const wchar_t* data = static_cast<const wchar_t*>(ReadPtr(text_block, L::kTextString));
+    int32_t num = 0;
+    if (!text_block || !ReadI32(text_block, L::kTextString + 8, &num) || num < 0) return false;
+    if (!data || num == 0) return true;
+    if (size_t(num) > out_chars) return false;
+    __try {
+        size_t k = 0;
+        for (; k + 1 < out_chars && k < size_t(num) && data[k]; ++k) out[k] = data[k];
+        out[k] = 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = 0;
         return false;
     }
 }
@@ -476,6 +549,84 @@ PageCell* FindCell(void* cell)
 
 void* PartWidget(void* cell, const Part& part) { return ReadPtr(cell, part.offset); }
 
+#ifdef RUI_DEV_PAGE_PROBES
+void ProbeLog(const char* fmt, ...);
+void ProbeSockets(void* window);
+void ProbeInfo(void* window, const char* when);
+void ProbeFocus(void* window, const char* when);
+void FocusExperiment(PageCell& rec, bool focused);
+void ReadFocusAnim();
+void ProbeTitle(void* window, const char* when);
+void InfoExperiment(void* info);
+#endif
+
+// ---- icon tint ----
+// The item list tints its icons (dark in a row): right for its one-colour gear icons, but it draws materia as black
+// dots (turn 1, arm 3), while the category list shows them in colour. A full-colour image set is drawn untinted:
+// white on the icon widget and on the set, put back with the cell.
+const float kWhite[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+
+bool FullColour(int set) { return set >= 0 && set < L::kIconCount && strcmp(kIconImageNames[set], "Icon_MateriaIcon") == 0; }
+
+bool ReadColor(void* widget, uint32_t offset, float out[4])
+{
+    for (uint32_t i = 0; i < 4; ++i)
+        if (!ReadF32(widget, offset + 4u * i, &out[i])) return false;
+    return true;
+}
+
+bool IsColor(void* widget, uint32_t offset, const float want[4])
+{
+    float now[4];
+    return ReadColor(widget, offset, now) && memcmp(now, want, sizeof now) == 0;
+}
+
+void* IconImage(void* icon, int set) { return ReadPtr(icon, L::kIconImages + 8u * uint32_t(set)); }
+
+bool RestoreTint(PageCell& rec)
+{
+    if (rec.tint_set < 0) return true;
+    void* icon = ReadPtr(rec.cell, P::kCellIcon);
+    void* image = IconImage(icon, rec.tint_set);
+    const PageOps& o = PageGame();
+    bool ok = true;
+    if (icon && !IsColor(icon, P::kUserWidgetColor, rec.icon_color) && !o.set_color(icon, ColorUserWidget, rec.icon_color)) ok = false;
+    if (image && !IsColor(image, P::kImageSetColor, rec.set_color) && !o.set_color(image, ColorImageSet, rec.set_color)) ok = false;
+    if (ok) rec.tint_set = -1;
+    return ok;
+}
+
+// The cell's icon shows `set` (-1: none): untinted when it's a full-colour set, the game's tint otherwise.
+void TintIcon(PageCell& rec, int set)
+{
+    if (rec.tint_set >= 0 && rec.tint_set != set && !RestoreTint(rec)) return;
+    if (!FullColour(set)) return;
+    void* icon = ReadPtr(rec.cell, P::kCellIcon);
+    void* image = IconImage(icon, set);
+    if (!icon || !image) return;
+    if (rec.tint_set < 0) {
+        if (!ReadColor(icon, P::kUserWidgetColor, rec.icon_color) || !ReadColor(image, P::kImageSetColor, rec.set_color)) return;
+        rec.tint_set = int8_t(set);
+#ifdef RUI_DEV_PAGE_PROBES
+        ProbeLog("probe tint: cell %p icon (%.2f, %.2f, %.2f, %.2f), %s (%.2f, %.2f, %.2f, %.2f) -> white", rec.cell,
+                 rec.icon_color[0], rec.icon_color[1], rec.icon_color[2], rec.icon_color[3], kIconImageNames[set],
+                 rec.set_color[0], rec.set_color[1], rec.set_color[2], rec.set_color[3]);
+#endif
+    }
+    const PageOps& o = PageGame();
+    if (!g_color_hook_tried) {
+        g_color_hook_tried = 1;
+        if (o.hold_icon_color && o.hold_icon_color(icon))
+            Log("page: a full-colour icon's colour is held white through the game's own animation (the user widget's "
+                "SetColorAndOpacity filtered)");
+        else
+            Log("page: the icon colour filter isn't installed (%s): the window's tick puts the colour back after the game's "
+                "animation", g_refusal[0] ? g_refusal : "no PageOps");
+    }
+    if (!IsColor(icon, P::kUserWidgetColor, kWhite)) o.set_color(icon, ColorUserWidget, kWhite);
+    if (!IsColor(image, P::kImageSetColor, kWhite)) o.set_color(image, ColorImageSet, kWhite);
+}
+
 // Puts a cell back as the game had left it. False when a part couldn't be set (the record is kept for a retry).
 bool RestoreCellRecord(PageCell& rec)
 {
@@ -492,8 +643,16 @@ bool RestoreCellRecord(PageCell& rec)
         void* image = ReadPtr(icon, L::kIconImages + 8u * uint32_t(k));
         if (image && Vis(image) != rec.images[k] && !g.set_visibility(image, rec.images[k])) ok = false;
     }
+    if (void* num = rec.num_kept ? ReadPtr(rec.cell, P::kCellNum) : nullptr) {
+        wchar_t text[kNumTextChars];
+        if ((!ReadText(num, text, kNumTextChars) || wcscmp(text, rec.num_text) != 0) && !g.set_text(num, rec.num_text)) ok = false;
+    }
     float now = -1.0f;
     if (!(ReadF32(rec.cell, P::kWidgetOpacity, &now) && now == rec.opacity) && !g.set_opacity(rec.cell, rec.opacity)) ok = false;
+    if (!RestoreTint(rec)) ok = false;
+#ifdef RUI_DEV_PAGE_PROBES
+    FocusExperiment(rec, false);
+#endif
     return ok;
 }
 
@@ -513,6 +672,7 @@ PageCell* RecordCell(void* cell)
     rec.bp = CellHasBpParts(cell) ? 1 : 0;
     rec.seq = -1;
     rec.index = -1;
+    rec.tint_set = -1;
     for (int i = 0; i < kPartCount; ++i) {
         rec.vis[i] = kNoVis;
         if (kParts[i].bp && !rec.bp) continue;
@@ -520,6 +680,12 @@ PageCell* RecordCell(void* cell)
     }
     void* icon = ReadPtr(cell, P::kCellIcon);
     for (int k = 0; k < L::kIconCount; ++k) rec.images[k] = Vis(ReadPtr(icon, L::kIconImages + 8u * uint32_t(k)));
+    void* num = ReadPtr(cell, P::kCellNum);
+    rec.num_kept = num && ReadText(num, rec.num_text, kNumTextChars) ? 1 : 0;
+    if (num && !rec.num_kept && !g_logged_num) {
+        g_logged_num = 1;
+        Log("page: an item cell's Txt_Num text couldn't be read: a page's value may stay on the game's own list");
+    }
     rec.opacity = 1.0f;
     ReadF32(cell, P::kWidgetOpacity, &rec.opacity);
     return &rec;
@@ -535,6 +701,59 @@ void RestoreAllCells(bool widgets)
 bool ResolveRowIcon(void* window, const PageRow& row, int* set, int32_t* index)
 {
     return PageResolveIcon(window, row.icon_kind, row.icon_name, row.icon_index, set, index);
+}
+
+// Each frame (the window's tick), a page cell's full-colour icon white again where the game tinted it: the cell's own
+// animation for a row the highlight leaves drives the icon widget's colour to black over the next frames (turn 5: the
+// log at the select read white, the frames showed black from the next frame on; the cell's normal colour is (0, 0, 0,
+// 1)). Only the icon widget: the animation leaves the image set's colour alone.
+void RetintCells()
+{
+    for (int i = 0; i < g_cell_count; ++i) {
+        PageCell& rec = g_cells[i];
+        if (rec.tint_set < 0 || rec.seq != g_page.seq || rec.index < 0 || rec.index >= g_page.count) continue;
+        void* icon = ReadPtr(rec.cell, P::kCellIcon);
+        float now[4];
+        if (!icon || !ReadColor(icon, P::kUserWidgetColor, now) || memcmp(now, kWhite, sizeof now) == 0) continue;
+        PageGame().set_color(icon, ColorUserWidget, kWhite);
+#ifdef RUI_DEV_PAGE_PROBES
+        ProbeLog("probe tint (tick): row %d's icon (%.2f, %.2f, %.2f, %.2f) -> white", rec.index, now[0], now[1], now[2], now[3]);
+#endif
+    }
+}
+
+// After the game's own SetColorAndOpacity on a user widget (the icon colour filter): a live page's full-colour icon goes
+// back to white in the same call, so no frame draws it dark. The cell's own animation for a row the highlight leaves sets
+// the icon's colour every frame through that setter (a property track calls it by ProcessEvent), after the window's tick
+// (turn 6: the tick's retint held only once the animation ended, 3-5 frames black per move). Its other tracks (the
+// row's own fade) play as the game has them.
+void HoldIconWhite(void* widget)
+{
+    if (g_page.phase != PhaseLive || !widget || g_own_color) return;
+    for (int i = 0; i < g_cell_count; ++i) {
+        const PageCell& rec = g_cells[i];
+        if (rec.tint_set < 0 || rec.seq != g_page.seq || rec.index < 0 || rec.index >= g_page.count) continue;
+        if (ReadPtr(rec.cell, P::kCellIcon) != widget) continue;
+        float now[4];
+        if (!ReadColor(widget, P::kUserWidgetColor, now) || memcmp(now, kWhite, sizeof now) == 0) return;
+        ++g_page.color_holds;
+        PageGame().set_color(widget, ColorUserWidget, kWhite);
+#ifdef RUI_DEV_PAGE_PROBES
+        ProbeLog("probe tint (setter): row %d's icon (%.2f, %.2f, %.2f, %.2f) -> white", rec.index, now[0], now[1], now[2], now[3]);
+#endif
+        return;
+    }
+}
+
+// An image set draws nothing for an index past its images (Materia Loadouts turn: Icon_MateriaIcon 6, the empty
+// slot): said once per page, so the client can pick an index the set has.
+void NoteIconRange(void* image, int set, int32_t set_index, int32_t row)
+{
+    int32_t images = 0;
+    if (g_page.icon_range_logged || !ReadI32(image, P::kImageSetImages + 8, &images) || images <= 0 || set_index < images) return;
+    g_page.icon_range_logged = 1;
+    Log("page %u: row %d's icon %s %d is past the set's %d images (0-%d): nothing draws there", g_page.handle, row,
+        kIconImageNames[set], set_index, images, images - 1);
 }
 
 void PaintCell(void* cell, int32_t index)
@@ -578,8 +797,10 @@ void PaintCell(void* cell, int32_t index)
                 if (k == set) {
                     int32_t now = -1;
                     if (fresh || !ReadI32(image, P::kImageSetIndex, &now) || now != set_index) g.set_selected_index(image, set_index);
+                    if (fresh) NoteIconRange(image, set, set_index, index);
                 }
             }
+            TintIcon(*rec, set);
             break;
         }
         default: {
@@ -590,11 +811,53 @@ void PaintCell(void* cell, int32_t index)
         }
     }
     SetOpacity(cell, row && (row->flags & RUI_ROW_DIMMED) ? kDimmedOpacity : 1.0f);
+#ifdef RUI_DEV_PAGE_PROBES
+    FocusExperiment(*rec, row && index == g_page.cursor);
+#endif
     if (row) CallSetupCell(index, cell);
 }
 
 // ---- the info panel, header ----
 void* InfoRoot(void* info) { return ReadPtr(ReadPtr(info, P::kUserWidgetTree), P::kTreeRoot); }
+
+// EquipInfo_C's own parts are read only on that class (its size; the header dump's layout).
+bool InfoHasBpParts(void* info)
+{
+    int32_t size = 0;
+    return ReadI32(ReadPtr(info, P::kObjectClass), P::kStructSize, &size) && size == int32_t(P::kInfoBpSize);
+}
+
+// Whether `w` is `panel` or inside it (each widget's slot names the panel that holds it).
+bool Inside(void* w, void* panel)
+{
+    for (int depth = 0; w && depth < 24; ++depth, w = ReadPtr(ReadPtr(w, L::kWidgetSlot), L::kSlotParent))
+        if (w == panel) return true;
+    return false;
+}
+
+void* SlotParent(void* w) { return ReadPtr(ReadPtr(w, L::kWidgetSlot), L::kSlotParent); }
+
+// The rows a game item's info leaves beside the page's text (turn 4: Pnl_MateriaLevelAp and Pnl_Weapon, two empty
+// bars with diamonds, though the "Lv." label inside was hidden): every other child of the box that holds the text's
+// panel (Sub_Info). None when that box is the root; a child that holds the title, the icon or the ring is left alone.
+int InfoRows(void* info, void** out, int max)
+{
+    void* text_panel = SlotParent(ReadPtr(info, P::kInfoText));
+    void* box = SlotParent(text_panel);
+    if (!text_panel || !box || box == InfoRoot(info)) return 0;
+    void* slots = ReadPtr(box, L::kPanelSlots);
+    int32_t num = 0;
+    if (!slots || !ReadI32(box, L::kPanelSlots + 8, &num)) return 0;
+    const uint32_t shown[3] = {P::kInfoTitle, P::kInfoIcon, P::kInfoBaseBlack};
+    int n = 0;
+    for (int32_t i = 0; i < num && i < 64 && n < max; ++i) {
+        void* child = ReadPtr(ReadPtr(slots, 8u * uint32_t(i)), L::kSlotContent);
+        bool keep = !child || child == text_panel;
+        for (uint32_t at : shown) keep = keep || Inside(ReadPtr(info, at), child);
+        if (!keep) out[n++] = child;
+    }
+    return n;
+}
 
 void RecordInfo(void* window)
 {
@@ -606,7 +869,41 @@ void RecordInfo(void* window)
     g_info.detail = Vis(ReadPtr(window, P::kWindowInfoAccessory));
     g_info.title = Vis(ReadPtr(info, P::kInfoTitle));
     g_info.text = Vis(ReadPtr(info, P::kInfoText));
+    const bool bp = InfoHasBpParts(info);
+    g_info.ring = bp ? ReadPtr(info, P::kInfoBaseBlack) : nullptr;
+    g_info.ring_vis = Vis(g_info.ring);
+    g_info.row_count = bp ? InfoRows(info, g_info.rows, kInfoRowMax) : 0;
+    for (int i = 0; i < g_info.row_count; ++i) g_info.row_vis[i] = Vis(g_info.rows[i]);
+    void* icon = ReadPtr(info, P::kInfoIcon);
+    for (int k = 0; k < L::kIconCount; ++k) {
+        void* image = IconImage(icon, k);
+        g_info.icon_images[k] = Vis(image);
+        g_info.icon_index[k] = -1;
+        ReadI32(image, P::kImageSetIndex, &g_info.icon_index[k]);
+    }
     g_info_recorded = 1;
+}
+
+// The info panel's icon shows the highlighted row's icon (one image set) in its ring, or neither for a row without one
+// (turn 3: an empty black ring).
+void ApplyInfoIcon()
+{
+    if (g_page.phase != PhaseLive || !g_info_recorded) return;
+    void* icon = ReadPtr(ReadPtr(g_page.window, P::kWindowEquipInfo), P::kInfoIcon);
+    if (!icon) return;
+    int set = -1;
+    int32_t set_index = 0;
+    if (g_page.cursor >= 0 && g_page.cursor < g_page.count)
+        ResolveRowIcon(g_page.window, g_page.rows[g_page.cursor], &set, &set_index);
+    SetVis(icon, set >= 0 ? VisSelfHitTestInvisible : VisCollapsed);
+    SetVis(g_info.ring, set < 0 ? VisCollapsed : Shows(g_info.ring_vis) ? g_info.ring_vis : VisHitTestInvisible);
+    for (int k = 0; set >= 0 && k < L::kIconCount; ++k) {
+        void* image = IconImage(icon, k);
+        if (!image) continue;
+        SetVis(image, k == set ? VisHitTestInvisible : VisCollapsed);
+        int32_t now = -1;
+        if (k == set && (!ReadI32(image, P::kImageSetIndex, &now) || now != set_index)) Game().set_selected_index(image, set_index);
+    }
 }
 
 void ApplyInfoLayout(void* window)
@@ -615,10 +912,16 @@ void ApplyInfoLayout(void* window)
     void* info = ReadPtr(window, P::kWindowEquipInfo);
     for (int i = 0; i < kInfoPartCount; ++i) SetVis(ReadPtr(info, kInfoParts[i]), VisCollapsed);
     SetVis(ReadPtr(window, P::kWindowInfoAccessory), VisCollapsed);
+    for (int i = 0; i < g_info.row_count; ++i) SetVis(g_info.rows[i], VisCollapsed);
+    SetVis(g_info.ring, VisCollapsed);       // shown again with a row's icon (ApplyInfoIcon)
     if (void* root = InfoRoot(info)) SetVis(root, VisSelfHitTestInvisible);
     const uint32_t texts[2] = {P::kInfoTitle, P::kInfoText};
     for (uint32_t at : texts)
         if (void* w = ReadPtr(info, at); w && !Shows(Vis(w))) SetVis(w, VisHitTestInvisible);
+#ifdef RUI_DEV_PAGE_PROBES
+    ProbeInfo(window, "page");
+    InfoExperiment(info);
+#endif
 }
 
 // Puts the info panel back. Only on the window it was recorded on (another window's widgets are never touched).
@@ -634,6 +937,16 @@ void RestoreInfo(bool widgets)
     SetVis(InfoRoot(info), g_info.root);
     SetVis(ReadPtr(info, P::kInfoTitle), g_info.title);
     SetVis(ReadPtr(info, P::kInfoText), g_info.text);
+    SetVis(g_info.ring, g_info.ring_vis);
+    for (int i = 0; i < g_info.row_count; ++i) SetVis(g_info.rows[i], g_info.row_vis[i]);
+    void* icon = ReadPtr(info, P::kInfoIcon);
+    for (int k = 0; k < L::kIconCount; ++k) {
+        void* image = IconImage(icon, k);
+        int32_t now = -1;
+        if (image && g_info.icon_index[k] >= 0 && ReadI32(image, P::kImageSetIndex, &now) && now != g_info.icon_index[k])
+            Game().set_selected_index(image, g_info.icon_index[k]);
+        SetVis(image, g_info.icon_images[k]);
+    }
 }
 
 void ApplyInfoTexts()
@@ -647,6 +960,33 @@ void ApplyHeader()
 {
     if (!g_page.has_header) return;
     if (void* t = ReadPtr(g_page.window, L::kWindowListTitle)) Game().set_text(t, g_page.header);
+}
+
+// After the game's own select of its accessory row: the list title it wrote, kept for the handback.
+void KeepGameTitle(void* window)
+{
+    void* title = ReadPtr(window, L::kWindowListTitle);
+    wchar_t now[kHeaderChars];
+    const bool read = title && ReadText(title, now, kHeaderChars);
+    if (!read || !now[0]) {
+        Log("page: the game's list title at its accessory row couldn't be read (%s): a handback keeps the row's header",
+            !title ? "no title widget" : !read ? "unreadable, or longer than the framework keeps" : "an empty text");
+        return;
+    }
+    if (!g_title.held || g_title.window != window) Log("page: the game's own list title kept for a handback");
+    g_title.window = window;
+    memcpy(g_title.text, now, sizeof now);
+    g_title.held = 1;
+}
+
+// At the handback: the game's own title for its list, as it wrote it. False when it was never seen on this window.
+bool RestoreGameTitle(void* window)
+{
+    if (!g_title.held || g_title.window != window) return false;
+    void* title = ReadPtr(window, L::kWindowListTitle);
+    if (title && Game().set_text(title, g_title.text)) return true;
+    Log("page: the game's own list title couldn't be put back (%s)", title ? "its SetText refused" : "no title widget");
+    return false;
 }
 
 // The list title back to the row's header (what the screen's select for the row wrote before the page).
@@ -675,10 +1015,6 @@ void ApplyRows(void* box)
     g_page.applying = 0;
 }
 
-#ifdef RUI_DEV_PAGE_PROBES
-void ProbeLog(const char* fmt, ...);
-void ProbeSockets(void* window);
-#endif
 
 // on_member once per change. Only where the game's own work on the list is over (its select, or after the key handler
 // returned): the client usually sets new rows from it, and a refresh inside the game's own rebuild would nest in it.
@@ -714,6 +1050,10 @@ void TakeOver(void* window, bool first)
     if (first) ProbeSockets(window);
 #endif
     if (first && g_page.count > 0) CallSelect(g_page.cursor);
+    ApplyInfoIcon();
+#ifdef RUI_DEV_PAGE_PROBES
+    ProbeFocus(window, "page, taken over");
+#endif
 }
 
 void ClosePageNow(Registry* r, CloseHow how, const char* why)
@@ -727,7 +1067,17 @@ void ClosePageNow(Registry* r, CloseHow how, const char* why)
     const bool widgets = how != CloseGone;
     RestoreAllCells(widgets);
     RestoreInfo(widgets);
-    if (widgets && phase == PhaseLive) RestoreHeader(r);
+    if (widgets && phase == PhaseLive) {
+        // the handback leaves the game's own list showing: its own title; any other close comes back to the row
+        if (how != CloseHandback) {
+            RestoreHeader(r);
+        } else if (RestoreGameTitle(window)) {
+            Log("page %u: the list title back to the game's own", handle);
+        } else {
+            Log("page %u: the game's own list title wasn't seen: the row's header", handle);
+            RestoreHeader(r);
+        }
+    }
     void* box = widgets && phase >= PhaseOpening ? EquipBox(window) : nullptr;
     if (box && g_page.game_count >= 0) {
         if (g_page.count_set != g_page.game_count) Game().set_item_count(box, g_page.game_count);
@@ -738,6 +1088,9 @@ void ClosePageNow(Registry* r, CloseHow how, const char* why)
         }
     }
     if (how != CloseUnshown && how != CloseGone) ScreenArmReturn(r, g_page.row);
+    if (g_page.color_holds)
+        Log("page %u: the game's animation darkened a full-colour icon %u time(s); each put back white in the same call",
+            handle, g_page.color_holds);
     Log("page %u closed: %s", handle, why);
     if (cb.on_close && !SafeClose(cb.on_close, cb.user, handle)) Log("page %u: on_close faulted", handle);
     if (g_page.phase == PhaseClosed) {       // (a callback may have opened nothing new: open_page needs a press)
@@ -763,6 +1116,7 @@ void ObserveWindow(Registry* r, void* window)
     else if (g_page.phase == PhaseLive ? !ListShows(window) : OnOverview(window))
         ClosePageNow(r, CloseLeft, "the window left its item list");
 }
+
 
 bool Owns(int32_t client, RuiPage page)
 {
@@ -816,7 +1170,192 @@ bool RealMemberSelect(void* window, int32_t index)
     }
 }
 
-const PageOps kRealPageOps = {RealBackName, RealReplyHandled, RealMemberSelect};
+// Whether the object's class is the UFunction's class or derives from it (UStruct::SuperStruct): a call on another class
+// would have its native code read the object as the wrong type.
+bool IsA(void* object, void* fn)
+{
+    void* want = ReadPtr(fn, P::kFunctionOuter);
+    void* cls = ReadPtr(object, P::kObjectClass);
+    for (int depth = 0; cls && want && depth < 32; ++depth, cls = ReadPtr(cls, P::kStructSuper))
+        if (cls == want) return true;
+    return false;
+}
+
+// ---- PageCalls by name ----
+// The class that declares each PageCall and its name, for when the game's own cache of the UFunction is empty (it is
+// filled only where the game's C++ calls the function: turn 3 refused every PlayAnimation) or holds another one (turn
+// 4: a cache held a ParmsSize 0x10 function, not the call's). A class's Children are its UFunctions.
+const struct { const char* owner; const char* name; } kPageCallNames[kPageCalls] = {
+    {"EndImageSet", "SetColorAndOpacity"}, {"UserWidget", "SetColorAndOpacity"}, {"UserWidget", "PlayAnimation"}};
+
+bool ObjectNameIs(void* object, const char* name)
+{
+    const NamePool& pool = GameNamePool();
+    uint64_t value = 0;
+    char text[64];
+    return pool.blocks && ReadU64(object, P::kObjectName, &value) &&
+           DecodeName(pool, uint32_t(value), uint32_t(value >> 32), text, sizeof text) && strcmp(text, name) == 0;
+}
+
+void* FindPageFunction(void* object, int call, const char* why)
+{
+    if (g_page_fn[call]) return g_page_fn[call];
+    const auto& want = kPageCallNames[call];
+    void* cls = ReadPtr(object, P::kObjectClass);
+    for (int depth = 0; cls && !ObjectNameIs(cls, want.owner); ++depth) cls = depth < 32 ? ReadPtr(cls, P::kStructSuper) : nullptr;
+    void* fn = ReadPtr(cls, P::kStructChildren);
+    for (int n = 0; fn && !ObjectNameIs(fn, want.name); ++n) fn = n < 1024 ? ReadPtr(fn, P::kFieldNext) : nullptr;
+    if (fn) {
+        g_page_fn[call] = fn;
+        Log("page: %s::%s found by name (the game's cache of it %s)", want.owner, want.name, why);
+    }
+    return fn;
+}
+
+uint16_t ParmsSize(void* fn) { return *reinterpret_cast<const volatile uint16_t*>(static_cast<uint8_t*>(fn) + P::kFunctionParmsSize); }
+
+// Whether a UFunction is this call's: its ParmsSize, and a class the object is (faults are the caller's to catch).
+bool Fits(void* fn, void* object, uint16_t parms_size) { return ParmsSize(fn) == parms_size && IsA(object, fn); }
+
+enum Refusal : int { Ran = 0, RefusedNoFunction, RefusedParms, RefusedClass, RefusedSlot, RefusedFault, FaultedInCall };
+
+void NoteRefusal(int call, int why, uint16_t size, uint16_t want)
+{
+    const char* name = kPageCallNames[call].name;
+    switch (why) {
+    case RefusedNoFunction: snprintf(g_refusal, sizeof g_refusal, "%s: no UFunction (the cache is empty, none by name)", name); break;
+    case RefusedParms: snprintf(g_refusal, sizeof g_refusal, "%s: its ParmsSize is 0x%x, the call's 0x%x", name, size, want); break;
+    case RefusedClass: snprintf(g_refusal, sizeof g_refusal, "%s: the object isn't of its class", name); break;
+    case RefusedSlot: snprintf(g_refusal, sizeof g_refusal, "%s: the object's ProcessEvent isn't the game's", name); break;
+    case RefusedFault: snprintf(g_refusal, sizeof g_refusal, "%s: a fault reading the UFunction or the object", name); break;
+    default: snprintf(g_refusal, sizeof g_refusal, "%s: the game's call faulted after it began (it may have run in part)", name); break;
+    }
+}
+
+// A PageCall on `object` through its own ProcessEvent: the UFunction's ParmsSize and class are checked first. False when
+// it didn't run, with the reason in g_refusal; a fault inside the game's own call is told apart from a check.
+bool PageInvoke(void* object, int call, void* parms, uint16_t parms_size)
+{
+    g_refusal[0] = 0;
+    const BuildInfo* b = CurrentBuild();
+    if (!object || !b || !b->sites || call < 0 || call >= kPageCalls) {
+        snprintf(g_refusal, sizeof g_refusal, "no object or no build");
+        return false;
+    }
+    const BuildSites& s = *b->sites;
+    auto* base = const_cast<uint8_t*>(ExeBase());
+    const uint64_t process_event = reinterpret_cast<uint64_t>(base) + s.process_event_rva;
+    void* fn = nullptr;
+    uint16_t size = 0;
+    int why = Ran;
+    __try {
+        fn = *reinterpret_cast<void* volatile*>(base + s.page_calls[call].cache_rva);
+        if (!fn) fn = FindPageFunction(object, call, "is empty");
+        else if (!Fits(fn, object, parms_size))
+            if (void* named = FindPageFunction(object, call, "holds another")) fn = named;
+        auto* const* vtable = *reinterpret_cast<void* const* const*>(object);
+        if (!fn) why = RefusedNoFunction;
+        else if ((size = ParmsSize(fn)) != parms_size) why = RefusedParms;
+        else if (!IsA(object, fn)) why = RefusedClass;
+        else if (reinterpret_cast<uint64_t>(vtable[s.process_event_slot]) != process_event) why = RefusedSlot;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        why = RefusedFault;
+    }
+    if (why == Ran) {
+        __try {
+            reinterpret_cast<void (*)(void*, void*, void*)>(process_event)(object, fn, parms);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            why = FaultedInCall;
+        }
+    }
+    if (why != Ran) NoteRefusal(call, why, size, parms_size);
+    return why == Ran;
+}
+
+// SetColorAndOpacity(FLinearColor) on an image set or a user widget.
+bool RealSetColor(void* widget, int call, const float rgba[4])
+{
+    if (call != ColorImageSet && call != ColorUserWidget) return false;
+    float parms[4] = {rgba[0], rgba[1], rgba[2], rgba[3]};
+    ++g_own_color;
+    const bool ok = PageInvoke(widget, call, parms, sizeof parms);
+    --g_own_color;
+    return ok;
+}
+
+// UUserWidget::SetColorAndOpacity's Func while the filter is in: the game's own setter first, unchanged (a property
+// track's ProcessEvent or a Blueprint's bytecode alike), then a live page's full-colour icon white again. Off the game
+// thread, and for the framework's own calls, only the game's setter.
+using ExecFn = void (*)(void* context, void* stack, void* result);
+void IconColorFilter(void* context, void* stack, void* result)
+{
+    if (auto original = reinterpret_cast<ExecFn>(g_color_original)) original(context, stack, result);
+    if (g_own_color || g_page.phase != PhaseLive || GetCurrentThreadId() != g_game_thread) return;
+    __try {
+        HoldIconWhite(context);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+// Puts IconColorFilter into UUserWidget::SetColorAndOpacity's UFunction::Func: a pointer swap, as the hook layer's late
+// install, kept for the life of the process (the filter does nothing while no page shows). The UFunction is the one the
+// framework's own calls use, checked the same way on the icon.
+bool RealHoldIconColor(void* icon)
+{
+    g_refusal[0] = 0;
+    const BuildInfo* b = CurrentBuild();
+    if (!icon || !b || !b->sites) {
+        snprintf(g_refusal, sizeof g_refusal, "no icon or no build");
+        return false;
+    }
+    auto* base = const_cast<uint8_t*>(ExeBase());
+    __try {
+        void* fn = *reinterpret_cast<void* volatile*>(base + b->sites->page_calls[ColorUserWidget].cache_rva);
+        if (!fn || !Fits(fn, icon, 16)) fn = FindPageFunction(icon, ColorUserWidget, fn ? "holds another" : "is empty");
+        if (!fn || !Fits(fn, icon, 16)) {
+            snprintf(g_refusal, sizeof g_refusal, "SetColorAndOpacity: no UFunction of the icon's class with ParmsSize 0x10");
+            return false;
+        }
+        auto* slot = reinterpret_cast<void* volatile*>(static_cast<uint8_t*>(fn) + kFuncOffset);
+        void* func = *slot;
+        if (func == reinterpret_cast<void*>(&IconColorFilter)) return true;
+        if (!func) {
+            snprintf(g_refusal, sizeof g_refusal, "SetColorAndOpacity: the UFunction has no native pointer");
+            return false;
+        }
+        g_color_original = func;
+        MemoryBarrier();
+        if (InterlockedCompareExchangePointer(slot, reinterpret_cast<void*>(&IconColorFilter), func) != func) {
+            g_color_original = nullptr;
+            snprintf(g_refusal, sizeof g_refusal, "SetColorAndOpacity: its Func changed while it was swapped");
+            return false;
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        snprintf(g_refusal, sizeof g_refusal, "SetColorAndOpacity: a fault reading the UFunction");
+        return false;
+    }
+}
+
+// UUserWidget::PlayAnimation(InAnimation, StartAtTime 0, NumLoopsToPlay 1, PlayMode, PlaybackSpeed 1, bRestoreState
+// false): returns its sequence player, not kept.
+bool RealPlayAnimation(void* widget, void* animation, uint8_t mode)
+{
+    struct {
+        void* animation;
+        float start;
+        int32_t loops;
+        uint8_t mode, pad0[3];
+        float speed;
+        uint8_t restore, pad1[7];
+        void* player;
+    } parms{animation, 0.0f, 1, mode, {}, 1.0f, 0, {}, nullptr};
+    static_assert(sizeof parms == 0x28, "PlayAnimation's parameters");
+    return animation && PageInvoke(widget, PageCallPlayAnimation, &parms, sizeof parms);
+}
+
+const PageOps kRealPageOps = {RealBackName, RealReplyHandled, RealMemberSelect, RealSetColor, RealPlayAnimation,
+                              RealHoldIconColor};
 const PageOps* g_page_ops = &kRealPageOps;
 
 // ---- keys ----
@@ -884,6 +1423,12 @@ bool PageExec(Registry* r, int32_t slot, void* context, void* stack, void* resul
 {
     g_game_thread = GetCurrentThreadId();
     if (slot >= SlotCategorySetup && slot <= SlotCategoryMeasure) {
+        g_category_select = -1;
+        if (slot == SlotCategorySelect && stack && !ReadPtr(stack, L::kFrameCode))
+            ReadI32(ReadPtr(stack, L::kFrameLocals), 0, &g_category_select);
+#ifdef RUI_DEV_PAGE_PROBES
+        g_category_code = slot == SlotCategorySelect && stack && ReadPtr(stack, L::kFrameCode) ? 1 : 0;
+#endif
         ObserveWindow(r, context);
         return false;
     }
@@ -909,6 +1454,7 @@ bool PageExec(Registry* r, int32_t slot, void* context, void* stack, void* resul
         if (slot == SlotIdListSetup && widget && g_page.phase == PhaseClosed) {
             if (original) reinterpret_cast<void (*)(void*, void*, void*)>(original)(context, stack, result);
             ProbeLog("probe cell: game list item %d (window state %u):", index, WindowState(context));
+            if (index == 0) ProbeInfo(context, "game list");
             char line[480];
             int n = 0;
             const bool bp = CellHasBpParts(widget);
@@ -919,6 +1465,23 @@ bool PageExec(Registry* r, int32_t slot, void* context, void* stack, void* resul
             float op = -1.0f;
             ReadF32(widget, P::kWidgetOpacity, &op);
             ProbeLog("  %s opacity=%.2f", line, op);
+            // the tint and the focus fill the game gives its own rows (the page draws neither yet: turn 1)
+            void* icon = ReadPtr(widget, P::kCellIcon);
+            float ic[4] = {-1, -1, -1, -1}, sc[4] = {-1, -1, -1, -1};
+            int set = -1;
+            int32_t set_index = 0;
+            ReadColor(icon, P::kUserWidgetColor, ic);
+            if (ShownImage(icon, &set, &set_index)) ReadColor(IconImage(icon, set), P::kImageSetColor, sc);
+            ProbeLog("  icon (%.2f, %.2f, %.2f, %.2f), %s %d (%.2f, %.2f, %.2f, %.2f)", ic[0], ic[1], ic[2], ic[3],
+                     set >= 0 ? kIconImageNames[set] : "no set", set_index, sc[0], sc[1], sc[2], sc[3]);
+            return true;
+        }
+        if (slot == SlotIdListSelect && g_page.phase == PhaseClosed) {
+            // the game's own select: what it does to its cells (the focus fill the page doesn't draw yet: turn 1, 2)
+            if (original) reinterpret_cast<void (*)(void*, void*, void*)>(original)(context, stack, result);
+            char when[48];
+            snprintf(when, sizeof when, "game list, select %d", index);
+            ProbeFocus(context, when);
             return true;
         }
 #endif
@@ -953,7 +1516,18 @@ bool PageExec(Registry* r, int32_t slot, void* context, void* stack, void* resul
         // the end of the game's rebuild (LT/RT): its count, or the member, changed under the page
         if (g_page.retake_due || WindowMember(context) != g_page.member) { TakeOver(context, false); return true; }
         g_page.cursor = index;
+#ifdef RUI_DEV_PAGE_PROBES
+        for (int i = 0; i < g_cell_count; ++i) FocusExperiment(g_cells[i], g_cells[i].index == index);
+#endif
         CallSelect(index);
+        ApplyInfoIcon();
+#ifdef RUI_DEV_PAGE_PROBES
+        {
+            char when[48];
+            snprintf(when, sizeof when, "page, select %d", index);
+            ProbeFocus(context, when);
+        }
+#endif
         return true;
     case SlotIdListPress:
         if (g_page.phase != PhaseLive || g_page.applying) return true;
@@ -967,8 +1541,19 @@ bool PageExec(Registry* r, int32_t slot, void* context, void* stack, void* resul
 
 void PageAfterExec(Registry*, int32_t slot, void* context)
 {
+    if (slot != SlotCategorySelect) return;
     // the screen's select for a row (or the game's, in its rebuild) rewrote the list title
-    if (slot == SlotCategorySelect && g_page.phase == PhaseLive && context == g_page.window) ApplyHeader();
+    if (g_page.phase == PhaseLive && context == g_page.window) ApplyHeader();
+    // the game's own select of its accessory row wrote its own title: kept for a handback
+    else if (g_page.phase == PhaseClosed && g_category_select == kGameAccessoryRow) KeepGameTitle(context);
+    else if (g_page.phase == PhaseClosed && g_category_select < 0 && !g_logged_select) {
+        g_logged_select = 1;
+        Log("page: a category select's index wasn't read (the call came from script): its row isn't known there");
+    }
+#ifdef RUI_DEV_PAGE_PROBES
+    ProbeTitle(context, "category select");
+#endif
+    g_category_select = -1;
 }
 
 void PageBeginPress(Registry*, uint32_t row, int32_t client, void* window, int32_t member)
@@ -992,10 +1577,56 @@ void PageAfterGamePress(Registry* r, void* window)
     if (!OnOverview(window)) {
         if (!ListShows(window)) Log("page %u: window state %u after the game's press", g_page.handle, WindowState(window));
         g_page.phase = PhaseOpening;
+        // the page's info from the list's first frame: the game's press shows its panel as its last item left it, and
+        // the list's first select (the takeover) can come frames later (turn 3: the game's last item for 2 frames)
+        ApplyInfoLayout(window);
+        ApplyInfoTexts();
         return;
     }
     Log("page %u: the game's press didn't open its item list (window state %u)", g_page.handle, WindowState(window));
     ClosePageNow(r, CloseLeft, "the game didn't open its item list");
+}
+
+// The gear rows a refresh asked for while the item list showed (L16): what the game's own member change on the overview
+// runs, once the window is back on the overview's own input with the page closed. The window's member select
+// (OnMemberListSelectedIndexChanged) redraws the gear arc, the Materia panel and Attributes, but not the category rows'
+// text (turn 6, arm 4: the rows kept the old names); the game's own change then calls RefreshItems on Equip_CategoryList's
+// box (ff7rebirth_.exe 1.005 Epic: 0x17f1e47 the member select, 0x17f1e64 RefreshItems), which sets every row up again.
+// Never the category refresh (vtable slot 151): on the way back (35/36) it sent the window to the member list (turn 6,
+// arm 1: the wedge).
+static void RedrawOverviewIfDue(void* window)
+{
+    if (!g_overview_due) return;
+    if (g_overview_due != window) {
+        g_overview_due = nullptr;    // another window: its own build shows its gear
+        return;
+    }
+    const uint8_t state = WindowState(window);
+    if (state == 0 || state == 2) {
+        g_overview_due = nullptr;    // closing, or the member list: A on a member builds the overview afresh
+        return;
+    }
+    // anything else but the overview's own input (the Back path 35 -> 36 -> 37, a page reopened): wait
+    if (state != L::kWindowStateCategories || g_page.phase != PhaseClosed || ListShows(window)) return;
+    g_overview_due = nullptr;
+    const int32_t member = g_overview_member;
+    LARGE_INTEGER t0, t1, f;
+    QueryPerformanceCounter(&t0);
+    const bool ok = PageGame().member_select(window, member);
+    void* box = ReadPtr(ReadPtr(window, L::kWindowCategoryList), L::kListBox);
+    const bool rows = ok && box && Game().refresh_items(box);
+    QueryPerformanceCounter(&t1);
+    QueryPerformanceFrequency(&f);
+    Log("refresh: the overview's gear rows redrawn on the way back (the window's member select (%d) %s, the category "
+        "rows %s, %.1f ms, window state %u)", member, ok ? "ran" : "could not be called",
+        rows ? "set up again" : box ? "not set up again (RefreshItems refused)" : "not set up again (no category list)",
+        double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart), WindowState(window));
+}
+
+void PageTick(Registry*, void* window)
+{
+    if (g_page.phase == PhaseLive && window == g_page.window) RetintCells();
+    RedrawOverviewIfDue(window);
 }
 
 void PageCategoryRefresh(Registry* r, void* window)
@@ -1028,8 +1659,21 @@ bool PageKeyDown(Registry* r, void* window, void* reply, const void* geometry, c
         return true;
     }
     char text[kKeyNameChars + 16];
+#ifdef RUI_DEV_PAGE_PROBES
+    // the key as the window got it: the game's keyboard keys arrive under their pad names (turn 2: G as
+    // Gamepad_FaceButton_Left); the key code says which device it came from
+    char probe_name[96] = "?";
+    KeyNameText(name, probe_name, sizeof probe_name);
+    uint32_t key_code = 0, char_code = 0;
+    ReadI32(event, P::kKeyCode, reinterpret_cast<int32_t*>(&key_code));
+    ReadI32(event, P::kKeyCharacterCode, reinterpret_cast<int32_t*>(&char_code));
+#endif
     if (ShouldSwallow(name, text, sizeof text)) {
         if (void* h = ops.reply_handled(reply)) {
+#ifdef RUI_DEV_PAGE_PROBES
+            ProbeLog("probe key %s (0x%llx, repeat %u, key code 0x%x, character 0x%x): swallowed", probe_name,
+                     static_cast<unsigned long long>(name), unsigned(repeat), key_code, char_code);
+#endif
             if (!repeat) CallKey(RuiKey{text, repeat});
             *out = h;
             return true;
@@ -1037,16 +1681,14 @@ bool PageKeyDown(Registry* r, void* window, void* reply, const void* geometry, c
     }
     // Every other key is the game's. A member switch (LT/RT) shows after it.
 #ifdef RUI_DEV_PAGE_PROBES
-    char probe_name[96] = "?";
-    KeyNameText(name, probe_name, sizeof probe_name);
     const uint8_t state_before = WindowState(window);
     const int32_t member_before = WindowMember(window), count_before = BoxCount(EquipBox(window));
 #endif
     *out = CallOriginalKey(original, window, reply, geometry, event);
 #ifdef RUI_DEV_PAGE_PROBES
-    ProbeLog("probe key %s (0x%llx, repeat %u): state %u -> %u, member %d -> %d, list count %d -> %d", probe_name,
-             static_cast<unsigned long long>(name), unsigned(repeat), state_before, WindowState(window), member_before,
-             WindowMember(window), count_before, BoxCount(EquipBox(window)));
+    ProbeLog("probe key %s (0x%llx, repeat %u, key code 0x%x, character 0x%x): the game's; state %u -> %u, member %d -> %d, "
+             "list count %d -> %d", probe_name, static_cast<unsigned long long>(name), unsigned(repeat), key_code, char_code,
+             state_before, WindowState(window), member_before, WindowMember(window), count_before, BoxCount(EquipBox(window)));
 #endif
     if (g_page.phase >= PhaseOpening && window == g_page.window) {
         CheckMember(window);
@@ -1077,6 +1719,9 @@ RuiResult PageOpen(Registry*, int32_t client, RuiRow row, uint32_t flags, const 
     g_page.game_count = -1;
     *out = g_page.handle;
     Log("page %u opened from row %u (member %d)", g_page.handle, row, g_page.member);
+#ifdef RUI_DEV_PAGE_PROBES
+    ReadFocusAnim();
+#endif
     return RUI_OK;
 }
 
@@ -1098,7 +1743,10 @@ RuiResult PageSetRows(Registry*, int32_t client, RuiPage page, const RuiPageRow*
     g_page.count = count;
     g_page.cursor = count == 0 ? 0 : cursor < 0 ? 0 : cursor >= count ? count - 1 : cursor;
     ++g_page.seq;
-    if (g_page.phase == PhaseLive) ApplyRows(EquipBox(g_page.window));
+    if (g_page.phase == PhaseLive) {
+        ApplyRows(EquipBox(g_page.window));
+        ApplyInfoIcon();          // the highlighted row's icon may have changed
+    }
     return RUI_OK;
 }
 
@@ -1169,15 +1817,21 @@ RuiResult PageRefreshMember(Registry* r, int32_t member)
     const uint8_t state_before = WindowState(window);
     const int32_t count_before = BoxCount(EquipBox(window));
 #endif
-    // The page may be open: the window's own member select refreshes Attributes and the overview's gear rows without
-    // rebuilding the item list (Materia Loadouts turn 19). If it did rebuild it, the page takes the list back at its
-    // select, as after LT/RT.
+    // The page may be open: the window's own member select refreshes Attributes without rebuilding the item list
+    // (Materia Loadouts turn 19). If it did rebuild it, the page takes the list back at its select, as after LT/RT. It
+    // leaves the overview's gear rows as they were while the list shows (L16): the member select runs again at the
+    // window's first tick back on the overview (PageTick).
     const bool ok = PageGame().member_select(window, member);
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&f);
     const double ms = double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart);
-    Log("refresh: the window's member select (%d) %s, %.1f ms%s", member, ok ? "ran" : "could not be called", ms,
-        g_page.phase == PhaseLive ? " (a page shows)" : "");
+    const bool list = ListShows(window);
+    if (list) {
+        g_overview_due = window;
+        g_overview_member = member;
+    }
+    Log("refresh: the window's member select (%d) %s, %.1f ms%s%s", member, ok ? "ran" : "could not be called", ms,
+        g_page.phase == PhaseLive ? " (a page shows)" : "", list ? "; the gear rows on the way back" : "");
 #ifdef RUI_DEV_PAGE_PROBES
     ProbeLog("probe refresh: state %u -> %u, list count %d -> %d, member now %d, page phase %d", state_before,
              WindowState(window), count_before, BoxCount(EquipBox(window)), WindowMember(window), g_page.phase);
@@ -1198,6 +1852,8 @@ void PageDisconnect(Registry* r, int32_t client)
 }
 
 #ifdef RUI_TESTING
+void PageIconColorSetForTesting(void* widget) { HoldIconWhite(widget); }
+
 void PageResetForTesting()
 {
     memset(&g_page, 0, sizeof g_page);
@@ -1206,10 +1862,22 @@ void PageResetForTesting()
     g_cell_count = 0;
     memset(&g_info, 0, sizeof g_info);
     g_info_recorded = 0;
+    memset(&g_title, 0, sizeof g_title);
+    g_overview_due = nullptr;
+    g_overview_member = -1;
+    g_category_select = -1;
+    g_own_color = 0;
+    g_color_hook_tried = 0;
     g_bp_class = nullptr;
     g_bp_class_is = 0;
     g_game_thread = 0;
-    g_logged_borrow = g_logged_pool = g_logged_handled = 0;
+    g_logged_borrow = g_logged_pool = g_logged_handled = g_logged_select = g_logged_num = 0;
+    memset(g_page_fn, 0, sizeof g_page_fn);
+}
+
+void* PageFindFunctionForTesting(void* object, int call)
+{
+    return call >= 0 && call < kPageCalls ? FindPageFunction(object, call, "is empty") : nullptr;
 }
 #endif
 
@@ -1226,6 +1894,321 @@ void ProbeLog(const char* fmt, ...)
     vsnprintf(line, sizeof line, fmt, args);
     va_end(args);
     Log("%s", line);
+}
+
+// Item_Cell_C's animations (kCellAnims order) and EquipInfo_C's mode animations (kInfoAnims order).
+const char* const kAnimNames[P::kCellAnimCount] = {"BtnHover_Gray", "Gray", "Normal", "ChainAction", "Selected", "Magic",
+                                                   "Sort", "BattleSetting", "BtnHover2", "Craft", "EquipItem", "BtnHover"};
+const char* const kInfoAnimNames[P::kInfoAnimCount] = {"Craft", "ChocoboEquip", "Magic_Recover", "Magic", "Item", "Core",
+                                                       "Status", "Materia", "Accessory", "Armor", "Weapon"};
+
+bool NameOf(void* object, char* out, size_t out_size)
+{
+    const NamePool& pool = GameNamePool();
+    uint64_t value = 0;
+    out[0] = 0;
+    return pool.blocks && ReadU64(object, P::kObjectName, &value) &&
+           DecodeName(pool, uint32_t(value), uint32_t(value >> 32), out, out_size);
+}
+
+// The animation named `name` in the widget's class chain's Animations (UMG names each object <Name>_INST).
+void* ClassAnim(void* widget, const char* name)
+{
+    char want[48], have[64];
+    snprintf(want, sizeof want, "%s_INST", name);
+    void* cls = ReadPtr(widget, P::kObjectClass);
+    for (int depth = 0; cls && depth < 8; ++depth, cls = ReadPtr(cls, P::kStructSuper)) {
+        void* data = ReadPtr(cls, P::kClassAnimations);
+        int32_t num = 0;
+        ReadI32(cls, P::kClassAnimations + 8, &num);
+        for (int32_t i = 0; data && i < num && i < 64; ++i) {
+            void* anim = ReadPtr(data, 8u * uint32_t(i));
+            if (NameOf(anim, have, sizeof have) && _stricmp(have, want) == 0) return anim;
+        }
+    }
+    return nullptr;
+}
+
+// A widget's animation by name: its own property (turn 4 read them all null), else its class's (ClassAnim).
+void* NamedAnim(void* widget, uint32_t anims_at, const char* const* names, int count, const char* name)
+{
+    if (!name || !name[0]) return nullptr;
+    for (int i = 0; i < count; ++i)
+        if (_stricmp(names[i], name) == 0)
+            if (void* anim = ReadPtr(widget, anims_at + 8u * uint32_t(i))) return anim;
+    return ClassAnim(widget, name);
+}
+
+// The animations in one of a widget's sequence player arrays, by their objects' names.
+void AnimList(void* widget, uint32_t array_at, char* out, size_t out_size)
+{
+    out[0] = 0;
+    void* data = ReadPtr(widget, array_at);
+    int32_t num = 0;
+    ReadI32(widget, array_at + 8, &num);
+    size_t n = 0;
+    for (int32_t i = 0; data && i < num && i < 8 && n + 40 < out_size; ++i) {
+        char name[40];
+        if (!NameOf(ReadPtr(ReadPtr(data, 8u * uint32_t(i)), P::kPlayerAnimation), name, sizeof name)) snprintf(name, sizeof name, "?");
+        n += size_t(snprintf(out + n, out_size - n, "%s%s", i ? " " : "", name));
+    }
+    if (!out[0]) snprintf(out, out_size, "-");
+}
+
+// The names of a widget's class's animations (the first few classes up its chain): what NamedAnim can find.
+void ClassAnimNames(void* widget, char* out, size_t out_size)
+{
+    out[0] = 0;
+    size_t n = 0;
+    void* cls = ReadPtr(widget, P::kObjectClass);
+    for (int depth = 0; cls && depth < 8; ++depth, cls = ReadPtr(cls, P::kStructSuper)) {
+        void* data = ReadPtr(cls, P::kClassAnimations);
+        int32_t num = 0;
+        ReadI32(cls, P::kClassAnimations + 8, &num);
+        for (int32_t i = 0; data && i < num && i < 32 && n + 48 < out_size; ++i) {
+            char name[44];
+            if (NameOf(ReadPtr(data, 8u * uint32_t(i)), name, sizeof name))
+                n += size_t(snprintf(out + n, out_size - n, "%s%s", n ? " " : "", name));
+        }
+    }
+    if (!out[0]) snprintf(out, out_size, "-");
+}
+
+bool ClassIs(void* object, const char* name)
+{
+    void* cls = ReadPtr(object, P::kObjectClass);
+    for (int depth = 0; cls && depth < 32; ++depth, cls = ReadPtr(cls, P::kStructSuper))
+        if (ObjectNameIs(cls, name)) return true;
+    return false;
+}
+
+// An UEndTextBlock's own FString, as far as it fits.
+void TextOf(void* text_block, wchar_t* out, size_t out_chars)
+{
+    out[0] = 0;
+    const wchar_t* data = static_cast<const wchar_t*>(ReadPtr(text_block, L::kTextString));
+    int32_t num = 0;
+    if (!data || !ReadI32(text_block, L::kTextString + 8, &num) || num <= 0) return;
+    __try {
+        size_t k = 0;
+        for (; k + 1 < out_chars && k < size_t(num) && data[k]; ++k) out[k] = data[k] == L'\n' ? L'|' : data[k];
+        out[k] = 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = 0;
+    }
+}
+
+// Every widget under the info panel's root (its first few probes on a page and on the game's list): name, class,
+// visibility, opacity and a text's text. Names the panel of the "Lv." row and its bar (turn 3), and what the game's own
+// accessory info shows and hides.
+void ProbeInfoTree(void* info, const char* when)
+{
+    static int page_trees = 0, game_trees = 0;
+    int& trees = strcmp(when, "game list") == 0 ? game_trees : page_trees;
+    if (++trees > 3) return;
+    struct Item { void* w; int depth; } stack[128];
+    int top = 0;
+    if (void* root = InfoRoot(info)) stack[top++] = {root, 0};
+    for (int lines = 0; top > 0 && lines < 120; ++lines) {
+        const Item it = stack[--top];
+        char name[64], cls[64];
+        NameOf(it.w, name, sizeof name);
+        NameOf(ReadPtr(it.w, P::kObjectClass), cls, sizeof cls);
+        float op = -1.0f;
+        ReadF32(it.w, P::kWidgetOpacity, &op);
+        wchar_t text[48] = L"";
+        if (ClassIs(it.w, "EndTextBlock")) TextOf(it.w, text, 48);
+        ProbeLog("probe info tree (%s): %*s%s (%s) vis %u opacity %.2f%s%ls%s", when, 2 * it.depth, "", name, cls,
+                 unsigned(Vis(it.w)), op, text[0] ? " \"" : "", text, text[0] ? "\"" : "");
+        if (!ClassIs(it.w, "PanelWidget")) continue;
+        void* slots = ReadPtr(it.w, L::kPanelSlots);
+        int32_t num = 0;
+        ReadI32(it.w, L::kPanelSlots + 8, &num);
+        for (int32_t i = num - 1; slots && i >= 0 && top < 128; --i)    // reversed: they log in order
+            if (void* child = ReadPtr(ReadPtr(slots, 8u * uint32_t(i)), L::kSlotContent)) stack[top++] = {child, it.depth + 1};
+    }
+}
+
+// The list title's text at each category select, with the index the hook read (-1: none) and whether the call came
+// from script: why the game's own title is or isn't kept for a handback (turn 3: never kept).
+void ProbeTitle(void* window, const char* when)
+{
+    wchar_t text[48];
+    TextOf(ReadPtr(window, L::kWindowListTitle), text, 48);
+    ProbeLog("probe title (%s): index %d%s, window state %u, page phase %d: \"%ls\"", when, g_category_select,
+             g_category_code ? " (from script)" : "", WindowState(window), g_page.phase, text);
+}
+
+// RebirthUI.infoanim beside the exe: one of the info panel's mode animations (kInfoAnimNames), played once per page
+// open where the page lays out its info. A try of whether the game's own accessory mode hides the "Lv." row and bar.
+void InfoExperiment(void* info)
+{
+    if (!g_info_anim[0] || g_info_anim_played) return;
+    g_info_anim_played = 1;
+    void* anim = NamedAnim(info, P::kInfoAnims, kInfoAnimNames, P::kInfoAnimCount, g_info_anim);
+    const bool ok = anim && PageGame().play_animation(info, anim, 0);
+    ProbeLog("probe info: mode animation %s %s%s%s", g_info_anim, ok ? "played" : "not played", ok ? "" : ": ",
+             ok ? "" : anim ? g_refusal : "no such animation");
+}
+
+// The info panel's own parts (EquipInfo_C after UEndEquipInfo; header dump): which show, and where, on the game's
+// accessory info and on a page. The page leaves a materia "Lv." row and an empty bar showing (turn 1): these lines name
+// the parts to hide.
+void ProbeInfo(void* window, const char* when)
+{
+    static const struct { uint32_t offset; const char* name; } kBpParts[] = {
+        {0x498, "Base_Black"}, {0x4A0, "Bg"}, {0x4A8, "Bg_1"}, {0x4B0, "Bg_2"}, {0x4B8, "Bg_3"}, {0x4C0, "Bg_4"},
+        {0x4C8, "Bg_6"}, {0x4D0, "Bg_7"}, {0x4D8, "Bg_8"}, {0x4E0, "Bg_9"}, {0x4E8, "Bg_10"}, {0x4F0, "Bg_11"},
+        {0x4F8, "EndImage"}, {0x500, "EndImage_1"}, {0x508, "EndImage_2"}, {0x510, "EndImage_107"},
+        {0x518, "EndImage_170"}, {0x520, "Gradation2_1"}, {0x528, "Img_Slash_03"}, {0x530, "Line_Info"},
+        {0x538, "ListPoint"}, {0x540, "ListPoint_1"}, {0x548, "ListPoint_2"}, {0x550, "ListPoint_3"},
+        {0x558, "ListPoint_4"}, {0x560, "ListPoint_5"}, {0x570, "Txt_CraftItemLv_Title"},
+        {0x578, "Txt_InformationSkill"}, {0x580, "Txt_Lv_Title"}, {0x3C8, "Pnl_StatusCell"}, {0x3D0, "Icon_Item"},
+        {0x3E8, "EquipStatus"}, {0x3F8, "Materia_Level"}, {0x400, "Materia_Ap"}, {0x418, "Txt_EquipInfo"},
+    };
+    void* info = ReadPtr(window, P::kWindowEquipInfo);
+    int32_t size = 0;
+    ReadI32(ReadPtr(info, P::kObjectClass), P::kStructSize, &size);
+    ProbeLog("probe info (%s): EquipInfo %p, class size 0x%x (EquipInfo_C: 0x588)", when, info, unsigned(size));
+    if (size != int32_t(P::kInfoBpSize)) return;
+    char active[200], stopped[200];
+    AnimList(info, P::kActivePlayers, active, sizeof active);
+    AnimList(info, P::kStoppedPlayers, stopped, sizeof stopped);
+    char rows[256] = "";
+    for (int i = 0, n = 0; g_info_recorded && i < g_info.row_count && n + 48 < int(sizeof rows); ++i) {
+        char name[40];
+        NameOf(g_info.rows[i], name, sizeof name);
+        n += snprintf(rows + n, sizeof rows - size_t(n), " %s %u", name, unsigned(Vis(g_info.rows[i])));
+    }
+    ProbeLog("probe info (%s): mode animations running %s; stopped %s; rows beside the text (name, vis):%s", when,
+             active, stopped, !g_info_recorded ? " not recorded" : rows[0] ? rows : " none");
+    char names[600];
+    ClassAnimNames(info, names, sizeof names);
+    ProbeLog("probe info (%s): class animations %s", when, names);
+    ProbeInfoTree(info, when);
+    for (const auto& part : kBpParts) {
+        void* w = ReadPtr(info, part.offset);
+        float o[4] = {-1, -1, -1, -1};
+        ReadColor(ReadPtr(w, L::kWidgetSlot), L::kSlotLayout, o);     // the canvas slot's offsets (L, T, R, B)
+        float op = -1.0f;
+        ReadF32(w, P::kWidgetOpacity, &op);
+        ProbeLog("probe info (%s):   %s vis %u opacity %.2f offsets (%.1f, %.1f, %.1f, %.1f)", when, part.name,
+                 unsigned(Vis(w)), op, o[0], o[1], o[2], o[3]);
+    }
+}
+
+// The list's cells after a select: what shows on each (visibility, opacity) and which animations run or ran. The game's
+// own select draws a blue focus bar on its row and the page's doesn't (turns 1, 2): comparing the two names the part
+// and the animation.
+void ProbeFocus(void* window, const char* when)
+{
+    static const struct { uint32_t offset; const char* name; } kFill[] = {
+        {0x548, "Base2"}, {0x550, "Base2_1"}, {0x558, "Base_Btn"}, {0x560, "Base_Hover"}, {0x568, "Base_Selected"},
+        {0x570, "EndImage"}, {0x578, "EndImage_74"}, {0x580, "Frame1"}, {0x588, "Frame1_1"}, {0x5B0, "Line1"},
+        {0x5B8, "Line2"}, {0x5C8, "MainMenu_Btn"},
+    };
+    void* box = EquipBox(window);
+    for (int32_t c = 0; box && c < 10; ++c) {
+        void* cell = Game().child_at(box, c);
+        if (!cell) break;
+        if (!CellHasBpParts(cell)) { ProbeLog("probe focus (%s) child %d: not Item_Cell_C", when, c); continue; }
+        char parts[400];
+        size_t n = 0;
+        for (const auto& f : kFill) {
+            void* w = ReadPtr(cell, f.offset);
+            float op = -1.0f;
+            ReadF32(w, P::kWidgetOpacity, &op);
+            n += size_t(snprintf(parts + n, sizeof parts - n, " %s %u/%.2f", f.name, unsigned(Vis(w)), op));
+            if (n >= sizeof parts) break;
+        }
+        float op = -1.0f;
+        ReadF32(cell, P::kWidgetOpacity, &op);
+        const PageCell* rec = FindCell(cell);
+        ProbeLog("probe focus (%s) child %d %p (page row %d) opacity %.2f:%s", when, c, cell, rec ? rec->index : -1, op, parts);
+        char active[200], stopped[200];
+        AnimList(cell, P::kActivePlayers, active, sizeof active);
+        AnimList(cell, P::kStoppedPlayers, stopped, sizeof stopped);
+        ProbeLog("probe focus (%s) child %d animations: running %s; stopped %s", when, c, active, stopped);
+        if (c == 0) {
+            char names[600];
+            ClassAnimNames(cell, names, sizeof names);
+            ProbeLog("probe focus (%s) cell class animations: %s", when, names);
+        }
+        // the icon's colours (turn 3: a page row's materia icon turned black once the highlight left it)
+        void* icon = ReadPtr(cell, P::kCellIcon);
+        float ic[4] = {-1, -1, -1, -1}, sc[4] = {-1, -1, -1, -1};
+        int set = -1;
+        int32_t set_index = 0;
+        ReadColor(icon, P::kUserWidgetColor, ic);
+        if (ShownImage(icon, &set, &set_index)) ReadColor(IconImage(icon, set), P::kImageSetColor, sc);
+        ProbeLog("probe focus (%s) child %d icon (%.2f, %.2f, %.2f, %.2f), %s %d (%.2f, %.2f, %.2f, %.2f)", when, c, ic[0],
+                 ic[1], ic[2], ic[3], set >= 0 ? kIconImageNames[set] : "no set", set_index, sc[0], sc[1], sc[2], sc[3]);
+    }
+}
+
+// A small file beside the exe (the dev probe's experiments), or an empty text.
+void ReadBesideExe(const wchar_t* file, char* text, size_t text_size)
+{
+    memset(text, 0, text_size);
+    wchar_t path[MAX_PATH];
+    const DWORD len = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    wchar_t* slash = wcsrchr(path, L'\\');
+    if (!len || len >= MAX_PATH || !slash || size_t(slash - path) + wcslen(file) + 2 >= MAX_PATH) return;
+    wcscpy_s(slash + 1, MAX_PATH - size_t(slash + 1 - path), file);
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path, L"rb") != 0 || !f) return;
+    fread(text, 1, text_size - 1, f);
+    fclose(f);
+}
+
+// RebirthUI.focusanim, read at each open: "<focus animation>[,<unfocus animation>]" (names as in kAnimNames). A try in
+// the game of which of the cell's own animations draws the game's focus bar on a page's row. RebirthUI.infoanim: one
+// mode animation for InfoExperiment.
+void ReadFocusAnim()
+{
+    memset(g_focus_anim, 0, sizeof g_focus_anim);
+    char info[32];
+    ReadBesideExe(L"RebirthUI.infoanim", info, sizeof info);
+    memset(g_info_anim, 0, sizeof g_info_anim);
+    for (size_t k = 0; info[k] > ' ' && k < sizeof g_info_anim - 1; ++k) g_info_anim[k] = info[k];
+    g_info_anim_played = 0;
+    if (g_info_anim[0]) Log("probe info: the info experiment plays \"%s\" where the page lays out its info", g_info_anim);
+    char text[64];
+    ReadBesideExe(L"RebirthUI.focusanim", text, sizeof text);
+    if (!text[0]) return;
+    char* comma = strchr(text, ',');
+    if (comma) *comma = 0;
+    for (int i = 0; i < 2; ++i) {
+        const char* src = i == 0 ? text : (comma ? comma + 1 : "");
+        size_t k = 0;
+        for (; src[k] && k < sizeof g_focus_anim[i] - 1 && src[k] > ' '; ++k) g_focus_anim[i][k] = src[k];
+    }
+    Log("probe focus: the focus experiment plays \"%s\" on the highlighted row and %s%s%s on the others", g_focus_anim[0],
+        g_focus_anim[1][0] ? "\"" : "it in reverse", g_focus_anim[1], g_focus_anim[1][0] ? "\"" : "");
+}
+
+void FocusExperiment(PageCell& rec, bool focused)
+{
+    if (!g_focus_anim[0][0] || !rec.bp || rec.focused == uint8_t(focused ? 1 : 0)) return;
+    rec.focused = focused ? 1 : 0;
+    const bool own_unfocus = !focused && g_focus_anim[1][0];
+    void* anim = NamedAnim(rec.cell, P::kCellAnims, kAnimNames, P::kCellAnimCount, own_unfocus ? g_focus_anim[1] : g_focus_anim[0]);
+    const uint8_t mode = focused || own_unfocus ? 0 : 1;       // EUMGSequencePlayMode: Forward 0, Reverse 1
+    const bool ok = PageGame().play_animation(rec.cell, anim, mode);
+    ProbeLog("probe focus: row %d %s: %s %s%s%s%s", rec.index, focused ? "highlighted" : "left",
+             own_unfocus ? g_focus_anim[1] : g_focus_anim[0], mode ? "reversed" : "played", ok ? "" : " (refused: ",
+             ok ? "" : anim ? g_refusal : "no such animation", ok ? "" : ")");
+}
+
+// An object's name, or "-" (none, or the name pool isn't found).
+const char* ObjectNameText(void* object, char* out, size_t out_size)
+{
+    const NamePool& pool = GameNamePool();
+    uint64_t value = 0;
+    if (!object || !pool.blocks || !ReadU64(object, P::kObjectName, &value) ||
+        !DecodeName(pool, uint32_t(value), uint32_t(value >> 32), out, out_size))
+        snprintf(out, out_size, "-");
+    return out;
 }
 
 // The Materia panel's cells: which image each socket shows (an empty socket's image and index are what
@@ -1246,11 +2229,36 @@ void ProbeSockets(void* window)
         int32_t count = BoxCount(box);
         for (int32_t c = 0; box && c < count && c < 12; ++c) {
             void* cell = Game().child_at(box, c);
+            void* icon = ReadPtr(cell, 0x3D8);                // UEndMateriaListCellNew::Icon_Item
             int set = -1;
             int32_t index = -1;
-            ShownImage(ReadPtr(cell, 0x3D8), &set, &index);   // UEndMateriaListCellNew::Icon_Item
+            ShownImage(icon, &set, &index);
             ProbeLog("probe materia panel: list %d socket %d shows %s %d", l + 1, c, set >= 0 ? kIconImageNames[set] : "nothing",
                      index);
+            // what an empty socket draws ("materia.empty_socket", Materia Loadouts): the icon's own visibility and colour,
+            // the shown image's texture, and the cell's other parts (Base, Line, Light, LightBase, LightLine) with theirs
+            char tex[64], name[64];
+            float rgba[4] = {-1, -1, -1, -1};
+            ReadColor(icon, P::kUserWidgetColor, rgba);
+            int32_t images = -1;
+            void* image = set >= 0 ? IconImage(icon, set) : nullptr;
+            void* array = ReadPtr(image, P::kImageSetImages);
+            ReadI32(image, P::kImageSetImages + 8, &images);
+            void* res = index >= 0 && index < images ? ReadPtr(array, 0xB0u * uint32_t(index) + 0x48u) : nullptr;  // FEndMenuImage::Brush.ResourceObject
+            ProbeLog("probe socket %d/%d: Icon_Item vis %u colour (%.2f, %.2f, %.2f, %.2f); %d images; texture %s", l + 1, c,
+                     unsigned(Vis(icon)), rgba[0], rgba[1], rgba[2], rgba[3], images, ObjectNameText(res, tex, sizeof tex));
+            const struct { uint32_t offset; const char* part; bool image; } parts[5] = {
+                {0x3C8, "Base", false}, {0x3D0, "Line", true}, {0x3E0, "Light", false}, {0x3E8, "LightBase", true},
+                {0x3F0, "LightLine", true}};
+            for (const auto& part : parts) {
+                void* w = ReadPtr(cell, part.offset);
+                float c4[4] = {-1, -1, -1, -1};
+                if (part.image) ReadColor(w, 0x1A0, c4);          // UEndImage::ColorAndOpacity
+                ProbeLog("probe socket %d/%d: %s %s vis %u%s%s colour (%.2f, %.2f, %.2f, %.2f)", l + 1, c, part.part,
+                         ObjectNameText(w, name, sizeof name), unsigned(Vis(w)), part.image ? " texture " : "",
+                         part.image ? ObjectNameText(ReadPtr(w, 0x150), tex, sizeof tex) : "",   // Brush.ResourceObject
+                         c4[0], c4[1], c4[2], c4[3]);
+            }
         }
     }
 }

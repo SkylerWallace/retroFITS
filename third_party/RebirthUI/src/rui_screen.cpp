@@ -24,8 +24,10 @@
 // - The layout (1.2): with mod rows, the left column makes room (rui_left.cpp: the Attributes in two columns, the
 //   Attributes and Materia moved down) and the list shows the rows that fit at the normal pitch, scrolling past that.
 //   If the room can't be made, the rows squeeze as before. Back to 3 rows, everything goes back.
-// - After the refresh, a select or press on the list, and a key the window got: the Attributes columns are kept and
-//   the gear chain's entries follow the member and the rows (rui_chain.cpp).
+// - After the refresh, a select or press on the list, and a key the window got: the left column follows the stage
+//   (the game's own on the member list, from the window's state) and the gear chain's entries follow the member and
+//   the rows (rui_chain.cpp).
+//   The window's other hook calls keep the Attributes cells in their columns as the list builds them.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -71,6 +73,7 @@ namespace {
 using ExecFn = void (*)(void* context, void* stack, void* result);
 using KeyDownFn = void* (*)(void* window, void* reply, const void* geometry, const void* event);
 using RefreshFn = void (*)(void* window);
+using TickFn = void (*)(void* window, const void* geometry, float delta);
 
 constexpr uint32_t kStateMagic = 0x31524353u;   // "SCR1"
 constexpr int kAccessoryRow = 2;
@@ -109,6 +112,9 @@ struct ScreenState {
     int32_t cell_records;
     CellRecord cells[kCellRecords];
     LeftState left;                  // the left column, rearranged for a long list (1.2)
+    void* tick_window;               // the window the tick last ran for, its state and visibility (logged on change)
+    uint8_t tick_state;
+    uint8_t tick_vis;
     ChainState chain;                // the framework's gear chain entries (1.2)
 };
 static_assert(sizeof(ScreenState) <= sizeof(Registry::impl_state), "screen state must fit impl_state");
@@ -400,6 +406,10 @@ void LogScrollProbe(void* window, void* box)
     line("category box", a);
     line("item list box", b);
     Log("scroll probe: bar style: %d of %u qwords differ", diff, unsigned(sizeof sa / 8));
+    uint8_t clip_box = 0xff, clip_items = 0xff;
+    ReadU8(box, layout::kWidgetClipping, &clip_box);
+    ReadU8(items, layout::kWidgetClipping, &clip_items);
+    Log("scroll probe: clipping: category box %u, item list box %u", clip_box, clip_items);
 }
 
 void SetFocus(Registry* r, ScreenState* st, int cell, int32_t member)
@@ -491,13 +501,19 @@ void CountChanged(Registry* r, ScreenState* st, int32_t now)
     st->map.count = 0;
 }
 
-// After the game's own work on the screen: the Attributes columns and the chain follow the member and the rows.
+// The left column follows the stage (rui_left.cpp): rearranged with the framework's rows, off the member list.
+void SyncLeft(ScreenState* st, void* window)
+{
+    LeftSync(&st->left, window, st->plan.layout == LayoutRoomy);
+#ifdef RUI_DEV_PROBE
+    ProbeScreen(window, WindowMember(window), st->left.attrs_applied != 0);
+#endif
+}
+
+// After the game's own work on the screen: the left column follows the stage and the chain the member and the rows.
 void Upkeep(Registry* r, ScreenState* st, void* window)
 {
-#ifdef RUI_DEV_PROBE
-    ProbeScreen(window, WindowMember(window));
-#endif
-    LeftKeepColumns(&st->left, window);
+    SyncLeft(st, window);
     ChainUpdate(r, &st->chain, window);
 }
 
@@ -506,7 +522,7 @@ void RefreshCategories(Registry* r, void* window, void* original)
     PageCategoryRefresh(r, window);     // pages: the overview is being built: a page left open closes
     if (original) reinterpret_cast<RefreshFn>(original)(window);
 #ifdef RUI_DEV_PROBE
-    ProbeScreen(window, WindowMember(window));     // the game's own layout, before the framework's
+    ProbeScreen(window, WindowMember(window), State(r)->left.attrs_applied != 0);     // before the framework's refresh
 #endif
     void* box = ReadPtr(ReadPtr(window, layout::kWindowCategoryList), layout::kListBox);
     int32_t count = -1;
@@ -554,25 +570,33 @@ void RefreshCategories(Registry* r, void* window, void* original)
         Adopt(st, box, map, PlanForeign(map.count, desired), rows);
         st->count_set = count;
         if (map.count == count) return;
+        // The new count first: the refresh measures the rows through the framework's hook, which must not take the
+        // framework's own count for another mod's (turn 1 logged "3 to 8 ... another mod's rows follow" with none).
+        st->count_set = map.count;
         if (!g.set_item_count(box, map.count)) {
             Log("SetItemCount(%d) could not be called; the list keeps the other mod's %d rows", map.count, count);
-            st->map.count = count;
+            st->map.count = st->count_set = count;
             return;
         }
         g.refresh_items(box);
-        st->count_set = map.count;
         return;
     }
 
     st->foreign_count = 0;
     // More rows than the game's: the left column makes room for them at the normal pitch, or they squeeze.
+    // The room is in the window canvas's units, which the category list's rows share (turn 1: 49 units drew 32.5 px
+    // there, as the moved headers' 270 units drew 180 px).
     int fit = 0;
     if (map.count > kVanillaRows && st->have_vanilla_padding)
-        fit = RowsThatFit(kVanillaRows, LeftMakeRoom(&st->left, window), kVanillaPitch);
+        fit = RowsThatFit(kVanillaRows, LeftMeasure(&st->left, window), kVanillaPitch);
     const LayoutPlan plan = PlanLayout(map.count, fit);
     if (plan.layout != LayoutRoomy) LeftRestore(&st->left, window);
     LeftGrowList(&st->left, window,
-                 plan.layout == LayoutRoomy ? float(plan.desired_count - kVanillaRows) * kVanillaPitch : 0.0f);
+                 plan.layout == LayoutRoomy ? float(plan.desired_count - kVanillaRows) * kVanillaPitch : 0.0f,
+                 plan.layout == LayoutRoomy && plan.scrolls, plan.desired_count, kVanillaPitch);
+    if (plan.layout == LayoutRoomy && plan.item_count != st->plan.item_count)
+        Log("left column: %d rows, %d fit at the normal pitch, %d shown%s", plan.item_count, fit, plan.desired_count,
+            plan.scrolls ? ": the list scrolls past them" : "");
     const auto ours = [](Layout l) { return l == LayoutSqueezed || l == LayoutRoomy; };
     if (st->have_vanilla_padding && (ours(plan.layout) || ours(st->plan.layout))) {
         Margin padding = st->vanilla_padding;
@@ -587,13 +611,13 @@ void RefreshCategories(Registry* r, void* window, void* original)
         st->map.count = kVanillaRows;
         return;
     }
+    st->count_set = plan.item_count;    // before the calls: the refresh measures the rows through the framework's hook
     if (!g.set_item_count(box, plan.item_count)) {
         Log("SetItemCount(%d) could not be called; the list keeps the game's 3 rows", plan.item_count);
-        st->map.count = kVanillaRows;
+        st->map.count = st->count_set = kVanillaRows;
         return;
     }
     g.refresh_items(box);
-    st->count_set = plan.item_count;
 }
 
 void ExecCategory(Registry* r, int32_t slot, void* context, void* stack, void* result, void* original)
@@ -730,7 +754,40 @@ void ExecCategory(Registry* r, int32_t slot, void* context, void* stack, void* r
     }
 }
 
+// Each window's state and visibility changes, logged where the left column logs none (no rearrangement): each launch's
+// log covers its last screen and the window's close (turn 3's logs ended before them).
+void TrackWindow(ScreenState* st, void* window)
+{
+    uint8_t state = 0xff, vis = 0xff;
+    ReadU8(window, layout::kWindowState, &state);
+    ReadU8(window, layout::kWidgetVisibility, &vis);
+    const bool fresh = st->tick_window != window;
+    const bool logged_by_left = st->left.window == window && st->left.measured;
+    if (fresh)
+        Log("screen: window %p ticks: state %u, visibility %u", window, state, vis);
+    else if (state != st->tick_state && !logged_by_left)
+        Log("screen: window state %u -> %u (the left column as the game has it)", st->tick_state, state);
+    if (!fresh && vis != st->tick_vis)
+        Log("screen: window visibility %u -> %u%s", st->tick_vis, vis,
+            vis == VisCollapsed || vis == VisHidden ? " (closing)" : "");
+    st->tick_window = window;
+    st->tick_state = state;
+    st->tick_vis = vis;
+}
+
 }  // namespace
+
+// The window's tick, each frame, after the game's own: the left column follows the game's fades.
+void ScreenTick(Registry* r, int32_t, void* window, const void* geometry, float delta, void* original)
+{
+    if (original) reinterpret_cast<TickFn>(original)(window, geometry, delta);
+    ScreenState* st = State(r);
+    TrackWindow(st, window);
+    if (st->window == window) LeftTick(&st->left, window, st->plan.layout == LayoutRoomy, delta);
+#ifdef RUI_DEV_PROBE
+    ProbeScreen(window, WindowMember(window), st->left.attrs_applied != 0);   // settles 100 ms after a change
+#endif
+}
 
 void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
 {
@@ -740,14 +797,26 @@ void ScreenCategoryRefresh(Registry* r, int32_t, void* window, void* original)
 }
 
 // pages: an open page sees every exec hook call first (the item list's are its own), and the header after the screen's
+// The left column follows the way the window goes: a category press is on its way to an item list (set before the
+// press, which may change the state inside it), an item press that changes the state closes the item list, and the
+// item list's own select and press tell its states (before an open page takes them).
 void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* result, void* original)
 {
+    ScreenState* st = State(r);
+    if (slot == SlotIdListSelect || slot == SlotIdListPress) LeftItemListState(&st->left, context);
+    const uint8_t before = slot == SlotIdListPress ? LeftBeforeInput(&st->left, context, false) : 0xff;
+    if (slot == SlotCategoryPress) LeftCategoryPress(&st->left, context);
     if (PageExec(r, slot, context, stack, result, original)) return;
     ExecCategory(r, slot, context, stack, result, original);
     PageAfterExec(r, slot, context);
-    if (slot != SlotCategorySelect && slot != SlotCategoryPress) return;
-    ScreenState* st = State(r);
-    if (st->window == context) Upkeep(r, st, context);
+    if (st->window != context) return;
+    if (slot == SlotIdListPress) LeftAfterInput(&st->left, context, before);
+    if (slot == SlotCategorySelect || slot == SlotCategoryPress) {
+        Upkeep(r, st, context);
+    } else {
+        // The Attributes list builds its cells as it draws: each place they can be reached from keeps them in columns.
+        SyncLeft(st, context);
+    }
 }
 
 // A key the window gets while a framework row has the highlight (Set Materia, a member switch, Back): the game's next
@@ -759,7 +828,9 @@ void* ScreenKeyDown(Registry* r, int32_t, void* window, void* reply, const void*
     ScreenState* st = State(r);
     if (st->box && st->window == window && st->focused >= 0 && st->focused < st->map.count)
         st->return_handle = st->handles[st->focused];
+    const uint8_t before = LeftBeforeInput(&st->left, window, true);
     void* handled = original ? reinterpret_cast<KeyDownFn>(original)(window, reply, geometry, event) : reply;
+    LeftAfterInput(&st->left, window, before);          // a key that changes an item list's state closes it
     if (st->window == window) Upkeep(r, st, window);    // a member switch, View More, ... (keys the game took)
     return handled;
 }
