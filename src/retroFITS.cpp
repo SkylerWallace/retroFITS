@@ -3507,6 +3507,7 @@ void AdvanceMenuPreview(void* manager) {
 }
 
 void KeepOutfitPanelVisible();
+void KeepModifierPrompt();
 void TickChangingRoomInfo();
 void RefreshFitMateria();
 void RefreshOutfitOrbit();
@@ -3562,6 +3563,7 @@ void TickMenuPreview(void* manager) {
     ResolveNamedCall<void(*)(void*), kNamedTickMenuPreview>()(manager);
     UpdateAlphreidWeaponVisibility();
     KeepOutfitPanelVisible();
+    KeepModifierPrompt();
     TickChangingRoomInfo();
     RefreshOutfitOrbit();
     RefreshFitMateria();
@@ -5802,6 +5804,32 @@ void KeepOutfitPanelVisible() {
             }
         }
     }
+}
+
+// The game can set the accessory row's prompt up again while the Outfits row keeps focus (Back from the outfit list;
+// under RebirthUI, any re-select that doesn't move the focus). For a member without an accessory that collapses
+// BtnRemove and the X prompt disappears. Put it back while the row has focus and the list is closed.
+void KeepModifierPrompt() {
+    static std::uint8_t keptPlayer = kNoPlayer;
+    auto* window = ResolveResolveWeakObject()(&outfitCategoryWindow);
+    if (!window || ResolveResolveWeakObject()(&outfitList.window) || Field<std::uint8_t>(window, 0x590) != 4) {
+        keptPlayer = kNoPlayer;
+        return;
+    }
+    auto* category = Field<void*>(window, 0x538);
+    auto* prompt = category ? Field<void*>(category, 0x3E8) : nullptr;
+    const auto player = SelectedPlayer(window);
+    if (!prompt || player >= kPlayerCount) {
+        return;
+    }
+    const auto visibility = ResolveNamedCall<std::uint8_t(*)(void*), kNamedGetWidgetVisibility>();
+    auto* button = FindWidget(prompt, "BtnRemove");
+    if (player == keptPlayer && visibility(prompt) == kHitTestInvisible &&
+        (!button || visibility(button) == kHitTestInvisible)) {
+        return;
+    }
+    UpdateModifierPrompt(prompt, player);
+    keptPlayer = player;
 }
 
 std::array<int, std::size(outfit_effects::stats)> PreviewFitStatDeltas(
