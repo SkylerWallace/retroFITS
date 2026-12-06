@@ -5812,17 +5812,26 @@ void KeepOutfitPanelVisible() {
 void KeepModifierPrompt() {
     static std::uint8_t keptPlayer = kNoPlayer;
     auto* window = ResolveResolveWeakObject()(&outfitCategoryWindow);
-    if (!window || ResolveResolveWeakObject()(&outfitList.window) || Field<std::uint8_t>(window, 0x590) != 4) {
+    if (!window || ResolveResolveWeakObject()(&outfitList.window)) {
         keptPlayer = kNoPlayer;
         return;
     }
     auto* category = Field<void*>(window, 0x538);
     auto* prompt = category ? Field<void*>(category, 0x3E8) : nullptr;
+    const auto visibility = ResolveNamedCall<std::uint8_t(*)(void*), kNamedGetWidgetVisibility>();
+    if (Field<std::uint8_t>(window, 0x590) != 4) {
+        // Off the category list with the Outfits row still focused (Set Materia, where X removes materia): hide the
+        // prompt. It comes back with the list.
+        if (prompt && visibility(prompt) != kCollapsed) {
+            SetVisibility(prompt, kCollapsed);
+        }
+        keptPlayer = kNoPlayer;
+        return;
+    }
     const auto player = SelectedPlayer(window);
     if (!prompt || player >= kPlayerCount) {
         return;
     }
-    const auto visibility = ResolveNamedCall<std::uint8_t(*)(void*), kNamedGetWidgetVisibility>();
     // Look BtnRemove up once per prompt widget instead of walking the tree by name every tick.
     static std::uint64_t buttonPrompt{};
     static std::uint64_t buttonWidget{};
