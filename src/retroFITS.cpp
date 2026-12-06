@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "RebirthAddresses.h"
+#include "third_party/rebirth_addr/rebirth_addr.h"
 #include <windows.h>
 #include <Xinput.h>
 #include "CustomModelImport.h"
@@ -62,7 +63,7 @@ constexpr GameArray<wchar_t> GameText(const wchar_t (&text)[N]) {
 
 template<class T>
 T At(std::size_t rva) {
-    return reinterpret_cast<T>(game + rva);
+    return reinterpret_cast<T>(game + MapRva(rva));
 }
 
 const FitNativeBindings& FitBindings() {
@@ -7489,7 +7490,9 @@ void* EquipmentKeyDown(void* window, void* reply, void* geometry, void* event) {
                     if (auto* category = Field<void*>(window, 0x538)) {
                         UpdateModifierPrompt(Field<void*>(category, 0x3E8), player);
                     }
-                    SetOutfitComparison(window, OutfitModifiersEnabled(player) ? WornOutfitEffects(window) : nullptr);
+                    // The stats are recalculated after this key press. Previewing the worn FIT
+                    // now would add its modifiers on top of the recalculated ones.
+                    SetOutfitComparison(window, nullptr);
                 }
             }
             ResolveNamedCall<void(*)(void*), kNamedSetInputHandled>()(reply);
@@ -9080,9 +9083,14 @@ bool InstallCheckedCalls(Patch (&patches)[count]) {
     return true;
 }
 
-enum class RebirthBuild { Unsupported, Steam104, Steam105 };
+enum class RebirthBuild { Unsupported, Steam104, Steam105, Epic105 };
 
 RebirthBuild DetectRebirthBuild() {
+    switch (rebirth_addr::current_build()) {
+    case rebirth_addr::Build::Steam_1_005: return RebirthBuild::Steam105;
+    case rebirth_addr::Build::Epic_1_005: return RebirthBuild::Epic105;
+    default: break;
+    }
     const auto* dos = At<const IMAGE_DOS_HEADER*>(0);
     if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0) {
         return RebirthBuild::Unsupported;
@@ -9094,7 +9102,6 @@ RebirthBuild DetectRebirthBuild() {
     const auto timestamp = pe->FileHeader.TimeDateStamp;
     const auto imageSize = pe->OptionalHeader.SizeOfImage;
     if (timestamp == 0x68FD6FDE && imageSize == 0x09BAD000) return RebirthBuild::Steam104;
-    if (timestamp == 0x6A16CED2 && imageSize == 0x099D9000) return RebirthBuild::Steam105;
     return RebirthBuild::Unsupported;
 }
 
@@ -9119,6 +9126,16 @@ bool Install() {
     switch (DetectRebirthBuild()) {
     case RebirthBuild::Steam105:
         modular_outfit::Available();
+        // Steam keeps its own addresses; the map is only checked and logged here.
+        BindAddressMap(Log);
+        return InstallRebirth105();
+    case RebirthBuild::Epic105:
+        Log("Rebirth Epic Games Store 1.005 detected.\r\n");
+        modular_outfit::Available();
+        if (!BindAddressMap(Log)) {
+            Log("Address map check failed. retroFITS is inactive.\r\n");
+            return false;
+        }
         return InstallRebirth105();
     case RebirthBuild::Steam104: {
         modular_outfit::Available();
@@ -9322,11 +9339,20 @@ bool InstallRebirth105() {
         }
     }
 
-    for (const auto& patch : patches) {
-        if (std::memcmp(At<const void*>(patch.rva), patch.expected, sizeof(patch.expected)) != 0) {
+    for (auto& patch : patches) {
+        // Compare call targets, not rel32 bytes: on Epic a call and its target can move apart.
+        // On Steam this is the same check as the bytes. Keep the running bytes for rollback.
+        std::int32_t expected;
+        std::int32_t running;
+        std::memcpy(&expected, patch.expected + 1, sizeof(expected));
+        std::memcpy(&running, At<const std::uint8_t*>(patch.rva) + 1, sizeof(running));
+        const auto steamTarget = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(patch.rva + 5) + expected);
+        if (*At<const std::uint8_t*>(patch.rva) != patch.expected[0] ||
+            At<std::uintptr_t>(patch.rva + 5) + running != At<std::uintptr_t>(steamTarget)) {
             Log("Equipment instructions differ. Outfits is inactive.\r\n");
             return false;
         }
+        std::memcpy(patch.expected, At<const void*>(patch.rva), sizeof(patch.expected));
     }
 
     auto* stubs = AllocateNearGame();

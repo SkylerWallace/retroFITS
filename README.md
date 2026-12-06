@@ -10,7 +10,7 @@ retroFITS adds an outfit system to FINAL FANTASY VII REBIRTH. Open **Materia & E
 
 ## Install
 
-The standalone DLL supports **Rebirth 1.004 and 1.005 on Steam for Windows**. No separate mod loader is required.
+The standalone DLL supports **Rebirth 1.004 and 1.005 on Steam for Windows**, and **1.005 on the Epic Games Store**. No separate mod loader is required.
 
 1. Copy `D3DCompiler_43.dll` to `End\Binaries\Win64`, next to `ff7rebirth_.exe`. If another mod already uses that filename, keep its DLL in place.
 
@@ -18,7 +18,7 @@ See the [installation and troubleshooting guide](docs/Install.txt) for updates, 
 
 ## Compatibility
 
-- **Game versions** — FINAL FANTASY VII REBIRTH **1.004** and **1.005** (build **23447986**) on Steam for Windows. Both versions use the same DLL.
+- **Game versions** — FINAL FANTASY VII REBIRTH **1.004** and **1.005** (build **23447986**) on Steam for Windows, and **1.005** on the Epic Games Store. All three use the same DLL.
 - **Dresscode** — retroFITS reads Dresscode outfit registrations, including meshes, Blueprint appearances, portraits, and variants, directly from supported packs. Dresscode with Reunion Mod Loader and FFVIIHook can also run alongside retroFITS on 1.005. [Dresscode](https://www.nexusmods.com/finalfantasy7rebirth/mods/1062) · [Reunion Mod Loader](https://www.nexusmods.com/finalfantasy7rebirth/mods/1061)
 - **Selectable outfit mods** — Install supported IoStore plugins in `End\Mods` through Vortex or manually. These include Dresscode outfit plugins and outfits supplied with retroFITS profiles. retroFITS converts supported meshes when the source pack and game use different mesh formats, then caches the compatible copy. [Outfit mod formats and layout](#outfit-mods)
 - **Stock outfit replacements** — Loose packs in `End\Content\Paks\~mods` replace existing outfits through the game's normal loading path. On 1.005, retroFITS also supports packaged replacements in `End\Mods\Replacements`. Builds with matching stock outfit recipes can register supported loose archives as separate FITS on 1.005. [Installation and troubleshooting](docs/Install.txt)
