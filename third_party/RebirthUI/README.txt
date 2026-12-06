@@ -1,5 +1,6 @@
-RebirthUI, the shared equipment-row framework, vendored for retroFITS.
+RebirthUI, the shared equipment-row framework for FINAL FANTASY VII REBIRTH mods, vendored for retroFITS.
 
-Source: the private RebirthUI repository (CaitGPT), commit 97ee06a (branch page-fixes-9), library 1.2.9 (stamped by this build; the same code and version as Materia Loadouts' copy).
-Only the files the game build needs are here; the offline tests stay in that repository.
-The licence for shipping this copy is still to be agreed: draft only, not for release.
+Version: library 1.2.9 (stamped by Build.cmd), RebirthUI commit fa336aa. Materia Loadouts 1.0.0 ships the same code
+under the same version, so whichever mod loads first, both run the same framework.
+Licence: MIT (LICENSE.txt in this folder). It covers the files in third_party/RebirthUI only.
+Only the files the game build needs are here; the framework's offline tests live in the RebirthUI repository.

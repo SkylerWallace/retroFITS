@@ -280,7 +280,7 @@ uint8_t g_logged_borrow = 0, g_logged_pool = 0, g_logged_handled = 0, g_logged_s
 uint8_t g_logged_socket = 0;
 uint8_t g_logged_socket_glow = 0;    // the hidden parts found shown again (HoldSocketsDark), a bit each
 uint8_t g_logged_socket_button = 0;   // the socket's button looked up (QuietSocket), once
-uint8_t g_logged_socket_ring = 0;     // the ring run (1) or refused (2), once each
+uint8_t g_logged_socket_ring = 0;     // the ring shown (1), put out (4) or refused (2), once each
 // PageCalls with no call site in the game's C++ to read a cache from: found by name only
 enum : int { PageCallPlayAnimationEx = kPageCalls, kAllPageCalls };
 void* g_page_fn[kAllPageCalls];      // PageCalls found by name (UFunctions live as long as the game)
@@ -339,6 +339,17 @@ bool ReadText(void* text_block, wchar_t* out, size_t out_chars)
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         out[0] = 0;
+        return false;
+    }
+}
+
+bool WriteU8(void* at, uint8_t value)
+{
+    if (!at) return false;
+    __try {
+        *static_cast<volatile uint8_t*>(at) = value;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
@@ -955,12 +966,19 @@ void* BoundEvent(void* object, const void* button, uint32_t list)
     return nullptr;
 }
 
-// Takes the socket's hover events from its button: found, then the bindings emptied (only with both found).
+// Takes the socket's hover events from its button: found, then the bindings emptied (only with both found). And the
+// button made unfocusable before its Slate button is built (the widget isn't in a panel yet): the item list moves its
+// highlight by focus, and a focusable button inside the row took it when the cursor came from below (step 0 of the
+// footage turn: on cells the game had set up, moving Up left the row grey, its own button unfocused; turn gate: the
+// socket's hover ran on Up only).
 void QuietSocket(SocketWidget& s)
 {
     void* button = SocketButton(s.widget);
     int32_t hovered = -1, unhovered = -1;
+    uint8_t focusable = 0xFF;
     if (button) {
+        ReadU8(button, P::kButtonIsFocusable, &focusable);
+        if (focusable) WriteU8(static_cast<uint8_t*>(button) + P::kButtonIsFocusable, 0);
         ReadI32(button, P::kButtonOnHoveredNum, &hovered);
         ReadI32(button, P::kButtonOnUnhoveredNum, &unhovered);
         s.hover = BoundEvent(s.widget, button, P::kButtonOnHovered);
@@ -978,7 +996,8 @@ void QuietSocket(SocketWidget& s)
         g_logged_socket_button = 1;
         if (both)
             Log("page: \"materia.empty_socket\": the socket's Materia_Button hover events (OnHovered %d, OnUnhovered %d) "
-                "found and emptied: the page runs them as the cursor reaches and leaves the row", hovered, unhovered);
+                "found and emptied: the page runs them as the cursor reaches and leaves the row; the button made "
+                "unfocusable (it was %u)", hovered, unhovered, unsigned(focusable));
         else
             Log("page: \"materia.empty_socket\": the socket's hover events weren't found (button %s, OnHovered %d, "
                 "OnUnhovered %d): its cursor ring is left to the game", button ? "found" : "not found", hovered, unhovered);
@@ -1009,7 +1028,7 @@ void RingSocket(void* cell, bool on)
     if (on && Vis(s->widget) == VisCollapsed) return;
     const bool ok = PageGame().call_event && PageGame().call_event(s->widget, on ? s->hover : s->unhover);
     s->ringed = on ? 1 : 0;   // not retried: a refused call is logged once
-    const uint8_t bit = ok ? 1 : 2;
+    const uint8_t bit = !ok ? 2 : on ? 1 : 4;
     if (!(g_logged_socket_ring & bit)) {
         g_logged_socket_ring |= bit;
         if (ok) Log("page: \"materia.empty_socket\": the cursor ring %s (the socket's own %s event)", on ? "shown" : "put out",
@@ -1037,6 +1056,8 @@ void* MakeSocket(void* cell)
     const char* why = !orb ? "the row icon has no materia image set" : !canvas ? "the row icon's image set has no panel"
                     : !(g.create_widget && g.add_to_canvas && g.set_layout) ? "the game calls it needs aren't there" : nullptr;
     void* widget = why ? nullptr : g.create_widget(g_page.window, cls);
+    SocketWidget made{cell, widget, nullptr, nullptr, 0};
+    if (widget) QuietSocket(made);   // before it joins the canvas, where its Slate widgets are built
     void* slot = widget ? g.add_to_canvas(canvas, widget) : nullptr;
     if (!why && !widget) why = "a socket cell couldn't be made";
     else if (!why && !slot) why = "the socket cell couldn't be added to the row icon's canvas";
@@ -1051,8 +1072,6 @@ void* MakeSocket(void* cell)
     for (uint32_t at : kSocketHidden) SetVis(ReadPtr(widget, at), VisCollapsed);
     SetVis(ReadPtr(widget, P::kSocketBase), VisSelfHitTestInvisible);
     SetVis(ReadPtr(widget, P::kSocketLightBase), VisHitTestInvisible);
-    SocketWidget made{cell, widget, nullptr, nullptr, 0};
-    QuietSocket(made);
     g_sockets[g_socket_count++] = made;
     return widget;
 }

@@ -90,6 +90,7 @@ constexpr uint32_t kButtonOnHoveredNum = 0x430;   // UEndButton::OnHovered's bin
 constexpr uint32_t kButtonOnHovered = 0x428, kButtonOnUnhovered = 0x438;   // their TArray<FScriptDelegate> data: each
                                                   // delegate {FWeakObjectPtr, FName FunctionName}, 16 bytes
 constexpr uint32_t kButtonOnUnhoveredNum = 0x440; // UEndButton::OnUnhovered's binding count (0x438 + 8)
+constexpr uint32_t kButtonIsFocusable = 0x3BB;    // UEndButton::IsFocusable (bool): read when its Slate button is built
 constexpr int kCellAnimCount = 12;
 constexpr uint32_t kActivePlayers = 0x1A0, kStoppedPlayers = 0x1B8;   // UUserWidget::Active/StoppedSequencePlayers (TArray)
 constexpr uint32_t kPlayerAnimation = 0x410;      // UUMGSequencePlayer::Animation
