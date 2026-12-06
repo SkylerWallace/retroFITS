@@ -6898,7 +6898,16 @@ void UpdateFitsChainEntry(void* window) {
     std::wstring text = name.data ? std::wstring(name.data, wcsnlen(name.data, static_cast<std::size_t>(name.count)))
                                   : std::wstring{};
     if (!text.empty() && text[0] == L'$') {
-        text = ResolveGameText(text.c_str(), window);
+        // The lookup takes its context from a text block (as the stock labels do), not from the window.
+        const auto key = text;
+        text = ResolveGameText(key.c_str(), Field<void*>(window, 0x520));
+        static bool logged;
+        if (text.empty() && !logged) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "FITS chain entry: no text for %ls\r\n", key.c_str());
+            Log(line);
+            logged = true;
+        }
     }
     if (text.size() > 63) {
         text.resize(63);
