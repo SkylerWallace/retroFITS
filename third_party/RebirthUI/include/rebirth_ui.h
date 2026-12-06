@@ -57,6 +57,10 @@ typedef struct RuiPrompt {
 typedef struct RuiRowCallbacks {
     uint32_t size;
     void* user;
+    /* With the window's member: before the framework paints the row's cell, each time the game sets the cell up (the
+     * list's build, scrolling, a member switch); and for each row on the list once per visit to the game's Set
+     * Materia screen, as it starts its way back to the categories (Back on it, or straight back), which sets no cell
+     * up. A value or chain entry set in that call shows at once, before the categories fade in. */
     void (*on_refresh)(void* user, RuiRow row, int32_t member);
     void (*on_focus)(void* user, RuiRow row, int32_t member, uint8_t focused);
     /* RUI_HANDLED: nothing more happens. RUI_PASS: the game's press runs as for the accessory row, so the game opens its
@@ -137,9 +141,12 @@ typedef struct RuiChainEntry {
  *   closed or another client's.
  * set_page_rows: up to 64 rows (RUI_E_FULL); the cursor is clamped and the list's selection moves to it (on_select is
  *   not called for it). A row shows its title (Txt_Title), its value at the right (Txt_Num; none when empty), one image
- *   set of the game's item icon (RUI_ICON_IMAGE_SET by name, or RUI_ICON_BORROWED "materia.weapon_skills"; any other
- *   icon shows none), RUI_ROW_NEW the game's New mark, RUI_ROW_DIMMED 0.45 opacity. RUI_ROW_EQUIPPED shows nothing
- *   yet. Every other part of the game's cell is hidden; the framework puts the cells back when the page closes.
+ *   set of the game's item icon (RUI_ICON_IMAGE_SET by name, or RUI_ICON_BORROWED "materia.weapon_skills", or
+ *   RUI_ICON_BORROWED "materia.empty_socket": the Materia panel's own empty socket; any other icon shows none),
+ *   RUI_ROW_NEW the game's New mark, RUI_ROW_DIMMED 0.45 opacity. RUI_ROW_EQUIPPED shows nothing yet. The cursor's
+ *   row is highlighted as the game's own. Every other part of the game's cell is hidden. Only the rows that differ
+ *   from the last call are drawn again (the same rows with another cursor only move the highlight). On Back the
+ *   list fades out with the page's rows; the framework puts the cells back for the game's own list.
  * set_page_info: the info panel's title and text. set_page_header: the list title (the row's header comes back at close).
  * set_page_prompts: RUI_E_STATE (the footer is one text the game writes itself; not supported yet).
  * swallow_keys: up to 8 UE key names ("Gamepad_FaceButton_Left", "G"; case ignored, under 48 chars) answered Handled
@@ -153,8 +160,8 @@ typedef struct RuiChainEntry {
  *   After it the highlight goes back to the page's row. Not called after rui_disconnect.
  * refresh_stats(member) / refresh_overview(): game thread with the window up: the window's own member select, which
  *   redraws Attributes (a page may be open) and, on the overview, its gear rows. Asked while the item list shows, the
- *   gear rows are redrawn by the window's member select once the window is back on the overview (the member list
- *   builds the overview afresh). refresh_overview stays RUI_OK elsewhere (the rows show at the game's next build, as in
+ *   overview's gear rows are set up again as the list closes, before the game fades them in (the member list builds
+ *   the overview afresh). refresh_overview stays RUI_OK elsewhere (the rows show at the game's next build, as in
  *   1.0/1.1).
  * A callback that faults turns the page's callbacks off (Back then closes it). */
 
@@ -184,7 +191,8 @@ typedef struct RuiApi {
     RuiResult (*focus_row)(RuiRow row);
     /* 1.2. Any thread: the row's chain entry for one member (0-7) or RUI_ALL_MEMBERS; a null entry removes it. A row
      * has no entry until it sets one. The chain shows the change at the screen's next update (member switch, list
-     * navigation, a key). RUI_E_ARGS: not the client's row, a bad member, or an entry the chain can't show. */
+     * navigation, a key, Set Materia's way back to the categories). RUI_E_ARGS: not the client's row, a bad member, or
+     * an entry the chain can't show. */
     RuiResult (*set_chain_entry)(RuiRow row, int32_t member, const RuiChainEntry* entry);
 } RuiApi;
 

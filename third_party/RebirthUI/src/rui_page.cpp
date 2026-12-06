@@ -25,11 +25,12 @@
 //   UEndTextBlock: its own FString, copied); when that was never seen, to the row's header (turn 2: "Test Pages" over the
 //   game's list). Turn 5: UTextBlock::GetText can't be called on it (the name finds UEndTextBlock's FString GetText).
 // - The overview's gear rows: a refresh asked for while the item list shows (refresh_overview, refresh_stats) runs the
-//   member select at once (Attributes), and the member select again at the first window tick back on the overview's own
-//   input (state 4), with the page closed: the member select doesn't redraw the gear rows while the list shows
-//   (Materia Loadouts turn, L16). The window's category refresh (slot 151) is never called: on the way back (states
-//   35 -> 36 -> 37 -> 4) it sent the window to its member list and wedged the screen (game, 2026-12-05). The member
-//   list (2) or a closing window (0) drops the redraw: A on a member builds the overview afresh.
+//   member select at once (the arc, the Materia panel, Attributes), and the category list's RefreshItems at the first
+//   window tick on the way back (state 36), with the page closed: the member select doesn't redraw the category rows'
+//   text (Materia Loadouts turn, L16), and on the overview (4) RefreshItems came after the game had faded the old rows in
+//   (turn 7: 5 frames). The window's category refresh (slot 151) is never called: on the way back it sent the window to
+//   its member list and wedged the screen (game, 2026-12-05). The member list (2) or a closing window (0) drops the
+//   redraw: A on a member builds the overview afresh.
 // - Keys (the window's key handler, slot 118): Back (the key's FName against the game's Virtual_Back global) goes to
 //   on_back: RUI_HANDLED answers Handled with the game's own FReply::Handled (the page went up a level); RUI_PASS or
 //   RUI_CLOSE closes the page, then the game's handler closes its list as it does for Accessory. Repeats of Back are
@@ -173,6 +174,9 @@ struct PageCell {
     long seq;          // the rows' seq at the last paint (text and icon index skipped when unchanged)
     int32_t index;
     uint8_t focused;   // dev probe build: the focus animation played on it (FocusExperiment)
+    uint8_t lit;       // the row under the list's cursor (Highlight)
+    uint8_t played;    // the page played BtnHover forward on it (the game didn't light it)
+    void* hover;       // its BtnHover, once found (HoverAnimation)
 };
 
 constexpr int kInfoRowMax = 16;
@@ -244,17 +248,39 @@ uint32_t g_generation = 0;
 DWORD g_game_thread = 0;
 PageCell g_cells[kPageCells];
 int g_cell_count = 0;
+void* g_cells_window = nullptr;      // the window whose item cells the records are for
+uint8_t g_cells_kept = 0;            // a page closed with its list going away: its cells keep the page's look until the
+                                     // game sets them up for its own list (the list fades out with them: rui2, finding 3)
+// The rows set_page_rows changed (bit i: row i), for a repaint of only those rows; all set when the count changed.
+uint64_t g_rows_changed = ~0ull;
+// set_page_rows' cost, for its log line (slow calls only)
+double g_paint_ms = 0.0;
+int g_paint_cells = 0;
+// "materia.empty_socket": per item cell, a widget of the Materia panel's socket cell class in the row icon's canvas
+struct SocketWidget {
+    void* cell;
+    void* widget;
+};
+SocketWidget g_sockets[kPageCells];
+int g_socket_count = 0;
+void* g_socket_window = nullptr;     // the window the socket widgets were made in (they live as long as its cells)
+uint8_t g_socket_refused = 0;        // making one failed on this window: no more tries there
 InfoRecord g_info;
 uint8_t g_info_recorded = 0;
 GameTitle g_title;
 void* g_overview_due = nullptr;      // the window whose gear rows a refresh asked for while its item list showed
-int32_t g_overview_member = -1;      // the member that refresh selected
 int32_t g_category_select = -1;     // the index of the category select running (PageExec -> PageAfterExec)
 constexpr int32_t kGameAccessoryRow = 2;   // the game's accessory row in the category list (rui_screen.cpp)
 void* g_bp_class = nullptr;          // the last cell class checked, and whether it is Item_Cell_C
 uint8_t g_bp_class_is = 0;
 uint8_t g_logged_borrow = 0, g_logged_pool = 0, g_logged_handled = 0, g_logged_select = 0, g_logged_num = 0;
-void* g_page_fn[kPageCalls];         // PageCalls found by name (UFunctions live as long as the game)
+uint8_t g_logged_socket = 0;
+uint8_t g_logged_socket_glow = 0;
+uint8_t g_logged_unbind = 0;    // the hidden parts found shown again (HoldSocketsDark), a bit each
+// PageCalls with no call site in the game's C++ to read a cache from: found by name only
+enum : int { PageCallPlayAnimationEx = kPageCalls, kAllPageCalls };
+void* g_page_fn[kAllPageCalls];      // PageCalls found by name (UFunctions live as long as the game)
+uint8_t g_logged_highlight = 0;
 char g_refusal[128];                 // why the last PageCall didn't run, for the log
 int g_own_color = 0;                 // the framework's own SetColorAndOpacity on a user widget is running (the filter skips it)
 void* volatile g_color_original = nullptr;   // UUserWidget::SetColorAndOpacity's Func that the icon colour filter replaced
@@ -549,6 +575,145 @@ PageCell* FindCell(void* cell)
 
 void* PartWidget(void* cell, const Part& part) { return ReadPtr(cell, part.offset); }
 
+// ---- the highlight ----
+// The game's selected row is blue by the cell's own BtnHover animation: a hover callback the game's setup puts on the
+// cell's button plays it forward on the row the cursor reaches, and in reverse on the row it leaves. A cell the game
+// never set up keeps its Blueprint's bindings, which play nothing, and a page's row on it stayed pale (rui2, finding 2:
+// blue only on cells the game's own armour list had set up earlier). The page plays BtnHover on those cells itself; a
+// cell with the game's callback is left to it. The game's setup empties the button's OnHovered: a binding still in it
+// is a cell the game never set up.
+// Cells whose Blueprint hover events the page cleared (UnbindHover): their OnHovered is empty though the game never set
+// them up. Forgotten when the game sets one up for its own list, or with the window.
+void* g_unbound[kPageCells * 2];
+int g_unbound_count = 0;
+void* g_unbound_window = nullptr;
+
+bool Unbound(void* cell)
+{
+    if (g_unbound_window != g_page.window) return false;
+    for (int i = 0; i < g_unbound_count; ++i)
+        if (g_unbound[i] == cell) return true;
+    return false;
+}
+
+void ForgetUnbound(void* cell)
+{
+    for (int i = 0; i < g_unbound_count; ++i)
+        if (g_unbound[i] == cell) { g_unbound[i] = g_unbound[--g_unbound_count]; return; }
+}
+
+bool GameLightsCell(void* cell)
+{
+    void* button = ReadPtr(cell, P::kCellButton);
+    int32_t bound = -1;
+    return button && ReadI32(button, P::kButtonOnHoveredNum, &bound) && bound == 0 && !Unbound(cell);
+}
+
+// Item_Cell_C's Blueprint binds two events to its button's hover (BndEvt__MainMenu_Btn_..._OnButtonHoverEvent): they
+// draw a four-point ring on the row's icon when the game's pad cursor moves onto the row (turn sockets2: moving Up,
+// with no scroll, the highlighted empty slot ringed; moving Down scrolls under a still cursor). The game's own setup
+// empties OnHovered and OnUnhovered and puts its own hover on the button; the page does the same emptying on the cells
+// it paints that the game never set up (BtnHover is the page's to play there). The arrays keep their storage: only
+// their counts go to 0, as the game leaves them.
+void UnbindHover(void* cell)
+{
+    void* button = ReadPtr(cell, P::kCellButton);
+    int32_t hovered = 0, unhovered = 0;
+    if (!button || !ReadI32(button, P::kButtonOnHoveredNum, &hovered) || hovered <= 0) return;
+    ReadI32(button, P::kButtonOnUnhoveredNum, &unhovered);
+    if (hovered > 8 || unhovered < 0 || unhovered > 8) return;   // not the Blueprint's one binding each: left alone
+    if (g_unbound_window != g_page.window) {
+        g_unbound_window = g_page.window;
+        g_unbound_count = 0;
+    }
+    if (g_unbound_count == kPageCells * 2) return;
+    auto* at = static_cast<uint8_t*>(button);
+    if (!WriteI32(at + P::kButtonOnHoveredNum, 0)) return;
+    if (unhovered > 0) WriteI32(at + P::kButtonOnUnhoveredNum, 0);
+    g_unbound[g_unbound_count++] = cell;
+    if (!g_logged_unbind) {
+        g_logged_unbind = 1;
+        Log("page: a cell the game never set up had its Blueprint hover events (OnHovered %d, OnUnhovered %d): emptied "
+            "as the game's setup does", hovered, unhovered);
+    }
+}
+
+// An FName (its 8 bytes at `at`) whose text is `want`, case ignored.
+bool NameIs(const void* object, uint32_t at, const char* want)
+{
+    const NamePool& pool = GameNamePool();
+    uint64_t value = 0;
+    char text[64];
+    return pool.blocks && object && ReadU64(object, at, &value) &&
+           DecodeName(pool, uint32_t(value), uint32_t(value >> 32), text, sizeof text) && _stricmp(text, want) == 0;
+}
+
+// The cell's BtnHover, and where it was found (for the log). Item_Cell_C's own property is null on a cell the game
+// never set up (rui3: "the cell has no BtnHover" on every launch; turn 4 read them all null). The game's hover callback
+// plays it by name from UEndUserWidget::SharedAnimations, a TMap<FName, UWidgetAnimation*>: its elements are
+// {key, value, hash next, hash index}, 24 bytes each. Else the class's Animations, where UMG names it BtnHover_INST.
+void* HoverAnimation(void* cell, const char** from)
+{
+    if (void* anim = ReadPtr(cell, P::kCellBtnHover)) { *from = "the cell's property"; return anim; }
+    void* data = ReadPtr(cell, P::kSharedAnimations);
+    int32_t num = 0;
+    ReadI32(cell, P::kSharedAnimations + 8, &num);
+    for (int32_t i = 0; data && i < num && i < 256; ++i) {
+        const uint8_t* element = static_cast<const uint8_t*>(data) + 24u * uint32_t(i);
+        void* anim = ReadPtr(element, 8);
+        if (anim && NameIs(element, 0, "BtnHover")) { *from = "SharedAnimations"; return anim; }
+    }
+    void* cls = ReadPtr(cell, P::kObjectClass);
+    for (int depth = 0; cls && depth < 8; ++depth, cls = ReadPtr(cls, P::kStructSuper)) {
+        void* list = ReadPtr(cls, P::kClassAnimations);
+        int32_t count = 0;
+        ReadI32(cls, P::kClassAnimations + 8, &count);
+        for (int32_t i = 0; list && i < count && i < 64; ++i) {
+            void* anim = ReadPtr(list, 8u * uint32_t(i));
+            if (anim && NameIs(anim, P::kObjectName, "BtnHover_INST")) { *from = "the cell class's Animations"; return anim; }
+        }
+    }
+    return nullptr;
+}
+
+// Lights or puts out a row's cell. A cell the game lights is left to it; one the page lit is put out by the page, even
+// once the game has set it up since (the record keeps what the page played).
+void Highlight(PageCell& rec, bool lit)
+{
+    if (!rec.bp || rec.lit == uint8_t(lit ? 1 : 0)) return;
+    rec.lit = lit ? 1 : 0;
+    if (lit ? GameLightsCell(rec.cell) : !rec.played) return;
+    const char* from = "";
+    if (!rec.hover) rec.hover = HoverAnimation(rec.cell, &from);
+    void* anim = rec.hover;
+    if (anim && PageGame().play_cell_animation && PageGame().play_cell_animation(rec.cell, anim, lit ? 0 : 1)) {
+        rec.played = lit ? 1 : 0;
+        if (!(g_logged_highlight & 1)) {
+            // the game's callbacks play the animation SharedAnimations holds: the cell's own property when this is 0
+            uint8_t dup = 0xFF;
+            ReadU8(rec.cell, P::kAnimationDuplication, &dup);
+            g_logged_highlight |= 1;
+            Log("page: BtnHover (from %s) played on a cell the game never set up (bAnimationDuplication %u)",
+                from[0] ? from : "the record", dup);
+        }
+        return;
+    }
+    if (!(g_logged_highlight & 2)) {
+        g_logged_highlight |= 2;
+        Log("page: the highlighted row isn't drawn blue: %s", anim ? g_refusal : "no BtnHover on the cell, in its "
+            "SharedAnimations or in its class's Animations");
+    }
+}
+
+// The cursor's row lit, every other row's cell not: the row left first, as the game's hover callbacks run.
+void HighlightCursor()
+{
+    for (int i = 0; i < g_cell_count; ++i)
+        if (g_cells[i].index != g_page.cursor) Highlight(g_cells[i], false);
+    for (int i = 0; i < g_cell_count; ++i)
+        if (g_cells[i].index == g_page.cursor) Highlight(g_cells[i], true);
+}
+
 #ifdef RUI_DEV_PAGE_PROBES
 void ProbeLog(const char* fmt, ...);
 void ProbeSockets(void* window);
@@ -627,11 +792,231 @@ void TintIcon(PageCell& rec, int set)
     if (!IsColor(image, P::kImageSetColor, kWhite)) o.set_color(image, ColorImageSet, kWhite);
 }
 
+// ---- "materia.empty_socket": the game's own empty socket in a row's icon ----
+// An empty socket is the Materia panel's socket cell (UEndMateriaListCellNew) with its orb collapsed: its hole layers
+// show (turn 7, probe 3: no image-set index draws it). A row with this icon gets a widget of that cell class, made once
+// per item cell and added to the canvas that holds the row icon's materia image set, its hole over where the orb shows.
+// It is collapsed whenever the cell shows anything else, and stays in the cell (collapsed) for the window's life.
+bool IsEmptySocket(const PageRow& row)
+{
+    return row.icon_kind == RUI_ICON_BORROWED && strcmp(row.icon_name, "materia.empty_socket") == 0;
+}
+
+int MateriaSet() { return IconSetIndex("Icon_MateriaIcon"); }
+
+// The Materia panel's socket cell class (its first cell in either list), or null while it shows no socket.
+void* SocketClass(void* window)
+{
+    void* panel = ReadPtr(window, P::kWindowMateriaList);
+    const uint32_t lists[2] = {P::kMateriaList1, P::kMateriaList2};
+    for (uint32_t at : lists) {
+        void* box = ReadPtr(ReadPtr(panel, at), P::kMateriaListBox);
+        if (BoxCount(box) <= 0) continue;
+        void* cls = ReadPtr(Game().child_at(box, 0), P::kObjectClass);
+        int32_t size = 0;
+        if (cls && ReadI32(cls, P::kStructSize, &size) && size >= int32_t(P::kSocketCellSize)) return cls;
+    }
+    return nullptr;
+}
+
+bool SlotLayout(void* widget, AnchorData* out)
+{
+    void* slot = ReadPtr(widget, L::kWidgetSlot);
+    return slot && ReadBytes(slot, L::kSlotLayout, out, sizeof *out);
+}
+
+// A point-anchored layout's box in its parent's anchor frame: top left and size (false for a stretched or odd one).
+bool PointBox(const AnchorData& a, Vec2* at, Vec2* size)
+{
+    if (a.min.x != a.max.x || a.min.y != a.max.y) return false;
+    if (!(a.right > 1.0f && a.right < 512.0f && a.bottom > 1.0f && a.bottom < 512.0f)) return false;
+    *size = {a.right, a.bottom};
+    *at = {a.left - a.alignment.x * a.right, a.top - a.alignment.y * a.bottom};
+    return true;
+}
+
+// The panel's own orb where it draws: a live socket's orb image (a filled socket's), its size and centre in its cell's
+// layout frame, and the cell's size, from their cached geometry (the overview drew them). The socket cell's layout
+// boxes don't give it: its Icon_Item box is 100 x 30 around a smaller orb (rui3: drawn at 0.32, a third of the size).
+bool LiveOrb(void* window, Vec2* centre, Vec2* size, Vec2* whole)
+{
+    const GameOps& g = Game();
+    if (!g.cached_geometry || !g.child_at) return false;
+    const int set = MateriaSet();
+    void* panel = ReadPtr(window, P::kWindowMateriaList);
+    const uint32_t lists[2] = {P::kMateriaList1, P::kMateriaList2};
+    for (uint32_t at : lists) {
+        void* box = ReadPtr(ReadPtr(panel, at), P::kMateriaListBox);
+        const int n = BoxCount(box);
+        for (int i = 0; i < n && i < 16; ++i) {
+            void* cell = g.child_at(box, i);
+            void* orb = set >= 0 ? IconImage(ReadPtr(cell, P::kSocketOrb), set) : nullptr;
+            Geometry c{}, o{};
+            if (!orb || !g.cached_geometry(cell, &c) || !g.cached_geometry(orb, &o)) continue;
+            if (!(c.scale > 0.0f && o.scale > 0.0f && o.size.x > 4.0f && o.size.y > 4.0f && c.size.x > 4.0f &&
+                  c.size.y > 4.0f && c.size.x < 1024.0f && c.size.y < 1024.0f))
+                continue;
+            const float k = o.scale / c.scale;
+            *size = {o.size.x * k, o.size.y * k};
+            *centre = {(o.absolute.x - c.absolute.x) / c.scale + size->x * 0.5f,
+                       (o.absolute.y - c.absolute.y) / c.scale + size->y * 0.5f};
+            *whole = c.size;
+            if (size->x < 512.0f && centre->x > -512.0f && centre->x < 1024.0f && centre->y > -512.0f && centre->y < 1024.0f)
+                return true;
+        }
+    }
+    return false;
+}
+
+// The socket's orb, scaled to the row's orb and centred on it (render scale about its top left): measured on the
+// panel's live orb, else from the socket cell's own layout.
+constexpr float kSocketOrbUnits = 32.0f;   // the socket cell's orb box, in its own units (the live measure, turn sockets)
+constexpr float kSocketHoleFit = 0.65f;    // the hole (37 at scale 1) to about a row orb's drawn size (22 of its 32)
+
+// One placement per window: every row's socket the same size and place (the first one made sets it).
+struct SocketPlace {
+    void* window;
+    AnchorData layout;
+    float scale;
+};
+SocketPlace g_socket_place{};
+
+bool PlaceSocket(void* widget, void* slot, void* row_orb)
+{
+    const GameOps& g = Game();
+    if (g_socket_place.window && g_socket_place.window == g_page.window) {
+        if (!g.set_layout(slot, g_socket_place.layout)) return false;
+        g.set_render_pivot(widget, 0.0f, 0.0f);
+        g.set_render_scale(widget, g_socket_place.scale, g_socket_place.scale);
+        return true;
+    }
+    AnchorData row{}, own{};
+    Vec2 row_at{}, row_size{}, own_at{}, own_size{};
+    if (!SlotLayout(row_orb, &row) || !PointBox(row, &row_at, &row_size)) return false;
+    Vec2 centre{}, whole{};
+    const bool live = LiveOrb(g_page.window, &centre, &own_size, &whole);
+    if (!live) {
+        if (!SlotLayout(ReadPtr(widget, P::kSocketOrb), &own) || !PointBox(own, &own_at, &own_size)) return false;
+        if (!(g.layout_prepass && g.desired_size && g.layout_prepass(widget) && g.desired_size(widget, &whole)) ||
+            !(whole.x >= own_size.x && whole.y >= own_size.y && whole.x < 1024.0f && whole.y < 1024.0f))
+            whole = {own_at.x * 2.0f + own_size.x, own_at.y * 2.0f + own_size.y};
+        centre = {own_at.x + own_size.x * 0.5f, own_at.y + own_size.y * 0.5f};
+    }
+    // the hole is larger than the orb box it sits under: matched box to box, its dark disc drew 37 px across beside
+    // the rows' 22 px orbs (turn sockets, scale 1.00) and its glow reached the label. kSocketHoleFit brings the hole to
+    // about the orb's size. The layout path's orb box (100 x 30) isn't the orb: there the row's box stands for it.
+    const float s = (live ? row_size.x / own_size.x : row_size.x / kSocketOrbUnits) * kSocketHoleFit;
+    AnchorData want{};
+    want.min = row.min;
+    want.max = row.max;
+    want.left = row_at.x + row_size.x * 0.5f - centre.x * s;
+    want.top = row_at.y + row_size.y * 0.5f - centre.y * s;
+    want.right = whole.x;
+    want.bottom = whole.y;
+    if (!g.set_layout(slot, want)) return false;
+    g.set_render_pivot(widget, 0.0f, 0.0f);
+    g.set_render_scale(widget, s, s);
+    g_socket_place = SocketPlace{g_page.window, want, s};
+    if (!g_logged_socket) {
+        g_logged_socket = 1;
+        Log("page: \"materia.empty_socket\": the socket cell (%.0f x %.0f, its orb %.0f x %.0f centred at %.0f, %.0f, %s) "
+            "drawn at %.2f over the row's orb (%.0f x %.0f at %.0f, %.0f)", whole.x, whole.y, own_size.x, own_size.y,
+            centre.x, centre.y, live ? "measured on the panel" : "from its layout", s, row_size.x, row_size.y, row_at.x,
+            row_at.y);
+    }
+    return true;
+}
+
+// The socket cell's parts an empty socket doesn't show: the orb, the link line, the light (its canvas holds the glow
+// images), its line, and the selection cursor.
+const uint32_t kSocketHidden[5] = {P::kSocketOrb, P::kSocketLine, P::kSocketLight, P::kSocketLightLine, P::kSocketCursor};
+const char* const kSocketHiddenNames[5] = {"orb", "link line", "light", "light line", "cursor"};
+
+// The sockets' hidden parts kept hidden. The socket cell shows its light and cursor by itself as the game's pad cursor
+// arrives over it (turn sockets, owner item 1: moving Up without a scroll, the highlighted row's socket glowed with a
+// larger ring; moving Down, which scrolls under a still cursor, it didn't).
+void HoldSocketsDark(void* window)
+{
+    if (window != g_socket_window) return;
+    for (int i = 0; i < g_socket_count; ++i) {
+        void* widget = g_sockets[i].widget;
+        if (!widget || Vis(widget) == VisCollapsed) continue;
+        for (int k = 0; k < 5; ++k) {
+            void* part = ReadPtr(widget, kSocketHidden[k]);
+            const uint8_t vis = part ? Vis(part) : VisCollapsed;
+            if (vis == VisCollapsed || vis == kNoVis) continue;
+            SetVis(part, VisCollapsed);
+            if (!(g_logged_socket_glow & (1u << k))) {
+                g_logged_socket_glow |= uint8_t(1u << k);
+                Log("page: \"materia.empty_socket\": the socket's %s showed again (visibility %u): hidden",
+                    kSocketHiddenNames[k], unsigned(vis));
+            }
+        }
+    }
+}
+
+// The cell's socket widget, if this window has one for it.
+void* FindSocket(void* cell)
+{
+    if (!cell || g_socket_window != g_cells_window) return nullptr;
+    for (int i = 0; i < g_socket_count; ++i)
+        if (g_sockets[i].cell == cell) return g_sockets[i].widget;
+    return nullptr;
+}
+
+void* MakeSocket(void* cell)
+{
+    if (g_socket_window != g_page.window) {
+        g_socket_window = g_page.window;
+        g_socket_count = 0;
+        g_socket_refused = 0;
+    }
+    if (g_socket_refused || g_socket_count == kPageCells) return nullptr;
+    const GameOps& g = Game();
+    void* orb = IconImage(ReadPtr(cell, P::kCellIcon), MateriaSet());
+    void* canvas = ReadPtr(ReadPtr(orb, L::kWidgetSlot), L::kSlotParent);
+    void* cls = SocketClass(g_page.window);
+    if (!cls) {
+        if (!g_logged_borrow) { g_logged_borrow = 1; Log("icon materia.empty_socket: the Materia panel shows no socket yet"); }
+        return nullptr;    // tried again at the next paint
+    }
+    const char* why = !orb ? "the row icon has no materia image set" : !canvas ? "the row icon's image set has no panel"
+                    : !(g.create_widget && g.add_to_canvas && g.set_layout) ? "the game calls it needs aren't there" : nullptr;
+    void* widget = why ? nullptr : g.create_widget(g_page.window, cls);
+    void* slot = widget ? g.add_to_canvas(canvas, widget) : nullptr;
+    if (!why && !widget) why = "a socket cell couldn't be made";
+    else if (!why && !slot) why = "the socket cell couldn't be added to the row icon's canvas";
+    else if (!why && !PlaceSocket(widget, slot, orb)) why = "the socket cell couldn't be placed over the row's orb";
+    if (why) {
+        if (widget) SetVis(widget, VisCollapsed);
+        g_socket_refused = 1;
+        Log("page: \"materia.empty_socket\" is off on this window: %s", why);
+        return nullptr;
+    }
+    // as the panel draws an empty socket (turn 7): no orb, no link line or its light, no cursor; the hole shows
+    for (uint32_t at : kSocketHidden) SetVis(ReadPtr(widget, at), VisCollapsed);
+    SetVis(ReadPtr(widget, P::kSocketBase), VisSelfHitTestInvisible);
+    SetVis(ReadPtr(widget, P::kSocketLightBase), VisHitTestInvisible);
+    g_sockets[g_socket_count++] = SocketWidget{cell, widget};
+    return widget;
+}
+
+// Shows or hides the cell's socket. True when it shows.
+bool ShowSocket(void* cell, bool show)
+{
+    void* widget = FindSocket(cell);
+    if (show && !widget) widget = MakeSocket(cell);
+    if (widget) SetVis(widget, show ? VisHitTestInvisible : VisCollapsed);
+    return show && widget;
+}
+
 // Puts a cell back as the game had left it. False when a part couldn't be set (the record is kept for a retry).
 bool RestoreCellRecord(PageCell& rec)
 {
     const GameOps& g = Game();
     bool ok = true;
+    Highlight(rec, false);    // a row the page lit goes out before the game has the cell again
+    ShowSocket(rec.cell, false);
     for (int i = 0; i < kPartCount; ++i) {
         if (rec.vis[i] == kNoVis) continue;
         void* w = PartWidget(rec.cell, kParts[i]);
@@ -695,6 +1080,7 @@ void RestoreAllCells(bool widgets)
 {
     for (int i = g_cell_count - 1; i >= 0; --i)
         if (!widgets || RestoreCellRecord(g_cells[i])) DropCell(&g_cells[i]);
+    if (g_cell_count == 0) g_cells_kept = 0;
 }
 
 // ---- painting ----
@@ -729,7 +1115,7 @@ void RetintCells()
 // row's own fade) play as the game has them.
 void HoldIconWhite(void* widget)
 {
-    if (g_page.phase != PhaseLive || !widget || g_own_color) return;
+    if ((g_page.phase != PhaseLive && !g_cells_kept) || !widget || g_own_color) return;   // kept: the fading rows too
     for (int i = 0; i < g_cell_count; ++i) {
         const PageCell& rec = g_cells[i];
         if (rec.tint_set < 0 || rec.seq != g_page.seq || rec.index < 0 || rec.index >= g_page.count) continue;
@@ -756,9 +1142,23 @@ void NoteIconRange(void* image, int set, int32_t set_index, int32_t row)
         kIconImageNames[set], set_index, images, images - 1);
 }
 
+// A text block's text, set only when it differs: the game's SetText relays the text out (rui2: a slot list's rows cost
+// 10-23 ms with every text set again).
+void SetTextIfDiffers(void* text_block, const wchar_t* text)
+{
+    wchar_t now[kNumTextChars];
+    if (ReadText(text_block, now, kNumTextChars) && wcscmp(now, text) == 0) return;
+    Game().set_text(text_block, text);
+}
+
 void PaintCell(void* cell, int32_t index)
 {
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
+    if (g_cell_count && g_cells_window != g_page.window) RestoreAllCells(false);   // another window's cells: gone
+    g_cells_window = g_page.window;
     PageCell* rec = RecordCell(cell);
+    if (rec->bp) UnbindHover(cell);
     const GameOps& g = Game();
     const bool has_row = index >= 0 && index < g_page.count;
     const PageRow* row = has_row ? &g_page.rows[index] : nullptr;
@@ -767,7 +1167,8 @@ void PaintCell(void* cell, int32_t index)
     rec->index = index;
     int set = -1;
     int32_t set_index = 0;
-    if (row) ResolveRowIcon(g_page.window, *row, &set, &set_index);
+    const bool socket = row && IsEmptySocket(*row);
+    if (row && !socket) ResolveRowIcon(g_page.window, *row, &set, &set_index);
     for (int i = 0; i < kPartCount; ++i) {
         const Part& part = kParts[i];
         if (rec->vis[i] == kNoVis) continue;
@@ -775,11 +1176,11 @@ void PaintCell(void* cell, int32_t index)
         if (!w) continue;
         switch (part.role) {
         case RoleTitle:
-            if (fresh) g.set_text(w, row ? row->title : L"");
+            SetTextIfDiffers(w, row ? row->title : L"");
             break;
         case RoleValue:
             if (row && row->value[0]) {
-                if (fresh) g.set_text(w, row->value);
+                SetTextIfDiffers(w, row->value);
                 SetVis(w, VisHitTestInvisible);
             } else {
                 SetVis(w, VisCollapsed);
@@ -789,8 +1190,12 @@ void PaintCell(void* cell, int32_t index)
             SetVis(w, row && (row->flags & RUI_ROW_NEW) ? (Shows(rec->vis[i]) ? rec->vis[i] : VisHitTestInvisible) : VisCollapsed);
             break;
         case RoleIcon: {
-            SetVis(w, set >= 0 ? (Shows(rec->vis[i]) ? rec->vis[i] : VisSelfHitTestInvisible) : VisCollapsed);
-            for (int k = 0; set >= 0 && k < L::kIconCount; ++k) {
+            // the empty socket: the icon's own image sets hidden, the socket widget in its canvas shown
+            const bool socket_shows = socket && ShowSocket(cell, true);
+            if (!socket_shows) ShowSocket(cell, false);
+            const bool shows = set >= 0 || socket_shows;
+            SetVis(w, shows ? (Shows(rec->vis[i]) ? rec->vis[i] : VisSelfHitTestInvisible) : VisCollapsed);
+            for (int k = 0; shows && k < L::kIconCount; ++k) {
                 void* image = ReadPtr(w, L::kIconImages + 8u * uint32_t(k));
                 if (!image) continue;
                 SetVis(image, k == set ? VisHitTestInvisible : VisCollapsed);
@@ -811,10 +1216,14 @@ void PaintCell(void* cell, int32_t index)
         }
     }
     SetOpacity(cell, row && (row->flags & RUI_ROW_DIMMED) ? kDimmedOpacity : 1.0f);
+    Highlight(*rec, row && index == g_page.cursor);
 #ifdef RUI_DEV_PAGE_PROBES
     FocusExperiment(*rec, row && index == g_page.cursor);
 #endif
     if (row) CallSetupCell(index, cell);
+    QueryPerformanceCounter(&t1);
+    g_paint_ms += double(t1.QuadPart - t0.QuadPart);   // in counts; ApplyRows turns it into ms
+    ++g_paint_cells;
 }
 
 // ---- the info panel, header ----
@@ -893,10 +1302,14 @@ void ApplyInfoIcon()
     if (!icon) return;
     int set = -1;
     int32_t set_index = 0;
-    if (g_page.cursor >= 0 && g_page.cursor < g_page.count)
-        ResolveRowIcon(g_page.window, g_page.rows[g_page.cursor], &set, &set_index);
+    // an empty socket's row: the game's empty ring, no icon in it
+    bool socket = false;
+    if (g_page.cursor >= 0 && g_page.cursor < g_page.count) {
+        socket = IsEmptySocket(g_page.rows[g_page.cursor]);
+        if (!socket) ResolveRowIcon(g_page.window, g_page.rows[g_page.cursor], &set, &set_index);
+    }
     SetVis(icon, set >= 0 ? VisSelfHitTestInvisible : VisCollapsed);
-    SetVis(g_info.ring, set < 0 ? VisCollapsed : Shows(g_info.ring_vis) ? g_info.ring_vis : VisHitTestInvisible);
+    SetVis(g_info.ring, set < 0 && !socket ? VisCollapsed : Shows(g_info.ring_vis) ? g_info.ring_vis : VisHitTestInvisible);
     for (int k = 0; set >= 0 && k < L::kIconCount; ++k) {
         void* image = IconImage(icon, k);
         if (!image) continue;
@@ -1004,15 +1417,53 @@ void RestoreHeader(Registry* r)
 }
 
 // ---- the list ----
-void ApplyRows(void* box)
+// The page's rows into the list. A full apply sets the count and has the list set every visible cell up again (the
+// takeover, a new count); otherwise only the rows set_page_rows changed are set up again (RefreshItem), and the cells
+// of the others keep their paint (rui2, finding 4: the full refresh cost 10-23 ms per slot-list draw).
+void ApplyRows(void* box, bool full)
 {
     if (!box) return;
     const GameOps& g = Game();
+    LARGE_INTEGER t0, t1, t2, f;
+    QueryPerformanceCounter(&t0);
+    g_paint_ms = 0.0;
+    g_paint_cells = 0;
     g_page.applying = 1;
-    if (g.set_item_count(box, g_page.count)) g_page.count_set = g_page.count;
-    g.refresh_items(box);
+    full = full || g_page.count_set != g_page.count || BoxCount(box) != g_page.count;
+    int refreshed = -1;
+    if (full) {
+        if (BoxCount(box) == g_page.count || g.set_item_count(box, g_page.count)) g_page.count_set = g_page.count;
+        g.refresh_items(box);
+    } else {
+        // the cells of unchanged rows stay as painted: they count as painted for these rows (the icon's colour hold)
+        for (int i = 0; i < g_cell_count; ++i) {
+            PageCell& rec = g_cells[i];
+            if (rec.seq == g_page.seq - 1 && rec.index >= 0 && rec.index < g_page.count && rec.index < 64 &&
+                !((g_rows_changed >> rec.index) & 1u))
+                rec.seq = g_page.seq;
+        }
+        refreshed = 0;
+        for (int32_t k = 0; k < g_page.count && k < 64; ++k)
+            if ((g_rows_changed >> k) & 1u) { g.refresh_item(box, k); ++refreshed; }
+    }
+    QueryPerformanceCounter(&t1);
+    const double list_paint = g_paint_ms;   // the select paints cells too (its setup calls): kept apart (rui3: -4.9 ms)
     if (g_page.count > 0) g.select_item(box, g_page.cursor, false);
     g_page.applying = 0;
+    HighlightCursor();
+    QueryPerformanceCounter(&t2);
+    QueryPerformanceFrequency(&f);
+    const double ms = double(t2.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart);
+    if (ms >= 4.0) {
+        char how[48];
+        if (refreshed < 0) snprintf(how, sizeof how, "all rows");
+        else snprintf(how, sizeof how, "%d changed row(s)", refreshed);
+        const double tick = 1000.0 / double(f.QuadPart);
+        Log("page %u: rows set in %.1f ms (%d rows, %s: %d cell(s) painted in %.1f ms; the list's own %.1f ms; the select "
+            "%.1f ms, %.1f ms of it painting)", g_page.handle, ms, g_page.count, how, g_paint_cells, g_paint_ms * tick,
+            (double(t1.QuadPart - t0.QuadPart) - list_paint) * tick, double(t2.QuadPart - t1.QuadPart) * tick,
+            (g_paint_ms - list_paint) * tick);
+    }
 }
 
 
@@ -1036,6 +1487,7 @@ void TakeOver(void* window, bool first)
     if (first || game != g_page.count_set) g_page.game_count = game;
     g_page.retake_due = 0;
     g_page.phase = PhaseLive;
+    g_cells_kept = 0;               // the kept cells are this page's now
     ApplyInfoLayout(window);
     ApplyInfoTexts();
     ApplyHeader();
@@ -1043,7 +1495,7 @@ void TakeOver(void* window, bool first)
     g_page.count_set = -1;          // whatever the game set, the page's count goes in below
     if (!first) CheckMember(window);
     if (g_page.phase != PhaseLive) return;           // on_member closed the page
-    if (g_page.seq == seq || g_page.count_set != g_page.count) ApplyRows(box);   // on_member set no rows: these
+    if (g_page.seq == seq || g_page.count_set != g_page.count) ApplyRows(box, true);   // on_member set no rows: these
     Log("page %u: %s the item list (the game's count %d, the page's %d, cursor %d)", g_page.handle,
         first ? "took over" : "took back", g_page.game_count, g_page.count, g_page.cursor);
 #ifdef RUI_DEV_PAGE_PROBES
@@ -1065,7 +1517,11 @@ void ClosePageNow(Registry* r, CloseHow how, const char* why)
     void* window = g_page.window;
     g_page.phase = PhaseClosed;     // first: a callback below may call back in
     const bool widgets = how != CloseGone;
-    RestoreAllCells(widgets);
+    // The list going away (Back, or the window leaving it) fades out with the page's rows on it: their cells keep the
+    // page's look, and each is put back just before the game sets it up for its own list (rui2, finding 3: put back
+    // here, the game's item-list parts showed on the fading rows for 2 frames). A handback puts them back now.
+    if (widgets && phase == PhaseLive && (how == CloseBack || how == CloseLeft) && g_cell_count > 0) g_cells_kept = 1;
+    else RestoreAllCells(widgets);
     RestoreInfo(widgets);
     if (widgets && phase == PhaseLive) {
         // the handback leaves the game's own list showing: its own title; any other close comes back to the row
@@ -1104,10 +1560,8 @@ void ObserveWindow(Registry* r, void* window)
 {
     if (g_page.phase < PhaseOpening) {
         // no page: a window other than the one recorded means those widgets may be gone
-        if (g_page.phase == PhaseClosed && window && g_info_recorded && g_info.window != window) {
-            RestoreInfo(false);
-            RestoreAllCells(false);
-        }
+        if (g_page.phase == PhaseClosed && window && g_info_recorded && g_info.window != window) RestoreInfo(false);
+        if (g_page.phase == PhaseClosed && window && g_cell_count && g_cells_window != window) RestoreAllCells(false);
         return;
     }
     // Live: anything but the item list's states is leaving it (Back leaves 36 on the way: Materia Loadouts turn 8).
@@ -1185,8 +1639,9 @@ bool IsA(void* object, void* fn)
 // The class that declares each PageCall and its name, for when the game's own cache of the UFunction is empty (it is
 // filled only where the game's C++ calls the function: turn 3 refused every PlayAnimation) or holds another one (turn
 // 4: a cache held a ParmsSize 0x10 function, not the call's). A class's Children are its UFunctions.
-const struct { const char* owner; const char* name; } kPageCallNames[kPageCalls] = {
-    {"EndImageSet", "SetColorAndOpacity"}, {"UserWidget", "SetColorAndOpacity"}, {"UserWidget", "PlayAnimation"}};
+const struct { const char* owner; const char* name; } kPageCallNames[kAllPageCalls] = {
+    {"EndImageSet", "SetColorAndOpacity"}, {"UserWidget", "SetColorAndOpacity"}, {"UserWidget", "PlayAnimation"},
+    {"EndUserWidget", "PlayAnimationEx"}};
 
 bool ObjectNameIs(void* object, const char* name)
 {
@@ -1238,7 +1693,7 @@ bool PageInvoke(void* object, int call, void* parms, uint16_t parms_size)
 {
     g_refusal[0] = 0;
     const BuildInfo* b = CurrentBuild();
-    if (!object || !b || !b->sites || call < 0 || call >= kPageCalls) {
+    if (!object || !b || !b->sites || call < 0 || call >= kAllPageCalls) {
         snprintf(g_refusal, sizeof g_refusal, "no object or no build");
         return false;
     }
@@ -1249,7 +1704,7 @@ bool PageInvoke(void* object, int call, void* parms, uint16_t parms_size)
     uint16_t size = 0;
     int why = Ran;
     __try {
-        fn = *reinterpret_cast<void* volatile*>(base + s.page_calls[call].cache_rva);
+        fn = call < kPageCalls ? *reinterpret_cast<void* volatile*>(base + s.page_calls[call].cache_rva) : nullptr;
         if (!fn) fn = FindPageFunction(object, call, "is empty");
         else if (!Fits(fn, object, parms_size))
             if (void* named = FindPageFunction(object, call, "holds another")) fn = named;
@@ -1354,8 +1809,23 @@ bool RealPlayAnimation(void* widget, void* animation, uint8_t mode)
     return animation && PageInvoke(widget, PageCallPlayAnimation, &parms, sizeof parms);
 }
 
+// UEndUserWidget::PlayAnimationEx(InAnimation, StartAtTime 0, NumLoopsToPlay 1, PlayMode, PlaybackSpeed 1): the game's
+// own animation player on its widgets, the one the cells' hover callbacks play BtnHover on.
+bool RealPlayCellAnimation(void* widget, void* animation, uint8_t mode)
+{
+    struct {
+        void* animation;
+        float start;
+        int32_t loops;
+        uint8_t mode, pad0[3];
+        float speed;
+    } parms{animation, 0.0f, 1, mode, {}, 1.0f};
+    static_assert(sizeof parms == 0x18, "PlayAnimationEx's parameters");
+    return animation && PageInvoke(widget, PageCallPlayAnimationEx, &parms, sizeof parms);
+}
+
 const PageOps kRealPageOps = {RealBackName, RealReplyHandled, RealMemberSelect, RealSetColor, RealPlayAnimation,
-                              RealHoldIconColor};
+                              RealHoldIconColor, RealPlayCellAnimation};
 const PageOps* g_page_ops = &kRealPageOps;
 
 // ---- keys ----
@@ -1444,10 +1914,13 @@ bool PageExec(Registry* r, int32_t slot, void* context, void* stack, void* resul
         // The game's own list. What a page changed goes back before the game uses it.
         if (g_page.phase == PhaseClosed) {
             if (g_info_recorded) RestoreInfo(g_info.window == context);
+            if (g_cell_count && context != g_cells_window) RestoreAllCells(false);   // another window's: gone
+            if (widget) ForgetUnbound(widget);   // the game sets it up: its own hover from here on
             if (widget)
                 if (PageCell* rec = FindCell(widget)) {
                     RestoreCellRecord(*rec);
                     DropCell(rec);
+                    if (g_cell_count == 0) g_cells_kept = 0;
                 }
         }
 #ifdef RUI_DEV_PAGE_PROBES
@@ -1516,6 +1989,7 @@ bool PageExec(Registry* r, int32_t slot, void* context, void* stack, void* resul
         // the end of the game's rebuild (LT/RT): its count, or the member, changed under the page
         if (g_page.retake_due || WindowMember(context) != g_page.member) { TakeOver(context, false); return true; }
         g_page.cursor = index;
+        HighlightCursor();
 #ifdef RUI_DEV_PAGE_PROBES
         for (int i = 0; i < g_cell_count; ++i) FocusExperiment(g_cells[i], g_cells[i].index == index);
 #endif
@@ -1587,13 +2061,15 @@ void PageAfterGamePress(Registry* r, void* window)
     ClosePageNow(r, CloseLeft, "the game didn't open its item list");
 }
 
-// The gear rows a refresh asked for while the item list showed (L16): what the game's own member change on the overview
-// runs, once the window is back on the overview's own input with the page closed. The window's member select
-// (OnMemberListSelectedIndexChanged) redraws the gear arc, the Materia panel and Attributes, but not the category rows'
-// text (turn 6, arm 4: the rows kept the old names); the game's own change then calls RefreshItems on Equip_CategoryList's
-// box (ff7rebirth_.exe 1.005 Epic: 0x17f1e47 the member select, 0x17f1e64 RefreshItems), which sets every row up again.
-// Never the category refresh (vtable slot 151): on the way back (35/36) it sent the window to the member list (turn 6,
-// arm 1: the wedge).
+// The gear rows a refresh asked for while the item list showed (L16). The window's member select
+// (OnMemberListSelectedIndexChanged), which the refresh ran at once, redraws the gear arc, the Materia panel and
+// Attributes, but not the category rows' text (turn 6, arm 4: the rows kept the old names). The game's own member change
+// then calls RefreshItems on Equip_CategoryList's box (ff7rebirth_.exe 1.005 Epic: 0x17f1e47 the member select,
+// 0x17f1e64 RefreshItems), which sets every row up again: that is all that is left to do, so the member select doesn't
+// run twice (it costs 17-27 ms; turn 7). It runs at the first tick on the way back (36, after the game's own category
+// select in that tick), before the game fades the rows in; at 37 or 4 if the tick in 36 was missed. On 4 alone it came
+// 5 frames after the old rows had faded in (turn 7). Never the category refresh (vtable slot 151): on the way back
+// (35/36) it sent the window to the member list (turn 6, arm 1: the wedge).
 static void RedrawOverviewIfDue(void* window)
 {
     if (!g_overview_due) return;
@@ -1606,26 +2082,32 @@ static void RedrawOverviewIfDue(void* window)
         g_overview_due = nullptr;    // closing, or the member list: A on a member builds the overview afresh
         return;
     }
-    // anything else but the overview's own input (the Back path 35 -> 36 -> 37, a page reopened): wait
-    if (state != L::kWindowStateCategories || g_page.phase != PhaseClosed || ListShows(window)) return;
+    // the list still showing (34, 35), a page open or opening, or another state: wait
+    const bool back = state == P::kStateListClosing || state == P::kStateListClosed || state == L::kWindowStateCategories;
+    if (!back || g_page.phase != PhaseClosed) return;
     g_overview_due = nullptr;
-    const int32_t member = g_overview_member;
     LARGE_INTEGER t0, t1, f;
     QueryPerformanceCounter(&t0);
-    const bool ok = PageGame().member_select(window, member);
     void* box = ReadPtr(ReadPtr(window, L::kWindowCategoryList), L::kListBox);
-    const bool rows = ok && box && Game().refresh_items(box);
+    const bool rows = box && Game().refresh_items(box);
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&f);
-    Log("refresh: the overview's gear rows redrawn on the way back (the window's member select (%d) %s, the category "
-        "rows %s, %.1f ms, window state %u)", member, ok ? "ran" : "could not be called",
-        rows ? "set up again" : box ? "not set up again (RefreshItems refused)" : "not set up again (no category list)",
-        double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart), WindowState(window));
+    Log("refresh: the overview's gear rows set up again on the way back (%s, %.1f ms, window state %u)",
+        rows ? "the category list's RefreshItems ran" : box ? "RefreshItems refused" : "no category list",
+        double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart), state);
 }
 
 void PageTick(Registry*, void* window)
 {
-    if (g_page.phase == PhaseLive && window == g_page.window) RetintCells();
+    if (g_page.phase == PhaseLive ? window == g_page.window : g_cells_kept && window == g_cells_window) {
+        RetintCells();
+        HoldSocketsDark(window);
+    }
+    // kept cells go back once the window is on its member list or closing (nothing shows the item list there)
+    if (g_cells_kept && g_page.phase == PhaseClosed && window == g_cells_window) {
+        const uint8_t state = WindowState(window);
+        if (state == 0 || state == 2) RestoreAllCells(true);
+    }
     RedrawOverviewIfDue(window);
 }
 
@@ -1731,20 +2213,28 @@ RuiResult PageSetRows(Registry*, int32_t client, RuiPage page, const RuiPageRow*
     if (!OnGameThread()) return RUI_E_THREAD;
     if (count < 0 || (count > 0 && !rows)) return RUI_E_ARGS;
     if (count > kMaxPageRows) return RUI_E_FULL;
+    uint64_t changed = count != g_page.count ? ~0ull : 0;
     for (int32_t i = 0; i < count; ++i) {
+        PageRow next{};
+        CopyWide(next.title, kTitleChars, rows[i].title);
+        CopyWide(next.value, kValueChars, rows[i].value);
+        CopyText(next.icon_name, kIconNameChars, rows[i].icon.name);
+        next.icon_kind = rows[i].icon.kind;
+        next.icon_index = rows[i].icon.index;
+        next.flags = rows[i].flags;
         PageRow& dst = g_page.rows[i];
-        CopyWide(dst.title, kTitleChars, rows[i].title);
-        CopyWide(dst.value, kValueChars, rows[i].value);
-        CopyText(dst.icon_name, kIconNameChars, rows[i].icon.name);
-        dst.icon_kind = rows[i].icon.kind;
-        dst.icon_index = rows[i].icon.index;
-        dst.flags = rows[i].flags;
+        if (wcscmp(dst.title, next.title) != 0 || wcscmp(dst.value, next.value) != 0 ||
+            strcmp(dst.icon_name, next.icon_name) != 0 || dst.icon_kind != next.icon_kind ||
+            dst.icon_index != next.icon_index || dst.flags != next.flags)
+            changed |= 1ull << i;
+        dst = next;
     }
+    g_rows_changed = changed;
     g_page.count = count;
     g_page.cursor = count == 0 ? 0 : cursor < 0 ? 0 : cursor >= count ? count - 1 : cursor;
     ++g_page.seq;
     if (g_page.phase == PhaseLive) {
-        ApplyRows(EquipBox(g_page.window));
+        ApplyRows(EquipBox(g_page.window), false);
         ApplyInfoIcon();          // the highlighted row's icon may have changed
     }
     return RUI_OK;
@@ -1819,17 +2309,14 @@ RuiResult PageRefreshMember(Registry* r, int32_t member)
 #endif
     // The page may be open: the window's own member select refreshes Attributes without rebuilding the item list
     // (Materia Loadouts turn 19). If it did rebuild it, the page takes the list back at its select, as after LT/RT. It
-    // leaves the overview's gear rows as they were while the list shows (L16): the member select runs again at the
-    // window's first tick back on the overview (PageTick).
+    // leaves the overview's category rows as they were while the list shows (L16): the category list's RefreshItems runs
+    // at the window's first tick on the way back (PageTick).
     const bool ok = PageGame().member_select(window, member);
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&f);
     const double ms = double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart);
     const bool list = ListShows(window);
-    if (list) {
-        g_overview_due = window;
-        g_overview_member = member;
-    }
+    if (list) g_overview_due = window;
     Log("refresh: the window's member select (%d) %s, %.1f ms%s%s", member, ok ? "ran" : "could not be called", ms,
         g_page.phase == PhaseLive ? " (a page shows)" : "", list ? "; the gear rows on the way back" : "");
 #ifdef RUI_DEV_PAGE_PROBES
@@ -1860,11 +2347,24 @@ void PageResetForTesting()
     memset(&g_press, 0, sizeof g_press);
     memset(g_cells, 0, sizeof g_cells);
     g_cell_count = 0;
+    g_cells_window = nullptr;
+    g_cells_kept = 0;
+    g_rows_changed = ~0ull;
+    memset(g_sockets, 0, sizeof g_sockets);
+    g_socket_count = 0;
+    g_socket_window = nullptr;
+    g_socket_refused = 0;
+    g_logged_socket = 0;
+    g_logged_socket_glow = 0;
+    g_logged_unbind = 0;
+    g_unbound_count = 0;
+    g_unbound_window = nullptr;
+    g_socket_place = SocketPlace{};
+    g_logged_highlight = 0;
     memset(&g_info, 0, sizeof g_info);
     g_info_recorded = 0;
     memset(&g_title, 0, sizeof g_title);
     g_overview_due = nullptr;
-    g_overview_member = -1;
     g_category_select = -1;
     g_own_color = 0;
     g_color_hook_tried = 0;
@@ -1877,7 +2377,7 @@ void PageResetForTesting()
 
 void* PageFindFunctionForTesting(void* object, int call)
 {
-    return call >= 0 && call < kPageCalls ? FindPageFunction(object, call, "is empty") : nullptr;
+    return call >= 0 && call < kAllPageCalls ? FindPageFunction(object, call, "is empty") : nullptr;
 }
 #endif
 

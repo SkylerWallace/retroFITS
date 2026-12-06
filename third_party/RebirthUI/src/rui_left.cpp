@@ -33,6 +33,15 @@
 //   for the length of each fade.
 // - An item list keeps the game's Attributes, one column right under the list (turn 1 vanilla a1-05; turn 3 left a
 //   gap there): the Attributes dip as the game swaps the categories for the item list and back.
+// - The game's Set Materia screen (R on the categories: states 9-19, rui_screen.h) shows its own Materia panel over
+//   the game's Attributes. 1.2.6 took it for the member list and left the panel moved down and its canvas at 0: the
+//   owner saw no panel there (2026-12-05). There the Materia block goes back to the game's place inside the Attributes'
+//   dip and shows at the dip's opacity, then fully; on the way back to the categories it fades out with the game's
+//   column and moves down with the Attributes at the dip's middle, as it does everywhere else.
+// - The roomy category list's rows past the game's three sit where Set Materia lays the Materia block out (the sockets2
+//   turn: its header over the lower half of the fourth row). They fade out with the dip that carries the block there,
+//   show none of themselves while it is there, and fade back in with the dip that brings it down (LeftLowerRows; the
+//   screen applies it to their cells), so the column there is the game's: three rows, then the Materia block.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -529,7 +538,7 @@ void Refuse(LeftState* st, void* window)
     LayGroup(st, GroupMateria, false);
     LayGroup(st, GroupAttributes, false);
     HideLines(st, false);
-    st->materia_applied = st->attrs_applied = 0;
+    st->materia_applied = st->attrs_applied = st->at_home = 0;
     st->refused = 1;
     st->measured = 0;
 }
@@ -559,13 +568,15 @@ uint8_t WindowState(const void* window)
     return state;
 }
 
-// The stage the window's state and its way say: the categories (4, or 3 on the way in from the member list), an item
+// The stage the window's state and its way say: the categories (4, or 3 on the way in from the member list), Set
+// Materia (its states, whichever way they came: the owner's 1.2.6 log has them only after R on the categories), an item
 // list (the way a category press took, or a state seen at the item list's hooks; the categories still show until the
 // game fades it in), else the member list or the way to it (1 and 2 are the member list: turn 4 took 2 for the way in
 // and showed the rearranged column on every settled member list).
 LeftStage StageOf(const LeftState* st, uint8_t state)
 {
     if (state == L::kWindowStateCategories) return StageCategories;
+    if (state >= L::kWindowStateSetMateriaFirst && state <= L::kWindowStateSetMateriaLast) return StageSetMateria;
     if (st->item_path) return st->item_fading ? StageItemList : StageItemWait;
     if (state == L::kWindowStateToCategories) return StageCategories;
     for (int k = 0; k < st->item_state_count; ++k)
@@ -604,7 +615,8 @@ void LogStage(LeftState* st, void* window, uint8_t state, uint8_t stage)
     static const char* const kStages[] = {"no extra rows", "member list: the column as the game has it",
                                           "categories: rearranged",
                                           "item list: the game's Attributes, the Materia block moved (hidden)",
-                                          "item list on its way in: the categories as they are until the game's fade"};
+                                          "item list on its way in: the categories as they are until the game's fade",
+                                          "Set Materia: the game's Attributes and Materia panel, the panel in its place"};
     uint8_t list_vis = 0xff, title_vis = 0xff;
     ReadU8(ReadPtr(window, L::kWindowMemberList), L::kWidgetVisibility, &list_vis);
     ReadU8(ReadPtr(window, L::kWindowMemberTitle), L::kWidgetVisibility, &title_vis);
@@ -892,14 +904,55 @@ float MateriaShift(void* window)
     return t.x;
 }
 
-// The Attributes' widgets at a share of their own opacity, and the Materia block with them while they are rearranged
-// (under it): where the Attributes are the game's, the moved Materia block would cover them, so it shows none.
+// The Materia block's share of its canvas at the Attributes' opacity: with them while they are rearranged (under it)
+// or while it is in the game's own place (Set Materia); none where the moved block would cover the game's Attributes.
+float MateriaShare(const LeftState* st, float opacity)
+{
+    return st->attrs_applied || st->at_home ? opacity : 0.0f;
+}
+
+// The Materia block to the game's place (Set Materia) or moved down. Leaving the game's place inside a dip waits for
+// its middle (StepDip), where the Attributes move: the block fades out there with the game's column first.
+void PlaceMateria(LeftState* st, void* window, bool home)
+{
+    if (home) {
+        LayMateria(st, window, false);
+        st->at_home = st->materia_applied ? 0 : 1;
+    } else {
+        LayMateria(st, window, true);
+        if (st->materia_applied) st->at_home = 0;
+    }
+}
+
+// Every slot of a group at its vanilla or moved layout.
+bool GroupAt(const LeftState* st, uint8_t group, bool moved)
+{
+    for (int i = 0; i < st->slot_count; ++i)
+        if (st->slots[i].group == group && !SameLayout(st->slots[i].slot, moved ? st->slots[i].moved : st->slots[i].vanilla))
+            return false;
+    return true;
+}
+
+// Once per visit to Set Materia, when the Materia block has settled there: where it is and its canvas's share (the
+// game turn checks this line: the game's layout and Materia 1.00).
+void NoteHome(LeftState* st, void* window)
+{
+    if (!st->materia_home || st->home_logged || st->dipping) return;
+    st->home_logged = 1;
+    float canvas = -1.0f;
+    if (st->materia_canvas) ReadBytes(st->materia_canvas, L::kWidgetRenderOpacity, &canvas, sizeof canvas);
+    Log("left column: Set Materia: the Materia block at %s, Materia %.2f (its canvas's opacity %.2f), window state %u, "
+        "Materia block shifted %.1f", GroupAt(st, GroupMateria, false) ? "the game's layout" : "a moved layout (not put back)",
+        st->materia_written, canvas, WindowState(window), MateriaShift(window));
+}
+
+// The Attributes' widgets at a share of their own opacity, and the Materia block with them (MateriaShare).
 void Fade(LeftState* st, float opacity)
 {
     for (int k = 0; k < kFadedWidgets; ++k)
         if (st->faded[k]) Game().set_opacity(st->faded[k], st->faded_opacity[k] * opacity);
     st->dip_opacity = opacity;
-    ShowMateria(st, st->attrs_applied ? opacity : 0.0f);
+    ShowMateria(st, MateriaShare(st, opacity));
 }
 
 // A dip towards attrs_target, from the game's fade: out over the first half of kDipLength, moved, back in over the
@@ -907,6 +960,8 @@ void Fade(LeftState* st, float opacity)
 void StartDip(LeftState* st, void* window)
 {
     const float from = st->dipping ? st->dip_opacity : 1.0f;
+    if (!st->dipping) st->rows_dip = 0;
+    if (st->materia_home || st->at_home) st->rows_dip = 1;   // the block goes to the game's place or leaves it
     st->dip_time = 0.5f * (1.0f - from) * kDipLength;
     st->dipping = 1;
     st->dip_switched = 0;
@@ -923,22 +978,30 @@ void StepDip(LeftState* st, void* window, float delta)
     if (p >= 0.5f && !st->dip_switched) {
         st->dip_switched = 1;
         LayAttributes(st, window, st->attrs_target != 0);
+        if (st->measured && (st->materia_home || st->at_home)) PlaceMateria(st, window, st->materia_home != 0);
     }
     const float opacity = st->measured && p < 1.0f ? fabsf(1.0f - 2.0f * p) : 1.0f;
     Fade(st, opacity);
     Log("left column: dip %.3f s: opacity %.2f, Materia %.2f, window state %u, Materia block shifted %.1f",
         st->dip_time, opacity, st->materia_written, WindowState(window), MateriaShift(window));
     if (!st->measured || p >= 1.0f) st->dipping = 0;
+    if (!st->dipping) NoteHome(st, window);
 }
 
-// The column towards the stage. The Materia block stays moved on every stage (the member list collapses it, an item
-// list hides it); the Attributes are rearranged on the categories, on an item list's way in until the game's fade, and
-// on its way out. They dip through the game's fade while the tick runs, else move at once.
+// The column towards the stage. The Materia block stays moved on every stage but Set Materia (the member list
+// collapses it, an item list hides it); the Attributes are rearranged on the categories, on an item list's way in until
+// the game's fade, and on its way out. They dip through the game's fade while the tick runs, else move at once. On Set
+// Materia the game shows its Materia panel over its own Attributes: the block goes back to the game's place with the
+// Attributes (at the dip's middle) and shows there.
 void Steer(LeftState* st, void* window, LeftStage stage)
 {
     const bool on = stage != StageNone;
     const bool attrs = stage == StageCategories || stage == StageItemWait || (stage == StageItemList && st->item_leaving);
-    if (on) LayMateria(st, window, true);
+    const bool home = stage == StageSetMateria;
+    if (home != (st->materia_home != 0)) {
+        st->materia_home = home ? 1 : 0;
+        st->home_logged = 0;
+    }
     if (st->measured && attrs != (st->attrs_target != 0)) {
         st->attrs_target = attrs ? 1 : 0;
         if (st->ticking && on) {
@@ -949,8 +1012,14 @@ void Steer(LeftState* st, void* window, LeftStage stage)
             st->dipping = 0;
         }
     }
-    if (st->measured && !st->dipping) ShowMateria(st, st->attrs_applied || !on ? 1.0f : 0.0f);
-    if (st->measured && !on && !st->dipping) LayMateria(st, window, false);
+    if (st->measured && on && !(st->dipping && (home || st->at_home)))
+        PlaceMateria(st, window, home);                       // else at the dip's middle
+    if (st->measured && !st->dipping) ShowMateria(st, on ? MateriaShare(st, 1.0f) : 1.0f);
+    if (st->measured && !on && !st->dipping) {
+        LayMateria(st, window, false);
+        st->at_home = 0;                                       // the game's layout without rows: not Set Materia's share
+    }
+    if (st->measured) NoteHome(st, window);
 }
 
 // The cells kept in their columns and fitted (the list sets them up and writes them as it draws).
@@ -969,7 +1038,7 @@ void Undo(LeftState* st, void* window)
     LayGroup(st, GroupMateria, false);
     LayGroup(st, GroupAttributes, false);
     HideLines(st, false);
-    st->materia_applied = st->attrs_applied = st->attrs_target = 0;
+    st->materia_applied = st->attrs_applied = st->attrs_target = st->at_home = 0;
     ShowMateria(st, 1.0f);
 }
 
@@ -1092,6 +1161,20 @@ void LeftGrowList(LeftState* st, void* window, float px, bool scrolls, int rows,
     st->list_grown = px;
     if (scrolls && box && (!st->list_sized || rows != st->list_rows) && SizeListBox(st, window, box, rows, pitch))
         st->list_rows = rows;
+}
+
+float LeftLowerRows(const LeftState* st)
+{
+    if (!st->measured) return 1.0f;
+    if (st->at_home) return 0.0f;
+    return st->dipping && st->rows_dip ? st->dip_opacity : 1.0f;
+}
+
+int LeftFirstRow(const LeftState* st)
+{
+    if (!st->list_sized || !st->have_scroll || st->list_pitch <= 0.0f) return 0;
+    const int first = int(ceilf(st->scroll / st->list_pitch - 1e-3f));
+    return first > 0 ? first : 0;
 }
 
 void LeftRestore(LeftState* st, void* window)

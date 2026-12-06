@@ -28,6 +28,12 @@
 //   (the game's own on the member list, from the window's state) and the gear chain's entries follow the member and
 //   the rows (rui_chain.cpp).
 //   The window's other hook calls keep the Attributes cells in their columns as the list builds them.
+// - A row's on_refresh runs when the game sets its cell up, and when the window's tick sees the game's Set Materia screen
+//   start its way out (12 -> 13, the first of its exit states, or straight back to the categories, 9-19 -> 4): the
+//   return sets no cell up, so then for every row, with the changed ones repainted and the chain updated, once per visit
+//   (LeavingSetMateria). The sockets2 turn saw the old value for ~0.4 s at 16 -> 4, while the overview faded in.
+// - On Set Materia the game lays its Materia block out under its three rows: the roomy list's rows past them show none
+//   of themselves there, fading out and back in with the left column's dip (ShowRows, rui_left.h LeftLowerRows).
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -85,6 +91,8 @@ struct CellRecord {
     void* cell;
     uint8_t images[layout::kIconCount];
     uint8_t not_used, lock;
+    int32_t index;                   // the cell index it shows now (painted last as), or -1
+    float written;                   // the opacity ShowRows last set (-1: none)
 };
 
 struct ScreenState {
@@ -115,6 +123,11 @@ struct ScreenState {
     void* tick_window;               // the window the tick last ran for, its state and visibility (logged on change)
     uint8_t tick_state;
     uint8_t tick_vis;
+    uint8_t refreshed;               // on_refresh just ran for every row: the setups RepaintChanged asks for skip it
+    uint8_t left_set_materia;        // ... on Set Materia's way out, this visit (once per visit)
+    uint8_t rows_faded;              // the rows past the game's three aren't at their own opacity (ShowRows)
+    uint8_t rows_logged;             // ... and were logged hidden, this Set Materia visit
+    uint8_t rows_fought;             // ... something else changed a hidden cell's opacity: logged once
     ChainState chain;                // the framework's gear chain entries (1.2)
 };
 static_assert(sizeof(ScreenState) <= sizeof(Registry::impl_state), "screen state must fit impl_state");
@@ -264,6 +277,8 @@ void RecordCell(ScreenState* st, void* cell)
         ReadU8(ReadPtr(icon, layout::kIconImages + 8u * uint32_t(k)), layout::kWidgetVisibility, &rec.images[k]);
     }
     rec.not_used = rec.lock = VisCollapsed;
+    rec.index = -1;
+    rec.written = -1.0f;
     ReadU8(ReadPtr(cell, layout::kCellNotUsed), layout::kWidgetVisibility, &rec.not_used);
     ReadU8(ReadPtr(cell, layout::kCellLock), layout::kWidgetVisibility, &rec.lock);
 }
@@ -296,7 +311,16 @@ void ScaleCell(void* cell, float scale)
     }
 }
 
-void Paint(void* window, void* cell, const RowRecord& rec, int32_t member)
+float RowOpacity(const RowRecord& rec, int32_t member) { return (rec.enabled_mask >> member) & 1u ? 1.0f : kDimmedOpacity; }
+
+// A cell index's share of its row's opacity: the rows past the game's three, counted from the first the box shows,
+// take the left column's (LeftLowerRows: none while Set Materia's Materia block is under the game's three rows).
+float RowShare(const ScreenState* st, int cell_index)
+{
+    return cell_index >= LeftFirstRow(&st->left) + kVanillaRows ? LeftLowerRows(&st->left) : 1.0f;
+}
+
+void Paint(void* window, void* cell, const RowRecord& rec, int32_t member, float share)
 {
     const GameOps& g = Game();
     const wchar_t* text = rec.value[member][0] ? rec.value[member] : rec.header;
@@ -313,41 +337,45 @@ void Paint(void* window, void* cell, const RowRecord& rec, int32_t member)
     // the accessory row's "not used" counter and lock mark don't belong on a mod row
     if (void* w = ReadPtr(cell, layout::kCellNotUsed)) g.set_visibility(w, VisCollapsed);
     if (void* w = ReadPtr(cell, layout::kCellLock)) g.set_visibility(w, VisCollapsed);
-    const bool enabled = (rec.enabled_mask >> member) & 1u;
-    g.set_opacity(cell, enabled ? 1.0f : kDimmedOpacity);
+    g.set_opacity(cell, RowOpacity(rec, member) * share);
 }
 
 void PaintCell(Registry* r, ScreenState* st, int cell_index, void* cell, int32_t member)
 {
     RowRecord rec;
     if (!CopyRow(r, st, cell_index, &rec)) return;
-    CallRefresh(r, rec, member);
+    if (!st->refreshed) CallRefresh(r, rec, member);
     if (!CopyRow(r, st, cell_index, &rec)) return;    // the client may have set its value just now
     RecordCell(st, cell);
-    Paint(st->window, cell, rec, member);
+    if (CellRecord* painted = FindCellRecord(st, cell)) painted->index = cell_index;
+    Paint(st->window, cell, rec, member, RowShare(st, cell_index));
     st->painted_seq[cell_index] = rec.value_seq;
     CallSetupCell(r, rec, member, cell);
 }
 
 // Rows whose value changed since they were painted, repainted from the game thread at the next list call.
 // With scrolling, child index and cell index differ: the list sets the row's cell up again (RefreshItem), through the
-// framework's setup.
-void RepaintChanged(Registry* r, ScreenState* st)
+// framework's setup. Returns the number of rows repainted.
+int RepaintChanged(Registry* r, ScreenState* st)
 {
-    if (!st->box) return;
+    if (!st->box) return 0;
     const int32_t member = WindowMember(st->window);
+    int repainted = 0;
     for (int i = 0; i < st->map.count; ++i) {
         RowRecord rec;
         if (!CopyRow(r, st, i, &rec) || rec.value_seq == st->painted_seq[i]) continue;
         if (st->plan.scrolls) {
             st->painted_seq[i] = rec.value_seq;
             Game().refresh_item(st->box, i);
+            ++repainted;
         } else if (void* cell = Game().child_at(st->box, i)) {
-            Paint(st->window, cell, rec, member);
+            Paint(st->window, cell, rec, member, RowShare(st, i));
             st->painted_seq[i] = rec.value_seq;
             CallSetupCell(r, rec, member, cell);    // the client's own parts of the cell, as after a setup
+            ++repainted;
         }
     }
+    return repainted;
 }
 
 int CellOf(const ScreenState* st, uint32_t handle)
@@ -501,10 +529,59 @@ void CountChanged(Registry* r, ScreenState* st, int32_t now)
     st->map.count = 0;
 }
 
-// The left column follows the stage (rui_left.cpp): rearranged with the framework's rows, off the member list.
-void SyncLeft(ScreenState* st, void* window)
+// The rows past the game's three at their share of their own opacity (RowShare), on the cells the framework painted
+// (in the roomy layout every row past the game's three is the framework's). Each call while they aren't at their own
+// opacity, and once more after: the list and the framework's repaints set a cell's opacity as they set it up. One line
+// per Set Materia visit once they are hidden; something else changing a hidden cell's opacity is logged once.
+void ShowRows(Registry* r, ScreenState* st)
+{
+    const float share = st->left.window == st->window ? LeftLowerRows(&st->left) : 1.0f;
+    if (share >= 1.0f && !st->rows_faded) return;
+    const int32_t member = WindowMember(st->window);
+    const int first = LeftFirstRow(&st->left);
+    int hidden = 0, low = 0, high = 0;
+    float most = 0.0f;
+    for (int i = 0; i < st->cell_records; ++i) {
+        CellRecord& c = st->cells[i];
+        RowRecord rec;
+        if (!CopyRow(r, st, c.index, &rec)) continue;
+        const bool lower = c.index >= first + kVanillaRows;
+        const float want = RowOpacity(rec, member) * (lower ? share : 1.0f);
+        float now = want;
+        ReadBytes(c.cell, layout::kWidgetRenderOpacity, &now, sizeof now);
+        if (lower && share < 1.0f && c.written >= 0.0f && fabsf(now - c.written) > 1e-3f && fabsf(now - want) > 1e-3f &&
+            !st->rows_fought) {
+            st->rows_fought = 1;
+            Log("category list: row %d's cell opacity changed under the framework (%.2f, set %.2f)", c.index + 1, now,
+                c.written);
+        }
+        if (now != want) Game().set_opacity(c.cell, want);
+        c.written = want;
+        if (!lower) continue;
+        ReadBytes(c.cell, layout::kWidgetRenderOpacity, &now, sizeof now);
+        most = hidden ? fmaxf(most, now) : now;
+        low = hidden ? (c.index < low ? c.index : low) : c.index;
+        high = hidden ? (c.index > high ? c.index : high) : c.index;
+        ++hidden;
+    }
+    st->rows_faded = share < 1.0f;
+    if (share >= 1.0f) st->rows_logged = 0;      // the visit is over
+    if (share > 0.0f || st->rows_logged) return;
+    st->rows_logged = 1;
+    if (hidden)
+        Log("category list: Set Materia: rows %d-%d shown above the Materia block, rows %d-%d hidden (%d cell(s), "
+            "opacity %.2f)", first + 1, first + kVanillaRows, low + 1, high + 1, hidden, most);
+    else
+        Log("category list: Set Materia: rows %d-%d shown above the Materia block, no cell past them to hide", first + 1,
+            first + kVanillaRows);
+}
+
+// The left column follows the stage (rui_left.cpp): rearranged with the framework's rows, off the member list. The rows
+// past the game's three follow its share.
+void SyncLeft(Registry* r, ScreenState* st, void* window)
 {
     LeftSync(&st->left, window, st->plan.layout == LayoutRoomy);
+    ShowRows(r, st);
 #ifdef RUI_DEV_PROBE
     ProbeScreen(window, WindowMember(window), st->left.attrs_applied != 0);
 #endif
@@ -513,7 +590,7 @@ void SyncLeft(ScreenState* st, void* window)
 // After the game's own work on the screen: the left column follows the stage and the chain the member and the rows.
 void Upkeep(Registry* r, ScreenState* st, void* window)
 {
-    SyncLeft(st, window);
+    SyncLeft(r, st, window);
     ChainUpdate(r, &st->chain, window);
 }
 
@@ -529,6 +606,7 @@ void RefreshCategories(Registry* r, void* window, void* original)
     if (!box || !ReadI32(box, layout::kBoxItemCount, &count)) return;
     ScreenState* st = State(r);
     if (st->window) SetFocus(r, st, -1, WindowMember(st->window));   // the refresh rebuilds the cells
+    if (st->window != window) st->rows_faded = st->rows_logged = 0;   // another window's cells: ShowRows leaves them
     st->window = window;
     if (!st->have_vanilla_padding && count == kVanillaRows && ReadMargin(box, layout::kBoxSlotPadding, &st->vanilla_padding))
         st->have_vanilla_padding = 1;
@@ -775,15 +853,62 @@ void TrackWindow(ScreenState* st, void* window)
     st->tick_vis = vis;
 }
 
+bool InSetMateria(uint8_t state)
+{
+    return state >= layout::kWindowStateSetMateriaFirst && state <= layout::kWindowStateSetMateriaLast;
+}
+
+// Set Materia on its way out: into its exit states (13-16) from the rest of it, or straight to the categories (a cancel
+// at 9, ...). Not its moves inside (12 -> 11, 12 -> 17 -> 18 -> 19 -> 12).
+bool LeavesSetMateria(uint8_t from, uint8_t to)
+{
+    const bool into_exit = to >= layout::kWindowStateSetMateriaExitFirst && to <= layout::kWindowStateSetMateriaExitLast;
+    const bool exiting = from >= layout::kWindowStateSetMateriaExitFirst && from <= layout::kWindowStateSetMateriaExitLast;
+    return InSetMateria(from) && ((into_exit && !exiting) || to == layout::kWindowStateCategories);
+}
+
+// Set Materia on its way back to the categories, where the member's materia may have changed: the game sets no
+// category cell up on the way (the 1.2.7 game turn's log: no setup until a member switch), so each row's on_refresh is
+// called as the way out starts (12 -> 13, ~0.7-1.1 s before 16 -> 4: the sockets2 turn saw the old value for ~0.4 s
+// at 16 -> 4, while the overview faded in), the rows whose value changed are repainted, and the chain shows any entry
+// set in on_refresh. The item lists (20-37) and the member list (2, 3) come back through the list's own setups, which
+// call on_refresh themselves.
+void LeavingSetMateria(Registry* r, ScreenState* st, void* window, uint8_t from, uint8_t to)
+{
+    const int32_t member = WindowMember(window);
+    int refreshed = 0;
+    for (int i = 0; st->box && i < st->map.count; ++i) {
+        RowRecord rec;
+        if (!CopyRow(r, st, i, &rec)) continue;
+        CallRefresh(r, rec, member);
+        ++refreshed;
+    }
+    st->refreshed = 1;                  // a scrolling list's RefreshItem sets the cell up through PaintCell
+    const int repainted = RepaintChanged(r, st);
+    st->refreshed = 0;
+    ChainUpdate(r, &st->chain, window);
+    Log("refresh: leaving Set Materia (window state %u -> %u): on_refresh for %d row(s), %d repainted", from, to,
+        refreshed, repainted);
+}
+
 }  // namespace
 
-// The window's tick, each frame, after the game's own: the left column follows the game's fades.
+// The window's tick, each frame, after the game's own: the left column follows the game's fades (the rows past the
+// game's three with it), and the rows are refreshed once per Set Materia visit as it starts its way out.
 void ScreenTick(Registry* r, int32_t, void* window, const void* geometry, float delta, void* original)
 {
     if (original) reinterpret_cast<TickFn>(original)(window, geometry, delta);
     ScreenState* st = State(r);
+    const uint8_t was = st->tick_window == window ? st->tick_state : 0xff;
     TrackWindow(st, window);
     if (st->window == window) LeftTick(&st->left, window, st->plan.layout == LayoutRoomy, delta);
+    const uint8_t now = st->tick_state;
+    if (st->window == window && !st->left_set_materia && LeavesSetMateria(was, now)) {
+        LeavingSetMateria(r, st, window, was, now);
+        st->left_set_materia = 1;
+    }
+    if (!InSetMateria(now)) st->left_set_materia = 0;      // the next visit refreshes again
+    if (st->window == window) ShowRows(r, st);
 #ifdef RUI_DEV_PROBE
     ProbeScreen(window, WindowMember(window), st->left.attrs_applied != 0);   // settles 100 ms after a change
 #endif
@@ -815,7 +940,7 @@ void ScreenExec(Registry* r, int32_t slot, void* context, void* stack, void* res
         Upkeep(r, st, context);
     } else {
         // The Attributes list builds its cells as it draws: each place they can be reached from keeps them in columns.
-        SyncLeft(st, context);
+        SyncLeft(r, st, context);
     }
 }
 

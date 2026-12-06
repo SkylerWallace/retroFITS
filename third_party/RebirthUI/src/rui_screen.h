@@ -89,6 +89,12 @@ constexpr uint32_t kTextString = 0x128;                              // UEndText
 // each an FSlateBrush with its TintColor's alpha at +0x2C).
 // Turn 4's vanilla log (a0): opening none -> 1 -> 2, A on a member 2 -> 3 -> 4, Back 4 -> 5 -> 2, closing 2 -> 39 -> 0.
 constexpr uint8_t kWindowStateToCategories = 3;                      // the member list fading to the categories
+// The game's Set Materia screen (R on the categories; RebirthUI 1.2.6's owner log, 2026-12-05): in 4 -> 9 -> 10 -> 11,
+// the screen 12 (12 -> 11, and 12 -> 17 -> 18 [-> 19] -> 12 choosing a materia), out 12 -> 13 -> 14 -> 15 -> 16 -> 4.
+constexpr uint8_t kWindowStateSetMateriaFirst = 9, kWindowStateSetMateriaLast = 19;
+// Its way out, from Back on its screen (12 -> 13; the sockets2 turn's logs: 12 -> 13 only ever went on to 14, 15, 16
+// and 4, and 16 -> 4 came 0.7-1.1 s after 12 -> 13, the last 0.3-0.4 s of it after 15 -> 16).
+constexpr uint8_t kWindowStateSetMateriaExitFirst = 13, kWindowStateSetMateriaExitLast = 16;
 constexpr uint32_t kBoxTopShadowAlpha = 0x13C, kBoxBottomShadowAlpha = 0x1C4;
 }  // namespace layout
 

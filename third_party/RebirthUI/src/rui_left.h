@@ -32,9 +32,12 @@ struct StatLine {
     float widths[3];           // label, value, difference: as measured (logged)
 };
 
-// Where the window is (rui_left.cpp StageOf): the member list, the category list, an item list, or an item list on its
-// way in that the game hasn't faded in yet (the categories still show).
-enum LeftStage : uint8_t { StageNone = 0, StageMemberList = 1, StageCategories = 2, StageItemList = 3, StageItemWait = 4 };
+// Where the window is (rui_left.cpp StageOf): the member list, the category list, an item list, an item list on its
+// way in that the game hasn't faded in yet (the categories still show), or the game's Set Materia screen (its Materia
+// panel and Attributes as the game has them).
+enum LeftStage : uint8_t {
+    StageNone = 0, StageMemberList = 1, StageCategories = 2, StageItemList = 3, StageItemWait = 4, StageSetMateria = 5
+};
 
 constexpr int kItemListStates = 4;
 
@@ -80,6 +83,11 @@ struct LeftState {
     float materia_opacity;     // ... its own opacity, as the game had it
     float materia_written;     // ... the opacity last set (-1: none)
     uint8_t materia_fought;    // ... something else changed it: logged once
+    uint8_t materia_home;      // the Materia block is heading for the game's own place (Set Materia shows it there)
+    uint8_t at_home;           // ... it was put there, and shows there
+    uint8_t home_logged;       // ... and was logged there
+    uint8_t rows_dip;          // the dip under way carries the Materia block to or from the game's place (the category
+                               // rows past the game's three fade with it: LeftLowerRows)
     float scroll;              // the category box's scroll offset last logged
     float list_pitch;          // its row pitch
     float list_overlap;        // ... and how far a cell reaches past it
@@ -107,8 +115,9 @@ struct LeftState {
 float LeftMeasure(LeftState* st, void* window);
 
 // Follows the window's stage when `want` (StageOf): the categories rearranged; an item list with the game's
-// Attributes under it once the game fades it in; the member list's Attributes as the game has them. The Materia block
-// stays moved and shows only over rearranged Attributes. Keeps the
+// Attributes under it once the game fades it in; the member list's Attributes as the game has them; Set Materia's
+// Attributes and Materia block as the game has them, shown. Elsewhere the Materia block stays moved and shows only
+// over rearranged Attributes. Keeps the
 // stat cells in their columns and each stat line fitted in its column: the game's list makes and reuses them and
 // writes their texts, so this runs at each hook on the screen; it calls the game only for what isn't in place.
 void LeftSync(LeftState* st, void* window, bool want);
@@ -134,6 +143,16 @@ uint8_t LeftBeforeInput(LeftState* st, void* window, bool key);
 
 // After a key or an item press: in an item list, a changed state means the list is closing.
 void LeftAfterInput(LeftState* st, void* window, uint8_t before);
+
+// The category rows past the game's three, as a share of their own opacity (rui_screen.cpp applies it to their cells).
+// Set Materia lays the Materia block out under the game's three rows, where the roomy list's fourth row is (the
+// sockets2 turn: its header over the lower half of "Loadouts"), so they show none of themselves while the block is
+// there, and fade out and back in with the Attributes' dip that carries the block there and back. 1 elsewhere.
+float LeftLowerRows(const LeftState* st);
+
+// The first row the scrolling category box shows whole (from its scroll offset, last tracked); 0 for a list that
+// doesn't scroll. The rows past the game's three are counted from it.
+int LeftFirstRow(const LeftState* st);
 
 // Puts back everything the framework changed, as the game had it. Records for another window are dropped untouched.
 void LeftRestore(LeftState* st, void* window);

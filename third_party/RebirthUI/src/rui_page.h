@@ -15,6 +15,7 @@ struct PageOps {
     bool (*set_color)(void* widget, int call, const float rgba[4]);   // SetColorAndOpacity (PageCall)
     bool (*play_animation)(void* widget, void* animation, uint8_t mode);   // UUserWidget::PlayAnimation, once, from 0
     bool (*hold_icon_color)(void* icon);   // the icon colour filter into UUserWidget::SetColorAndOpacity (once)
+    bool (*play_cell_animation)(void* widget, void* animation, uint8_t mode);   // UEndUserWidget::PlayAnimationEx
 };
 const PageOps& PageGame();
 void SetPageOpsForTesting(const PageOps* ops);
@@ -79,6 +80,13 @@ constexpr uint32_t kStructSize = 0x58;            // UStruct::PropertiesSize
 constexpr uint32_t kItemCellBpSize = 0x5F0;       // Item_Cell_C (the BP class the item list's cells are)
 constexpr uint32_t kCellBaseHover = 0x560, kCellBaseSelected = 0x568;   // Item_Cell_C::Base_Hover, Base_Selected
 constexpr uint32_t kCellAnims = 0x4E8;            // Item_Cell_C's 12 UWidgetAnimation pointers (BtnHover_Gray .. BtnHover)
+constexpr uint32_t kCellBtnHover = 0x540;         // Item_Cell_C::BtnHover: the selected row's blue (Highlight)
+constexpr uint32_t kAnimationDuplication = 0x261;   // UEndUserWidget::bAnimationDuplication
+constexpr uint32_t kSharedAnimations = 0x378;     // UEndUserWidget::SharedAnimations (TMap<FName, UWidgetAnimation*>)
+constexpr uint32_t kCellButton = 0x5C8;           // Item_Cell_C::MainMenu_Btn (UEndButton)
+constexpr uint32_t kButtonOnHoveredNum = 0x430;   // UEndButton::OnHovered's binding count (0x428 + 8): the game's setup
+                                                  // empties it when it puts its own hover callback on the button
+constexpr uint32_t kButtonOnUnhoveredNum = 0x440; // UEndButton::OnUnhovered's binding count (0x438 + 8)
 constexpr int kCellAnimCount = 12;
 constexpr uint32_t kActivePlayers = 0x1A0, kStoppedPlayers = 0x1B8;   // UUserWidget::Active/StoppedSequencePlayers (TArray)
 constexpr uint32_t kPlayerAnimation = 0x410;      // UUMGSequencePlayer::Animation
@@ -94,7 +102,15 @@ constexpr uint32_t kInfoBaseBlack = 0x498;        // EquipInfo_C::Base_Black (64
 constexpr uint32_t kInfoAnims = 0x440;            // EquipInfo_C's 11 mode animations (Craft .. Weapon; dev probe)
 constexpr int kInfoAnimCount = 11;
 constexpr uint32_t kKeyCharacterCode = 0x30, kKeyCode = 0x34;   // FKeyEvent::CharacterCode, KeyCode
+// The Materia panel's socket cells ("materia.empty_socket"): UEndMateriaListAll::Materia_List1/2 (UEndMateriaListNew),
+// its Materia_List_Box, and UEndMateriaListCellNew's parts (turn 7: an empty socket is the cell with its orb collapsed)
+constexpr uint32_t kMateriaList1 = 0x3E8, kMateriaList2 = 0x400, kMateriaListBox = 0x3C8;
+constexpr uint32_t kSocketBase = 0x3C8, kSocketLine = 0x3D0, kSocketOrb = 0x3D8, kSocketLight = 0x3E0;
+constexpr uint32_t kSocketLightBase = 0x3E8, kSocketLightLine = 0x3F0, kSocketCursor = 0x3F8;
+constexpr uint32_t kSocketCellSize = 0x400;       // UEndMateriaListCellNew's size: a socket cell class is at least this
 constexpr uint8_t kStateListA = 34, kStateListB = 35;   // window state: the item list shows (Materia Loadouts, turn 1/7)
+constexpr uint8_t kStateListClosing = 36, kStateListClosed = 37;   // window state: Back from the item list, on its
+                                                                  // way to the overview (35 -> 36 -> 37 -> 4)
 }  // namespace page_layout
 
 }  // namespace rui
