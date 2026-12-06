@@ -1,8 +1,8 @@
-/* rebirth_ui.h: Rebirth UI Framework (working name), public C ABI 1.2.
+/* rebirth_ui.h: RebirthUI, public C ABI 1.2.
  *
  * Each mod links its own copy of the rebirth_ui static library. At runtime the copies in one game process find each
  * other and elect one active implementation (the highest version whose build checks pass); every client talks to it
- * through this table. See docs/UI-FRAMEWORK-PROPOSAL.md.
+ * through this table. See README.md.
  *
  * Rules: every struct starts with its size; a minor version only appends fields and table entries. Strings: UTF-8 for
  * ids and key names, UTF-16 for text the player sees. Callbacks run on the game thread unless stated otherwise.
