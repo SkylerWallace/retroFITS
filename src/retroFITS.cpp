@@ -6173,6 +6173,7 @@ void CloseOutfitList(void* window) {
             }
         }
         FocusFitsRow(window);
+        modular_outfit::FinalizeFieldWardrobe(SelectedPlayer(window));
         Log("Outfit list closed\r\n");
         return;
     }
