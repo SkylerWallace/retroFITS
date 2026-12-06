@@ -169,7 +169,7 @@ typedef struct RuiApi {
     uint32_t size;
     uint16_t major, minor;
     const char* (*status)(void);   /* "ok" or why the framework is off */
-    const char* (*version)(void);  /* "1.2.0 (from skylerwallace.retrofits)": the active implementation */
+    const char* (*version)(void);  /* "1.2.0 (from example.mod)": the active implementation */
     const char* (*build)(void);    /* "epic-1.005", "steam-1.005", or "" */
     RuiResult (*register_row)(const RuiRowSpec* spec, RuiRow* out);
     RuiResult (*unregister_row)(RuiRow row);

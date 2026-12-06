@@ -83,7 +83,7 @@ using TickFn = void (*)(void* window, const void* geometry, float delta);
 
 constexpr uint32_t kStateMagic = 0x31524353u;   // "SCR1"
 constexpr int kAccessoryRow = 2;
-constexpr float kDimmedOpacity = 0.45f;          // a row set_row_enabled turned off (retroFITS's dimmed row)
+constexpr float kDimmedOpacity = 0.45f;          // a row set_row_enabled turned off: RebirthUI's own dim, not the game's look (CLEAN-ROOM.md)
 constexpr int kCellRecords = 16;
 
 // A cell the framework painted, as the game had set it up (as the accessory row) before the framework changed it.
