@@ -3507,7 +3507,6 @@ void AdvanceMenuPreview(void* manager) {
 }
 
 void KeepOutfitPanelVisible();
-void KeepModifierPrompt();
 void TickChangingRoomInfo();
 void RefreshFitMateria();
 void RefreshOutfitOrbit();
@@ -3563,7 +3562,6 @@ void TickMenuPreview(void* manager) {
     ResolveNamedCall<void(*)(void*), kNamedTickMenuPreview>()(manager);
     UpdateAlphreidWeaponVisibility();
     KeepOutfitPanelVisible();
-    KeepModifierPrompt();
     TickChangingRoomInfo();
     RefreshOutfitOrbit();
     RefreshFitMateria();
@@ -5804,51 +5802,6 @@ void KeepOutfitPanelVisible() {
             }
         }
     }
-}
-
-// The game can set the accessory row's prompt up again while the Outfits row keeps focus (Back from the outfit list;
-// under RebirthUI, any re-select that doesn't move the focus). For a member without an accessory that collapses
-// BtnRemove and the X prompt disappears. Put it back while the row has focus and the list is closed.
-void KeepModifierPrompt() {
-    static std::uint8_t keptPlayer = kNoPlayer;
-    auto* window = ResolveResolveWeakObject()(&outfitCategoryWindow);
-    if (!window || ResolveResolveWeakObject()(&outfitList.window)) {
-        keptPlayer = kNoPlayer;
-        return;
-    }
-    auto* category = Field<void*>(window, 0x538);
-    auto* prompt = category ? Field<void*>(category, 0x3E8) : nullptr;
-    const auto visibility = ResolveNamedCall<std::uint8_t(*)(void*), kNamedGetWidgetVisibility>();
-    if (Field<std::uint8_t>(window, 0x590) != 4) {
-        // Off the category list with the Outfits row still focused (Set Materia, where X removes materia): hide the
-        // prompt. It comes back with the list.
-        if (prompt && visibility(prompt) != kCollapsed) {
-            SetVisibility(prompt, kCollapsed);
-        }
-        keptPlayer = kNoPlayer;
-        return;
-    }
-    const auto player = SelectedPlayer(window);
-    if (!prompt || player >= kPlayerCount) {
-        return;
-    }
-    // Look BtnRemove up once per prompt widget instead of walking the tree by name every tick.
-    static std::uint64_t buttonPrompt{};
-    static std::uint64_t buttonWidget{};
-    auto* button = ResolveResolveWeakObject()(&buttonWidget);
-    if (!button || ResolveResolveWeakObject()(&buttonPrompt) != prompt) {
-        button = FindWidget(prompt, "BtnRemove");
-        if (button) {
-            ResolveSetWeakObject()(&buttonPrompt, prompt);
-            ResolveSetWeakObject()(&buttonWidget, button);
-        }
-    }
-    if (player == keptPlayer && visibility(prompt) == kHitTestInvisible &&
-        (!button || visibility(button) == kHitTestInvisible)) {
-        return;
-    }
-    UpdateModifierPrompt(prompt, player);
-    keptPlayer = player;
 }
 
 std::array<int, std::size(outfit_effects::stats)> PreviewFitStatDeltas(
