@@ -16,6 +16,7 @@ struct PageOps {
     bool (*play_animation)(void* widget, void* animation, uint8_t mode);   // UUserWidget::PlayAnimation, once, from 0
     bool (*hold_icon_color)(void* icon);   // the icon colour filter into UUserWidget::SetColorAndOpacity (once)
     bool (*play_cell_animation)(void* widget, void* animation, uint8_t mode);   // UEndUserWidget::PlayAnimationEx
+    bool (*call_event)(void* object, void* function);   // a Blueprint event of the object's class, its parms zeroed
 };
 const PageOps& PageGame();
 void SetPageOpsForTesting(const PageOps* ops);
@@ -86,6 +87,8 @@ constexpr uint32_t kSharedAnimations = 0x378;     // UEndUserWidget::SharedAnima
 constexpr uint32_t kCellButton = 0x5C8;           // Item_Cell_C::MainMenu_Btn (UEndButton)
 constexpr uint32_t kButtonOnHoveredNum = 0x430;   // UEndButton::OnHovered's binding count (0x428 + 8): the game's setup
                                                   // empties it when it puts its own hover callback on the button
+constexpr uint32_t kButtonOnHovered = 0x428, kButtonOnUnhovered = 0x438;   // their TArray<FScriptDelegate> data: each
+                                                  // delegate {FWeakObjectPtr, FName FunctionName}, 16 bytes
 constexpr uint32_t kButtonOnUnhoveredNum = 0x440; // UEndButton::OnUnhovered's binding count (0x438 + 8)
 constexpr int kCellAnimCount = 12;
 constexpr uint32_t kActivePlayers = 0x1A0, kStoppedPlayers = 0x1B8;   // UUserWidget::Active/StoppedSequencePlayers (TArray)

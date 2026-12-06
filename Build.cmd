@@ -21,10 +21,10 @@ if /i "%~1"=="--with-local-stock-recipes" (
     set "RETROFITS_STOCK_RESOURCE=StockFitRecipes.res"
 )
 pushd "build" || exit /b 1
-rem RebirthUI, the shared equipment-row framework (third_party\RebirthUI): this copy reports library 1.2.8.
+rem RebirthUI, the shared equipment-row framework (third_party\RebirthUI): this copy reports library 1.2.9.
 set "RETROFITS_RUI=..\third_party\RebirthUI"
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /wd4191 /LD ^
-    /I"%RETROFITS_RUI%\include" /I"%RETROFITS_RUI%\src" /DRUI_LIB_MAJOR=1 /DRUI_LIB_MINOR=2 /DRUI_LIB_PATCH=8 ^
+    /I"%RETROFITS_RUI%\include" /I"%RETROFITS_RUI%\src" /DRUI_LIB_MAJOR=1 /DRUI_LIB_MINOR=2 /DRUI_LIB_PATCH=9 ^
     ..\src\retroFITS.cpp ..\src\CustomModelImport.cpp ..\src\DresscodeCatalog.cpp ^
     ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp ^
     ..\src\AddressMap.cpp ..\src\third_party\rebirth_addr\rebirth_addr.cpp retroFITS.res %RETROFITS_STOCK_RESOURCE% ^

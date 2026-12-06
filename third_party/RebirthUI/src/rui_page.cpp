@@ -260,6 +260,9 @@ int g_paint_cells = 0;
 struct SocketWidget {
     void* cell;
     void* widget;
+    void* hover;      // its Blueprint's hover and unhover events (QuietSocket), or null
+    void* unhover;
+    uint8_t ringed;   // the page ran its hover: the cursor ring shows (RingSocket)
 };
 SocketWidget g_sockets[kPageCells];
 int g_socket_count = 0;
@@ -275,8 +278,9 @@ void* g_bp_class = nullptr;          // the last cell class checked, and whether
 uint8_t g_bp_class_is = 0;
 uint8_t g_logged_borrow = 0, g_logged_pool = 0, g_logged_handled = 0, g_logged_select = 0, g_logged_num = 0;
 uint8_t g_logged_socket = 0;
-uint8_t g_logged_socket_glow = 0;
-uint8_t g_logged_unbind = 0;    // the hidden parts found shown again (HoldSocketsDark), a bit each
+uint8_t g_logged_socket_glow = 0;    // the hidden parts found shown again (HoldSocketsDark), a bit each
+uint8_t g_logged_socket_button = 0;   // the socket's button looked up (QuietSocket), once
+uint8_t g_logged_socket_ring = 0;     // the ring run (1) or refused (2), once each
 // PageCalls with no call site in the game's C++ to read a cache from: found by name only
 enum : int { PageCallPlayAnimationEx = kPageCalls, kAllPageCalls };
 void* g_page_fn[kAllPageCalls];      // PageCalls found by name (UFunctions live as long as the game)
@@ -582,60 +586,11 @@ void* PartWidget(void* cell, const Part& part) { return ReadPtr(cell, part.offse
 // blue only on cells the game's own armour list had set up earlier). The page plays BtnHover on those cells itself; a
 // cell with the game's callback is left to it. The game's setup empties the button's OnHovered: a binding still in it
 // is a cell the game never set up.
-// Cells whose Blueprint hover events the page cleared (UnbindHover): their OnHovered is empty though the game never set
-// them up. Forgotten when the game sets one up for its own list, or with the window.
-void* g_unbound[kPageCells * 2];
-int g_unbound_count = 0;
-void* g_unbound_window = nullptr;
-
-bool Unbound(void* cell)
-{
-    if (g_unbound_window != g_page.window) return false;
-    for (int i = 0; i < g_unbound_count; ++i)
-        if (g_unbound[i] == cell) return true;
-    return false;
-}
-
-void ForgetUnbound(void* cell)
-{
-    for (int i = 0; i < g_unbound_count; ++i)
-        if (g_unbound[i] == cell) { g_unbound[i] = g_unbound[--g_unbound_count]; return; }
-}
-
 bool GameLightsCell(void* cell)
 {
     void* button = ReadPtr(cell, P::kCellButton);
     int32_t bound = -1;
-    return button && ReadI32(button, P::kButtonOnHoveredNum, &bound) && bound == 0 && !Unbound(cell);
-}
-
-// Item_Cell_C's Blueprint binds two events to its button's hover (BndEvt__MainMenu_Btn_..._OnButtonHoverEvent): they
-// draw a four-point ring on the row's icon when the game's pad cursor moves onto the row (turn sockets2: moving Up,
-// with no scroll, the highlighted empty slot ringed; moving Down scrolls under a still cursor). The game's own setup
-// empties OnHovered and OnUnhovered and puts its own hover on the button; the page does the same emptying on the cells
-// it paints that the game never set up (BtnHover is the page's to play there). The arrays keep their storage: only
-// their counts go to 0, as the game leaves them.
-void UnbindHover(void* cell)
-{
-    void* button = ReadPtr(cell, P::kCellButton);
-    int32_t hovered = 0, unhovered = 0;
-    if (!button || !ReadI32(button, P::kButtonOnHoveredNum, &hovered) || hovered <= 0) return;
-    ReadI32(button, P::kButtonOnUnhoveredNum, &unhovered);
-    if (hovered > 8 || unhovered < 0 || unhovered > 8) return;   // not the Blueprint's one binding each: left alone
-    if (g_unbound_window != g_page.window) {
-        g_unbound_window = g_page.window;
-        g_unbound_count = 0;
-    }
-    if (g_unbound_count == kPageCells * 2) return;
-    auto* at = static_cast<uint8_t*>(button);
-    if (!WriteI32(at + P::kButtonOnHoveredNum, 0)) return;
-    if (unhovered > 0) WriteI32(at + P::kButtonOnUnhoveredNum, 0);
-    g_unbound[g_unbound_count++] = cell;
-    if (!g_logged_unbind) {
-        g_logged_unbind = 1;
-        Log("page: a cell the game never set up had its Blueprint hover events (OnHovered %d, OnUnhovered %d): emptied "
-            "as the game's setup does", hovered, unhovered);
-    }
+    return button && ReadI32(button, P::kButtonOnHoveredNum, &bound) && bound == 0;
 }
 
 // An FName (its 8 bytes at `at`) whose text is `want`, case ignored.
@@ -706,12 +661,13 @@ void Highlight(PageCell& rec, bool lit)
 }
 
 // The cursor's row lit, every other row's cell not: the row left first, as the game's hover callbacks run.
+void RingSocket(void* cell, bool on);
 void HighlightCursor()
 {
     for (int i = 0; i < g_cell_count; ++i)
-        if (g_cells[i].index != g_page.cursor) Highlight(g_cells[i], false);
+        if (g_cells[i].index != g_page.cursor) { Highlight(g_cells[i], false); RingSocket(g_cells[i].cell, false); }
     for (int i = 0; i < g_cell_count; ++i)
-        if (g_cells[i].index == g_page.cursor) Highlight(g_cells[i], true);
+        if (g_cells[i].index == g_page.cursor) { Highlight(g_cells[i], true); RingSocket(g_cells[i].cell, true); }
 }
 
 #ifdef RUI_DEV_PAGE_PROBES
@@ -932,9 +888,8 @@ bool PlaceSocket(void* widget, void* slot, void* row_orb)
 const uint32_t kSocketHidden[5] = {P::kSocketOrb, P::kSocketLine, P::kSocketLight, P::kSocketLightLine, P::kSocketCursor};
 const char* const kSocketHiddenNames[5] = {"orb", "link line", "light", "light line", "cursor"};
 
-// The sockets' hidden parts kept hidden. The socket cell shows its light and cursor by itself as the game's pad cursor
-// arrives over it (turn sockets, owner item 1: moving Up without a scroll, the highlighted row's socket glowed with a
-// larger ring; moving Down, which scrolls under a still cursor, it didn't).
+// The sockets' hidden parts kept hidden (an empty socket shows its hole only). The cursor ring is other parts, the
+// Blueprint's own (RingSocket).
 void HoldSocketsDark(void* window)
 {
     if (window != g_socket_window) return;
@@ -955,13 +910,112 @@ void HoldSocketsDark(void* window)
     }
 }
 
-// The cell's socket widget, if this window has one for it.
-void* FindSocket(void* cell)
+// The socket's cursor ring (turn gate; the owner: "I like the ring i thought it was supposed to be there on navigating
+// down as well as up"). Materia_List_CellNew_C binds two events to Materia_Button's hover
+// (BndEvt__Materia_Button_..._OnButtonHoverEvent). Its graph, read from the game's package: on hover, stop UnHover,
+// play BtnHover once and BtnHover_Loop looping; on unhover, play UnHover once, stop BtnHover_Loop and BtnHover. Those
+// show and hide the ring (Cursor_Waku, Cursor_Light, Cursor_Arrow1-4). Left bound, they ran only when the cursor moved
+// Up onto a row. The page takes them: it finds each event by the function name its binding holds, empties the button's
+// bindings as the game's setup empties its own cells', and runs them itself as the cursor reaches or leaves the row.
+void* SocketButton(void* widget)
+{
+    void* stack[64];
+    int top = 0, seen = 0;
+    if (void* root = ReadPtr(ReadPtr(widget, P::kUserWidgetTree), P::kTreeRoot)) stack[top++] = root;
+    while (top > 0 && seen++ < 128) {
+        void* w = stack[--top];
+        if (NameIs(w, P::kObjectName, "Materia_Button")) return w;
+        void* cls = ReadPtr(w, P::kObjectClass);
+        bool panel = false;
+        for (int depth = 0; cls && depth < 32 && !panel; ++depth, cls = ReadPtr(cls, P::kStructSuper))
+            panel = NameIs(cls, P::kObjectName, "PanelWidget");
+        void* slots = panel ? ReadPtr(w, L::kPanelSlots) : nullptr;
+        int32_t num = 0;
+        if (!slots || !ReadI32(w, L::kPanelSlots + 8, &num)) continue;
+        for (int32_t i = 0; i < num && i < 64 && top < 64; ++i)
+            if (void* child = ReadPtr(ReadPtr(slots, 8u * uint32_t(i)), L::kSlotContent)) stack[top++] = child;
+    }
+    return nullptr;
+}
+
+// The UFunction a delegate list's first binding names, in the object's class (or a super). Null when there isn't one.
+void* BoundEvent(void* object, const void* button, uint32_t list)
+{
+    void* data = ReadPtr(button, list);
+    int32_t num = 0;
+    uint64_t name = 0;
+    if (!data || !ReadI32(button, list + 8, &num) || num < 1 || num > 8 || !ReadU64(data, 8, &name) || !name) return nullptr;
+    void* cls = ReadPtr(object, P::kObjectClass);
+    for (int depth = 0; cls && depth < 8; ++depth, cls = ReadPtr(cls, P::kStructSuper)) {
+        void* fn = ReadPtr(cls, P::kStructChildren);
+        uint64_t have = 0;
+        for (int n = 0; fn && n < 1024; ++n, fn = ReadPtr(fn, P::kFieldNext))
+            if (ReadU64(fn, P::kObjectName, &have) && have == name) return fn;
+    }
+    return nullptr;
+}
+
+// Takes the socket's hover events from its button: found, then the bindings emptied (only with both found).
+void QuietSocket(SocketWidget& s)
+{
+    void* button = SocketButton(s.widget);
+    int32_t hovered = -1, unhovered = -1;
+    if (button) {
+        ReadI32(button, P::kButtonOnHoveredNum, &hovered);
+        ReadI32(button, P::kButtonOnUnhoveredNum, &unhovered);
+        s.hover = BoundEvent(s.widget, button, P::kButtonOnHovered);
+        s.unhover = BoundEvent(s.widget, button, P::kButtonOnUnhovered);
+    }
+    const bool both = s.hover && s.unhover;
+    if (both) {
+        auto* at = static_cast<uint8_t*>(button);
+        WriteI32(at + P::kButtonOnHoveredNum, 0);
+        WriteI32(at + P::kButtonOnUnhoveredNum, 0);
+    } else {
+        s.hover = s.unhover = nullptr;
+    }
+    if (!g_logged_socket_button) {
+        g_logged_socket_button = 1;
+        if (both)
+            Log("page: \"materia.empty_socket\": the socket's Materia_Button hover events (OnHovered %d, OnUnhovered %d) "
+                "found and emptied: the page runs them as the cursor reaches and leaves the row", hovered, unhovered);
+        else
+            Log("page: \"materia.empty_socket\": the socket's hover events weren't found (button %s, OnHovered %d, "
+                "OnUnhovered %d): its cursor ring is left to the game", button ? "found" : "not found", hovered, unhovered);
+    }
+}
+
+SocketWidget* SocketRecord(void* cell)
 {
     if (!cell || g_socket_window != g_cells_window) return nullptr;
     for (int i = 0; i < g_socket_count; ++i)
-        if (g_sockets[i].cell == cell) return g_sockets[i].widget;
+        if (g_sockets[i].cell == cell) return &g_sockets[i];
     return nullptr;
+}
+
+// The cell's socket widget, if this window has one for it.
+void* FindSocket(void* cell)
+{
+    SocketWidget* s = SocketRecord(cell);
+    return s ? s->widget : nullptr;
+}
+
+// The cell's socket ring on (the cursor's row, its socket showing) or off, once per change, as the game's hover and
+// unhover would.
+void RingSocket(void* cell, bool on)
+{
+    SocketWidget* s = SocketRecord(cell);
+    if (!s || !s->hover || s->ringed == uint8_t(on ? 1 : 0)) return;
+    if (on && Vis(s->widget) == VisCollapsed) return;
+    const bool ok = PageGame().call_event && PageGame().call_event(s->widget, on ? s->hover : s->unhover);
+    s->ringed = on ? 1 : 0;   // not retried: a refused call is logged once
+    const uint8_t bit = ok ? 1 : 2;
+    if (!(g_logged_socket_ring & bit)) {
+        g_logged_socket_ring |= bit;
+        if (ok) Log("page: \"materia.empty_socket\": the cursor ring %s (the socket's own %s event)", on ? "shown" : "put out",
+                    on ? "hover" : "unhover");
+        else Log("page: \"materia.empty_socket\": the socket's %s event didn't run: %s", on ? "hover" : "unhover", g_refusal);
+    }
 }
 
 void* MakeSocket(void* cell)
@@ -997,7 +1051,9 @@ void* MakeSocket(void* cell)
     for (uint32_t at : kSocketHidden) SetVis(ReadPtr(widget, at), VisCollapsed);
     SetVis(ReadPtr(widget, P::kSocketBase), VisSelfHitTestInvisible);
     SetVis(ReadPtr(widget, P::kSocketLightBase), VisHitTestInvisible);
-    g_sockets[g_socket_count++] = SocketWidget{cell, widget};
+    SocketWidget made{cell, widget, nullptr, nullptr, 0};
+    QuietSocket(made);
+    g_sockets[g_socket_count++] = made;
     return widget;
 }
 
@@ -1006,6 +1062,7 @@ bool ShowSocket(void* cell, bool show)
 {
     void* widget = FindSocket(cell);
     if (show && !widget) widget = MakeSocket(cell);
+    if (!show) RingSocket(cell, false);   // the ring out before it hides: shown again later, it starts without
     if (widget) SetVis(widget, show ? VisHitTestInvisible : VisCollapsed);
     return show && widget;
 }
@@ -1158,7 +1215,6 @@ void PaintCell(void* cell, int32_t index)
     if (g_cell_count && g_cells_window != g_page.window) RestoreAllCells(false);   // another window's cells: gone
     g_cells_window = g_page.window;
     PageCell* rec = RecordCell(cell);
-    if (rec->bp) UnbindHover(cell);
     const GameOps& g = Game();
     const bool has_row = index >= 0 && index < g_page.count;
     const PageRow* row = has_row ? &g_page.rows[index] : nullptr;
@@ -1217,6 +1273,7 @@ void PaintCell(void* cell, int32_t index)
     }
     SetOpacity(cell, row && (row->flags & RUI_ROW_DIMMED) ? kDimmedOpacity : 1.0f);
     Highlight(*rec, row && index == g_page.cursor);
+    RingSocket(cell, socket && index == g_page.cursor);
 #ifdef RUI_DEV_PAGE_PROBES
     FocusExperiment(*rec, row && index == g_page.cursor);
 #endif
@@ -1824,8 +1881,39 @@ bool RealPlayCellAnimation(void* widget, void* animation, uint8_t mode)
     return animation && PageInvoke(widget, PageCallPlayAnimationEx, &parms, sizeof parms);
 }
 
+// A Blueprint event (a UFunction of the object's class) through the object's own ProcessEvent, its parms zeroed: the
+// socket's hover events take only the button that fired them, which their graph doesn't read.
+bool RealCallEvent(void* object, void* fn)
+{
+    g_refusal[0] = 0;
+    const BuildInfo* b = CurrentBuild();
+    if (!object || !fn || !b || !b->sites) { snprintf(g_refusal, sizeof g_refusal, "no object, event or build"); return false; }
+    const BuildSites& s = *b->sites;
+    auto* base = const_cast<uint8_t*>(ExeBase());
+    const uint64_t process_event = reinterpret_cast<uint64_t>(base) + s.process_event_rva;
+    alignas(16) uint8_t parms[64] = {};
+    const char* why = nullptr;
+    __try {
+        auto* const* vtable = *reinterpret_cast<void* const* const*>(object);
+        if (ParmsSize(fn) > sizeof parms) why = "its parms are larger than expected";
+        else if (!IsA(object, fn)) why = "the object isn't of its class";
+        else if (reinterpret_cast<uint64_t>(vtable[s.process_event_slot]) != process_event) why = "the object's ProcessEvent isn't the game's";
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        why = "a fault reading the event or the object";
+    }
+    if (!why) {
+        __try {
+            reinterpret_cast<void (*)(void*, void*, void*)>(process_event)(object, fn, parms);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            why = "the game's call faulted after it began";
+        }
+    }
+    if (why) snprintf(g_refusal, sizeof g_refusal, "%s", why);
+    return !why;
+}
+
 const PageOps kRealPageOps = {RealBackName, RealReplyHandled, RealMemberSelect, RealSetColor, RealPlayAnimation,
-                              RealHoldIconColor, RealPlayCellAnimation};
+                              RealHoldIconColor, RealPlayCellAnimation, RealCallEvent};
 const PageOps* g_page_ops = &kRealPageOps;
 
 // ---- keys ----
@@ -1915,7 +2003,6 @@ bool PageExec(Registry* r, int32_t slot, void* context, void* stack, void* resul
         if (g_page.phase == PhaseClosed) {
             if (g_info_recorded) RestoreInfo(g_info.window == context);
             if (g_cell_count && context != g_cells_window) RestoreAllCells(false);   // another window's: gone
-            if (widget) ForgetUnbound(widget);   // the game sets it up: its own hover from here on
             if (widget)
                 if (PageCell* rec = FindCell(widget)) {
                     RestoreCellRecord(*rec);
@@ -2356,9 +2443,8 @@ void PageResetForTesting()
     g_socket_refused = 0;
     g_logged_socket = 0;
     g_logged_socket_glow = 0;
-    g_logged_unbind = 0;
-    g_unbound_count = 0;
-    g_unbound_window = nullptr;
+    g_logged_socket_button = 0;
+    g_logged_socket_ring = 0;
     g_socket_place = SocketPlace{};
     g_logged_highlight = 0;
     memset(&g_info, 0, sizeof g_info);
