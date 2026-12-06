@@ -6345,6 +6345,9 @@ void UpdateModifierPrompt(void* prompt, std::uint8_t player) {
     }
     SetModifierPromptLabel(prompt, OutfitModifiersEnabled(player) ?
         GameText(L"Disable Modifiers") : GameText(L"Enable Modifiers"));
+    // The stock category handler also hides the Remove prompt's inner widget
+    // when there is no accessory to remove. FITS needs both widgets visible.
+    SetVisibility(Field<void*>(prompt, 0x3C8), kHitTestInvisible);
     SetVisibility(prompt, kHitTestInvisible);
 }
 
