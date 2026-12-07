@@ -10,6 +10,7 @@
 #include "OutfitEffects.h"
 #include "MateriaCatalog.h"
 #include "ShopOwnership.h"
+#include "rebirth_ui.h"
 
 #include <cstdio>
 #include <cmath>
@@ -3255,28 +3256,26 @@ GameArray<wchar_t> EquippedOutfitText(const OutfitChoice& choice) {
     return OutfitText(choice);
 }
 
-void SetOutfitName(void* window, void* label) {
+GameArray<wchar_t> OutfitNameText(void* window) {
     const auto player = SelectedPlayer(window);
     if (player >= kPlayerCount) {
-        SetText(label, GameText(kLabel));
-        return;
+        return GameText(kLabel);
     }
-
     if (UsesModelOverride(customOutfits[player])) {
-        SetText(label, EquippedOutfitText(customOutfits[player]));
-        return;
+        return EquippedOutfitText(customOutfits[player]);
     }
     if (const auto* pending = PendingOutfit(window, player)) {
-        SetText(label, EquippedOutfitText(*pending));
-        return;
+        return EquippedOutfitText(*pending);
     }
     if (const auto* costume = FindCostume(SharedInfantrySpec(EquippedSpec(player)))) {
-        SetText(label, costume->text);
-        return;
+        return costume->text;
     }
-
     const int variant = ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(player);
-    SetText(label, variant == 0 ? GameText(kDefaultOutfit) : GameText(kLabel));
+    return variant == 0 ? GameText(kDefaultOutfit) : GameText(kLabel);
+}
+
+void SetOutfitName(void* window, void* label) {
+    SetText(label, OutfitNameText(window));
 }
 
 constexpr int kMaxOutfitChoices = 10;
@@ -4080,6 +4079,17 @@ void SetRowTransform(void* widget, Size translation, float scale = 1.0f) {
 
 std::vector<std::uint64_t> compactEquipmentStatuses;
 std::uint64_t equipmentWindow{};
+std::uint64_t equipmentOrbitWindow{};
+
+// RebirthUI, the shared equipment-row framework. When it serves this game, FITS is one of its rows: the framework owns
+// the category list (its count, layout and scrolling), the Attributes layout and the gear chain, so FITS leaves the
+// list at its stock size, adds no layout of its own and gives the chain an entry. Otherwise FITS patches the category
+// list itself, as before.
+const RuiApi* rebirthUi{};
+RuiRow fitsRow{};
+bool frameworkRows{};
+std::vector<std::uint64_t> comparisonStatuses;   // framework rows: the stock Attributes panel, for the FIT comparison
+bool FocusFitsRow(void* window);
 constexpr int kStatsPerColumn = 5;
 constexpr float kStatRowHeight = 35.0f;
 constexpr float kStatColumnWidth = 230.0f;
@@ -4096,6 +4106,13 @@ bool IsEquipmentStatus(void* status) {
     if (!status) return false;
     const auto resolve = ResolveResolveWeakObject();
     return std::any_of(compactEquipmentStatuses.begin(), compactEquipmentStatuses.end(),
+        [&](auto& handle) { return resolve(&handle) == status; });
+}
+
+bool IsComparisonStatus(void* status) {
+    if (!status) return false;
+    const auto resolve = ResolveResolveWeakObject();
+    return std::any_of(comparisonStatuses.begin(), comparisonStatuses.end(),
         [&](auto& handle) { return resolve(&handle) == status; });
 }
 
@@ -4164,9 +4181,10 @@ void SetCompactComparisonLabel(void* label, int index) {
 
 void SetupStatusRow(void* status, void* row, int index) {
     const bool equipment = row && IsEquipmentStatus(status);
+    const bool comparisonOnly = row && !equipment && IsComparisonStatus(status);
     const bool legacy = equipmentRuntime == &kEquipment104;
     const auto stock = ResolveNamedCall<void(*)(void*, void*, int), kNamedSetupStatusRow>();
-    if (!equipment || index < 0 || index >= 2 * kStatsPerColumn) {
+    if ((!equipment && !comparisonOnly) || index < 0 || index >= 2 * kStatsPerColumn) {
         stock(status, row, index);
         return;
     }
@@ -4192,6 +4210,9 @@ void SetupStatusRow(void* status, void* row, int index) {
         compare = savedMode;
     } else {
         stock(status, row, index);
+    }
+    if (comparisonOnly) {
+        return;   // RebirthUI's layout: the game's own comparison widgets, placed by the framework
     }
     const float columnX = (index % 2) * kStatColumnWidth;
     const float rowY = (index / 2 - index) * kStatRowHeight;
@@ -4260,6 +4281,16 @@ void ConfigureCompactAttributes(void* window) {
     constexpr float attributesShift = kStatsPerColumn * kStatRowHeight;
     auto* status = Field<void*>(window, 0x4F0);
     if (!status) return;
+    if (frameworkRows) {
+        // RebirthUI lays the panel out (two columns when it adds rows); FITS only feeds the comparison.
+        ResolveSetWeakObject()(&equipmentOrbitWindow, window);
+        if (BeginEquipmentLayout(status, comparisonStatuses)) {
+            if (auto* list = Field<void*>(status, 0x400)) {
+                ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(list);
+            }
+        }
+        return;
+    }
     static std::vector<std::uint64_t> configuredWindows;
     if (BeginEquipmentLayout(window, configuredWindows)) {
         ShiftCanvasWidget(FindWidget(window, "ListTitle_Status"), attributesShift);
@@ -4278,6 +4309,9 @@ void ConfigureCompactAttributes(void* window) {
 
 void ConfigureEquipmentLayout(void* window) {
     ConfigureCompactAttributes(window);
+    if (frameworkRows) {
+        return;   // RebirthUI lays the category list out; the other panels keep their stock places
+    }
     static std::vector<std::uint64_t> configuredCategories, configuredMateria, configuredPickers;
     if (auto* categories = Field<void*>(window, 0x538);
         BeginEquipmentLayout(categories, configuredCategories)) {
@@ -4314,7 +4348,6 @@ void RefreshCategories(void* list) {
 }
 
 void UpdateOutfitOrbit(void* window);
-std::uint64_t equipmentOrbitWindow{};
 std::uint8_t orbitFlashPlayer = kNoPlayer;
 ULONGLONG orbitFlashStarted{};
 
@@ -4359,6 +4392,30 @@ void SetOutfitComparison(void* window, const outfit_effects::Effects* effects,
 bool OutfitModifiersEnabled(std::uint8_t player);
 const outfit_effects::Effects* WornOutfitEffects(void* window);
 
+void LeaveOutfitsRow(void* window) {
+    if (ResolveResolveWeakObject()(&outfitCategoryWindow) == window) {
+        if (auto* category = Field<void*>(window, 0x538)) {
+            UpdateModifierPrompt(Field<void*>(category, 0x3E8), kNoPlayer);
+        }
+        outfitCategoryWindow = 0;
+        SetOutfitComparison(window, nullptr);
+    }
+}
+
+// After the game's select for the accessory row.
+void FocusOutfitsRow(void* window) {
+    ResolveSetWeakObject()(&outfitCategoryWindow, window);
+    SetText(Field<void*>(window, 0x520), GameText(kLabel));
+    if (void* category = Field<void*>(window, 0x538)) {
+        SetVisibility(Field<void*>(category, 0x3E0), kCollapsed);
+        const auto player = SelectedPlayer(window);
+        UpdateModifierPrompt(Field<void*>(category, 0x3E8), player);
+        SetOutfitComparison(window, OutfitModifiersEnabled(player) ? WornOutfitEffects(window) : nullptr);
+    }
+    UpdateOutfitOrbit(window);
+    Log("Outfits row focused\r\n");
+}
+
 void SelectCategory(void* window, int index) {
     const auto original = ResolveNamedCall<void(*)(void*, int), kNamedSelectCategory>();
     // Set Materia restores the saved native category during its closing
@@ -4374,29 +4431,14 @@ void SelectCategory(void* window, int index) {
         }
     }
     if (index != kOutfits) {
-        if (ResolveResolveWeakObject()(&outfitCategoryWindow) == window) {
-            if (auto* category = Field<void*>(window, 0x538)) {
-                UpdateModifierPrompt(Field<void*>(category, 0x3E8), kNoPlayer);
-            }
-            outfitCategoryWindow = 0;
-            SetOutfitComparison(window, nullptr);
-        }
+        LeaveOutfitsRow(window);
         original(window, index);
         return;
     }
 
     // The accessory category initializes the native Remove prompt and input glyph.
     original(window, kAccessories);
-    ResolveSetWeakObject()(&outfitCategoryWindow, window);
-    SetText(Field<void*>(window, 0x520), GameText(kLabel));
-    if (void* category = Field<void*>(window, 0x538)) {
-        SetVisibility(Field<void*>(category, 0x3E0), kCollapsed);
-        const auto player = SelectedPlayer(window);
-        UpdateModifierPrompt(Field<void*>(category, 0x3E8), player);
-        SetOutfitComparison(window, OutfitModifiersEnabled(player) ? WornOutfitEffects(window) : nullptr);
-    }
-    UpdateOutfitOrbit(window);
-    Log("Outfits row focused\r\n");
+    FocusOutfitsRow(window);
 }
 
 #ifdef REBIRTH_NATIVE_PICKER
@@ -6076,6 +6118,18 @@ void CloseOutfitList(void* window) {
         }
     }
     outfitList = {};
+    if (frameworkRows) {
+        // RebirthUI sets the FITS cell up again (its name) and selects the row wherever it is in the list.
+        if (auto* category = Field<void*>(window, 0x538)) {
+            if (auto* categories = Field<void*>(category, 0x3D0)) {
+                ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(categories);
+            }
+        }
+        FocusFitsRow(window);
+        modular_outfit::FinalizeFieldWardrobe(SelectedPlayer(window));
+        Log("Outfit list closed\r\n");
+        return;
+    }
     if (auto* category = Field<void*>(window, 0x538)) {
         if (auto* categories = Field<void*>(category, 0x3D0)) {
             ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(categories);
@@ -6780,7 +6834,60 @@ void* CreateEquipmentWidget(void* window, void* model) {
         world, Field<void*>(model, 0x10), 0) : nullptr;
 }
 
+// Under RebirthUI the framework draws FITS's entry on the gear chain, after the game's and in the rows' order.
+// The entry's icon is one of the chain entry's own image sets; the shirt's set and index come from the in-game probe.
+constexpr const char* kFitsChainIconSet = "Icon_ItemList";
+constexpr int kFitsChainIconIndex = 4;
+
+void UpdateFitsChainEntry(void* window) {
+    static int sentMember = -1;
+    static std::wstring sentText;
+    const int member = Field<int>(window, 0x7A0);
+    if (member < 0 || member > 7) {
+        return;
+    }
+    const auto name = OutfitNameText(window);
+    std::wstring text = name.data ? std::wstring(name.data, wcsnlen(name.data, static_cast<std::size_t>(name.count)))
+                                  : std::wstring{};
+    if (!text.empty() && text[0] == L'$') {
+        // The lookup takes its context from a text block (as the stock labels do), not from the window.
+        const auto key = text;
+        text = ResolveGameText(key.c_str(), Field<void*>(window, 0x520));
+        static bool logged;
+        if (text.empty() && !logged) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "FITS chain entry: no text for %ls\r\n", key.c_str());
+            Log(line);
+            logged = true;
+        }
+    }
+    if (text.size() > 63) {
+        text.resize(63);
+    }
+    if (member == sentMember && text == sentText) {
+        return;   // the chain keeps the entry until it changes
+    }
+    RuiChainEntry entry{};
+    entry.size = sizeof(entry);
+    entry.icon.kind = RUI_ICON_IMAGE_SET;
+    entry.icon.name = kFitsChainIconSet;
+    entry.icon.index = kFitsChainIconIndex;
+    entry.text = text.c_str();
+    const auto result = rebirthUi->set_chain_entry(fitsRow, member, &entry);
+    if (result != RUI_OK) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "RebirthUI refused the FITS chain entry (%d)\r\n", static_cast<int>(result));
+        Log(line);
+    }
+    sentMember = member;
+    sentText = std::move(text);
+}
+
 void UpdateOutfitOrbit(void* window) {
+    if (frameworkRows) {
+        UpdateFitsChainEntry(window);
+        return;
+    }
     auto* orbit = Field<void*>(window, 0x510); // MemberEquipList
     auto* accessory = orbit ? FindWidget(orbit, "Equip_03") : nullptr;
     auto* slot = accessory ? Field<void*>(accessory, 0x28) : nullptr;
@@ -6902,7 +7009,9 @@ void RefreshOutfitOrbit() {
     if (window) {
         const auto state = Field<std::uint8_t>(window, 0x590);
         auto& categoryIndex = *reinterpret_cast<int*>(static_cast<std::byte*>(window) + 0x7B4);
-        if (state == 4) {
+        if (frameworkRows) {
+            // RebirthUI returns the highlight to FITS after Set Materia; the stock index stays the game's.
+        } else if (state == 4) {
             restoreFitsFocus = resolve(&outfitCategoryWindow) == window;
             if (restoreFitsFocus && categoryIndex == kOutfits) {
                 categoryIndex = kAccessories;
@@ -7472,6 +7581,9 @@ void SwitchOutfitMember(void* window, int member) {
     Log("Outfit list refreshed for another party member\r\n");
 }
 
+using EquipmentKeyDownFunction = void*(*)(void*, void*, void*, void*);
+EquipmentKeyDownFunction nextEquipmentKeyDown{};   // the game's handler, or RebirthUI's in front of it
+
 void* EquipmentKeyDown(void* window, void* reply, void* geometry, void* event) {
     const auto key = Field<std::uint64_t>(event, 0x18);
     constexpr std::size_t removeKey = steam105::removeInputKey;
@@ -7499,8 +7611,9 @@ void* EquipmentKeyDown(void* window, void* reply, void* geometry, void* event) {
             return reply;
         }
     }
-    return ResolveNamedCall<void*(*)(void*, void*, void*, void*), kNamedEquipmentKeyDown>()(
-        window, reply, geometry, event);
+    const auto next = nextEquipmentKeyDown ? nextEquipmentKeyDown
+        : ResolveNamedCall<void*(*)(void*, void*, void*, void*), kNamedEquipmentKeyDown>();
+    return next(window, reply, geometry, event);
 }
 
 void UpdateOutfitListModifierPrompt(void* window) {
@@ -7654,6 +7767,118 @@ void PressCategory(void* window, int index) {
         outfitDialog = next;
         Log("Outfit selection opened\r\n");
     }
+}
+
+void* FrameworkWindow() {
+    return rebirthUi ? rebirthUi->window() : nullptr;
+}
+
+// The FITS cell, after RebirthUI set it up as the accessory row with FITS's header and icon.
+void FitsRowSetupCell(void*, RuiRow, int32_t, void* cell) {
+    auto* window = FrameworkWindow();
+    if (!window || !cell) {
+        return;
+    }
+    ConfigureEquipmentLayout(window);
+    ResolveSetWeakObject()(&equipmentOrbitWindow, window);
+    SetOutfitName(window, Field<void*>(cell, 0x3C8));
+    SetCostumeIcon(Field<void*>(cell, 0x3D8));
+    if (IsMainMenuFitChangeLocked()) {
+        // RebirthUI sets the opacity back when the list reuses this cell for another row.
+        ResolveNamedCall<void(*)(void*, float), kNamedSetRenderOpacity>()(cell, 0.45f);
+    }
+    UpdateOutfitOrbit(window);
+    static bool logged;
+    if (!logged) {
+        Log("Outfits row set up by RebirthUI\r\n");
+        logged = true;
+    }
+}
+
+// RebirthUI ran the game's select for the accessory row first (RUI_ROWSPEC_GAME_SELECT), as SelectCategory does.
+void FitsRowFocus(void*, RuiRow, int32_t, std::uint8_t focused) {
+    auto* window = FrameworkWindow();
+    if (!window) {
+        return;
+    }
+    if (focused) {
+        FocusOutfitsRow(window);
+    } else {
+        LeaveOutfitsRow(window);
+    }
+}
+
+RuiReply FitsRowPress(void*, RuiRow, int32_t) {
+    if (auto* window = FrameworkWindow()) {
+        PressCategory(window, kOutfits);
+    }
+    return RUI_HANDLED;
+}
+
+bool FocusFitsRow(void* window) {
+    const auto result = rebirthUi ? rebirthUi->focus_row(fitsRow) : RUI_E_STATE;
+    if (result == RUI_OK) {
+        return true;
+    }
+    // The list's select didn't reach the framework: show the row's state without it.
+    char line[96];
+    std::snprintf(line, sizeof(line), "RebirthUI could not focus FITS (%d)\r\n", static_cast<int>(result));
+    Log(line);
+    ResolveNamedCall<void(*)(void*, int), kNamedSelectCategory>()(window, kAccessories);
+    FocusOutfitsRow(window);
+    return false;
+}
+
+void LeaveRebirthUI() {
+    if (rebirthUi && fitsRow) {
+        rebirthUi->unregister_row(fitsRow);
+    }
+    if (rebirthUi) {
+        rui_disconnect();
+    }
+    rebirthUi = nullptr;
+    fitsRow = 0;
+    frameworkRows = false;
+}
+
+// Joins RebirthUI and adds FITS as its row at order 100 (row 4 among the framework's rows), with an entry on the gear
+// chain. On a game it can't serve, or when an active framework is older than 1.2, FITS patches the category list
+// itself.
+bool ConnectRebirthUI() {
+    char line[320];
+    rebirthUi = rui_connect(1, 2, "skylerwallace.retrofits", "rebirth-ui");
+    if (!rebirthUi) {
+        std::snprintf(line, sizeof(line), "RebirthUI unavailable (%s); FITS patches the category list\r\n", rui_last_error());
+        Log(line);
+        return false;
+    }
+    RuiRowSpec spec{};
+    spec.size = sizeof(spec);
+    spec.id = "skylerwallace.retrofits.outfits";
+    spec.header = kLabel;
+    spec.icon.kind = RUI_ICON_IMAGE_SET;
+    spec.icon.name = "Icon_ItemList";
+    spec.icon.index = 4;   // U_Icon_Costume, as SetCostumeIcon shows it
+    spec.order = 100;
+    spec.flags = RUI_ROWSPEC_GAME_SELECT;
+    spec.cb.size = sizeof(spec.cb);
+    spec.cb.on_focus = FitsRowFocus;
+    spec.cb.on_press = FitsRowPress;
+    spec.cb.on_setup_cell = FitsRowSetupCell;
+    const auto result = rebirthUi->register_row(&spec, &fitsRow);
+    if (result != RUI_OK) {
+        std::snprintf(line, sizeof(line), "RebirthUI refused the FITS row (%d); FITS patches the category list\r\n",
+                      static_cast<int>(result));
+        Log(line);
+        fitsRow = 0;
+        LeaveRebirthUI();
+        return false;
+    }
+    frameworkRows = true;
+    std::snprintf(line, sizeof(line), "RebirthUI %s on %s: FITS is a framework row (order 100)\r\n",
+                  rebirthUi->version(), rebirthUi->build());
+    Log(line);
+    return true;
 }
 
 // UEndCostumeMenu uses stock item IDs for both its gallery and its story
@@ -9265,7 +9490,13 @@ bool InstallRebirth105() {
     ResolveNamedCall<bool(*)(std::uint64_t), kNamedTestChangingRoomOutfit>();
     ResolveEquipmentCallbacksBeforePatching();
     ResolveChangingRoomCallbacksBeforePatching();
-    Patch patches[] = {
+    ConnectRebirthUI();
+    // Leaves RebirthUI again if FITS doesn't load after all.
+    struct FrameworkGuard {
+        bool keep{};
+        ~FrameworkGuard() { if (!keep) LeaveRebirthUI(); }
+    } frameworkGuard;
+    const Patch allPatches[] = {
         {steam105::mountLooseStockOutfitSite, {0xE8,0xAA,0xF2,0xFF,0xFF}, {}, reinterpret_cast<const void*>(MountLooseStockOutfit)},
         {steam105::setEquipmentManualTextSite, {0xE8,0x71,0xDB,0x89,0xFD}, {}, reinterpret_cast<const void*>(SetEquipmentManualText)},
         {steam105::identifyPickupArtworkSite, {0xE8,0x8E,0x46,0x68,0xFF}, {}, reinterpret_cast<const void*>(IdentifyPickupArtwork)},
@@ -9324,14 +9555,38 @@ bool InstallRebirth105() {
         {steam105::updateFieldAfterChangingRoomSite, {0xE8,0x72,0x06,0x65,0xFE}, {}, reinterpret_cast<const void*>(UpdateFieldAfterChangingRoom)},
         {steam105::pumpGameMessagesSite, {0xE8,0xE6,0x0D,0x8E,0x00}, {}, reinterpret_cast<const void*>(PumpGameMessages)},
     };
-    const CallbackPatch callbacks[] = {
-        {steam105::equipmentKeyDownSlot, reinterpret_cast<void*>(ResolveNamedCall<void*(*)(void*, void*, void*, void*), kNamedEquipmentKeyDown>()), reinterpret_cast<const void*>(EquipmentKeyDown)},
+    // Under RebirthUI the framework handles the category list: FITS leaves its setup, select, press, refresh and
+    // measure alone, and its key handler goes in front of the framework's.
+    const auto frameworkOwns = [](const void* handler) {
+        return handler == reinterpret_cast<const void*>(SetupCategory) ||
+            handler == reinterpret_cast<const void*>(SelectCategory) ||
+            handler == reinterpret_cast<const void*>(PressCategory) ||
+            handler == reinterpret_cast<const void*>(RefreshCategories) ||
+            handler == reinterpret_cast<const void*>(MeasureCategory);
+    };
+    std::vector<Patch> patches;
+    for (const auto& patch : allPatches) {
+        if (!frameworkRows || !frameworkOwns(patch.handler)) patches.push_back(patch);
+    }
+    const auto gameKeyDown = reinterpret_cast<void*>(
+        ResolveNamedCall<void*(*)(void*, void*, void*, void*), kNamedEquipmentKeyDown>());
+    const void* keyDownHolder = frameworkRows ? *At<const void**>(steam105::equipmentKeyDownSlot) : gameKeyDown;
+    const CallbackPatch allCallbacks[] = {
+        {steam105::equipmentKeyDownSlot, keyDownHolder, reinterpret_cast<const void*>(EquipmentKeyDown)},
         {kEquipment105.measureCategorySlot, At<void*>(kEquipment105.measureCategory),
          reinterpret_cast<const void*>(MeasureCategory)},
         {steam105::shopSetQuantitySlot, reinterpret_cast<void*>(ResolveNamedCall<int(*)(void*, int, int, int, bool), kNamedSetShopPurchaseQuantity>()), reinterpret_cast<const void*>(SetShopPurchaseQuantity)},
         {steam105::shopCheckAffordabilitySlot, reinterpret_cast<void*>(ResolveNamedCall<bool(*)(void*, int), kNamedShopCheckAffordability>()), reinterpret_cast<const void*>(ShopCanAffordProduct)},
         {steam105::shopCommitPurchaseSlot, reinterpret_cast<void*>(ResolveNamedCall<void(*)(void*, int, int), kNamedCommitShopPurchase>()), reinterpret_cast<const void*>(CommitShopPurchase)},
     };
+    std::vector<CallbackPatch> callbacks;
+    for (const auto& callback : allCallbacks) {
+        if (!frameworkRows || !frameworkOwns(callback.replacement)) callbacks.push_back(callback);
+    }
+    if (!keyDownHolder) {
+        Log("Native menu callback differs. retroFITS is inactive.\r\n");
+        return false;
+    }
     for (const auto& callback : callbacks) {
         if (*At<const void**>(callback.slot) != callback.expected) {
             Log("Native menu callback differs. retroFITS is inactive.\r\n");
@@ -9393,7 +9648,8 @@ bool InstallRebirth105() {
     }
     FlushInstructionCache(GetCurrentProcess(), stubs, offset);
 
-    for (std::size_t i = 0; i < ARRAYSIZE(callbacks); ++i) {
+    nextEquipmentKeyDown = reinterpret_cast<EquipmentKeyDownFunction>(const_cast<void*>(keyDownHolder));
+    for (std::size_t i = 0; i < callbacks.size(); ++i) {
         const auto& callback = callbacks[i];
         if (!WriteBytes(callback.slot, &callback.replacement, sizeof(callback.replacement))) {
             while (i > 0) {
@@ -9405,7 +9661,7 @@ bool InstallRebirth105() {
         }
     }
 
-    for (std::size_t i = 0; i < ARRAYSIZE(patches); ++i) {
+    for (std::size_t i = 0; i < patches.size(); ++i) {
         if (!WriteBytes(patches[i].rva, patches[i].replacement, sizeof(patches[i].replacement))) {
             while (i > 0) {
                 --i;
@@ -9418,6 +9674,7 @@ bool InstallRebirth105() {
             return false;
         }
     }
+    frameworkGuard.keep = true;
     if (!InstallNativeOutfitMount<mesh_compatibility::Target::Rebirth105>()) {
         Log("Native End/Mods mount hook unavailable; legacy outfits there will be skipped\r\n");
     }
