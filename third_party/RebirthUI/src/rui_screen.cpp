@@ -13,8 +13,9 @@
 //   skips the game's handler: the header bar shows the row's header, the prompts hide, and the client hears on_focus.
 //   Pressing it calls on_press.
 // - A row flagged RUI_ROWSPEC_GAME_SELECT runs the game's select as the accessory row instead (its prompts and panels),
-//   then gets its header. A press the client answers with RUI_PASS runs the game's press as the accessory row, so the
-//   game opens its item list.
+//   then gets its header. If the row already had focus (focus_row, the highlight coming back), the client hears
+//   on_focus(1) again, with no on_focus(0) before it, so it can put back what the game's select reset (1.3.1). A press
+//   the client answers with RUI_PASS runs the game's press as the accessory row, so the game opens its item list.
 // - The highlight comes back: after a key on a framework row (Set Materia, a press, a member switch), the game's next
 //   select that isn't the list's own navigation (window state not 4) is turned back onto that row.
 // - The list reuses cells as it scrolls. What the framework changed on a cell (icon images, counter, lock, opacity) is
@@ -731,17 +732,22 @@ void ExecCategory(Registry* r, int32_t slot, void* context, void* stack, void* r
     auto select_row = [&](int c) {
         RowRecord rec;
         if (!CopyRow(r, st, c, &rec)) return;
+        bool game_select = false;
         if (rec.spec_flags & RUI_ROWSPEC_GAME_SELECT) {
             RestorePrompts(st, context);
             if (WriteI32(index_at, kAccessoryRow)) {
                 call();
                 WriteI32(index_at, index);
+                game_select = true;
             }
         } else {
             HidePrompts(st, context);
         }
         if (void* title = ReadPtr(context, layout::kWindowListTitle)) Game().set_text(title, rec.header);
+        const bool again = st->focused == c;
         SetFocus(r, st, c, member);
+        // The game's select reset the header bar's prompts: a row that already had focus hears on_focus again.
+        if (game_select && again) CallFocus(r, rec, member, 1);
     };
 
     if (cell.row < 0) {                 // the game's row, or another mod's

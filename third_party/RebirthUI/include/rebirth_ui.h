@@ -62,6 +62,10 @@ typedef struct RuiRowCallbacks {
      * Materia screen, as it starts its way back to the categories (Back on it, or straight back), which sets no cell
      * up. A value or chain entry set in that call shows at once, before the categories fade in. */
     void (*on_refresh)(void* user, RuiRow row, int32_t member);
+    /* focused 1: the row got the highlight; 0: it lost it. For a RUI_ROWSPEC_GAME_SELECT row, on_focus(1) can come
+     * again without an on_focus(0) in between, each time the game's select reruns on the row (focus_row, the highlight
+     * coming back after the game's item list or Set Materia), so the client can reapply whatever the game's select
+     * reset, such as its own prompts. Treat it as idempotent. Other rows hear it once per highlight. (1.3.1) */
     void (*on_focus)(void* user, RuiRow row, int32_t member, uint8_t focused);
     /* RUI_HANDLED: nothing more happens. RUI_PASS: the game's press runs as for the accessory row, so the game opens its
      * item list (for a page the client draws itself); when the game comes back to the list, the highlight returns to
@@ -75,7 +79,9 @@ typedef struct RuiRowCallbacks {
 
 /* RuiRowSpec.flags */
 #define RUI_ROWSPEC_GAME_SELECT 1u  /* selecting the row runs the game's select as for the accessory row (its prompts and
-                                     * panels), then sets the row's header, instead of hiding the prompts */
+                                     * panels), then sets the row's header, instead of hiding the prompts. Each time
+                                     * the game's select reruns on the row while it has the highlight, the client hears
+                                     * on_focus(1) again, with no on_focus(0) before it (1.3.1; see on_focus) */
 
 typedef struct RuiRowSpec {
     uint32_t size;
