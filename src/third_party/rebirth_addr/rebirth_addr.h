@@ -84,6 +84,8 @@ Result resolve_or_scan(const char* name, const char* pattern = nullptr, int offs
 
 // Scan .text alone (no map). The scan returns a hit only when the pattern matches exactly once.
 Result scan(const char* pattern, int offset = 0, int rel32_at = -1);
+// Resolve independent unique .text signatures in one pass. Results follow input order.
+void scan_batch(const char* const* patterns, Result* results, size_t count);
 
 // Run your own rule (the language is in docs/RULES.md). Not cached. For several rules at once,
 // run_rules shares the passes over the image between them.

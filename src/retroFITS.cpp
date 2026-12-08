@@ -62,8 +62,13 @@ constexpr GameArray<wchar_t> GameText(const wchar_t (&text)[N]) {
 }
 
 template<class T>
-T At(std::size_t rva) {
-    return reinterpret_cast<T>(game + MapRva(rva));
+T ImageAt(std::size_t rva) {
+    return reinterpret_cast<T>(game + rva);
+}
+
+template<class T>
+T At(std::size_t binding) {
+    return ImageAt<T>(MapRva(binding));
 }
 
 const FitNativeBindings& FitBindings() {
@@ -83,11 +88,11 @@ struct ImageSection {
 
 template<class Match>
 std::uintptr_t FindRegisteredNative(std::string_view name, std::size_t wrapperSize, Match match) {
-    const auto* pe = At<const IMAGE_NT_HEADERS64*>(At<const IMAGE_DOS_HEADER*>(0)->e_lfanew);
+    const auto* pe = ImageAt<const IMAGE_NT_HEADERS64*>(ImageAt<const IMAGE_DOS_HEADER*>(0)->e_lfanew);
     auto* header = IMAGE_FIRST_SECTION(pe);
     ImageSection code, readOnly;
     for (unsigned i = 0; i < pe->FileHeader.NumberOfSections; ++i, ++header) {
-        const ImageSection section{At<std::uintptr_t>(header->VirtualAddress), header->Misc.VirtualSize};
+        const ImageSection section{ImageAt<std::uintptr_t>(header->VirtualAddress), header->Misc.VirtualSize};
         if (std::memcmp(header->Name, ".text\0", 6) == 0) code = section;
         if (std::memcmp(header->Name, ".rdata\0", 7) == 0) readOnly = section;
     }
@@ -4477,7 +4482,7 @@ namespace modular_outfit {
 
 const modular_native::Bindings& Native() {
     static const auto bindings = [] {
-        const auto* pe = At<const IMAGE_NT_HEADERS64*>(At<const IMAGE_DOS_HEADER*>(0)->e_lfanew);
+        const auto* pe = ImageAt<const IMAGE_NT_HEADERS64*>(ImageAt<const IMAGE_DOS_HEADER*>(0)->e_lfanew);
         const auto* header = IMAGE_FIRST_SECTION(pe);
         modular_native::Section text{}, data{};
         const auto imageSize = pe->OptionalHeader.SizeOfImage;
@@ -4485,7 +4490,7 @@ const modular_native::Bindings& Native() {
             const auto rva = header->VirtualAddress;
             const auto size = header->Misc.VirtualSize;
             if (rva >= imageSize || size > imageSize - rva) continue;
-            const modular_native::Section section{At<const std::byte*>(rva), size};
+            const modular_native::Section section{ImageAt<const std::byte*>(rva), size};
             if (std::memcmp(header->Name, ".text\0", 6) == 0 &&
                 (header->Characteristics & IMAGE_SCN_MEM_EXECUTE)) text = section;
             if (std::memcmp(header->Name, ".data\0", 6) == 0 &&
@@ -8895,7 +8900,7 @@ bool InstallNativeOutfitMount() {
     }
     FlushInstructionCache(GetCurrentProcess(), stub, sizeof(jump) + sizeof(handler));
     const auto relative = static_cast<std::int32_t>(
-        reinterpret_cast<std::intptr_t>(stub) - reinterpret_cast<std::intptr_t>(At<void*>(site + 5)));
+        reinterpret_cast<std::intptr_t>(stub) - (At<std::intptr_t>(site) + 5));
     std::uint8_t replacement[] = {0xE8, 0, 0, 0, 0, 0x90};
     std::memcpy(replacement + 1, &relative, sizeof(relative));
     if (!WriteBytes(site, replacement, sizeof(replacement))) {
@@ -9060,7 +9065,7 @@ bool InstallCheckedCalls(Patch (&patches)[count]) {
         std::memcpy(stub, jump, sizeof(jump));
         std::memcpy(stub + sizeof(jump), &patch.handler, sizeof(patch.handler));
         const auto relative = static_cast<std::int32_t>(
-            reinterpret_cast<std::intptr_t>(stub) - At<std::intptr_t>(patch.rva + 5));
+            reinterpret_cast<std::intptr_t>(stub) - (At<std::intptr_t>(patch.rva) + 5));
         patch.replacement[0] = 0xe8;
         std::memcpy(patch.replacement + 1, &relative, sizeof(relative));
     }
@@ -9091,11 +9096,11 @@ RebirthBuild DetectRebirthBuild() {
     case rebirth_addr::Build::Epic_1_005: return RebirthBuild::Epic105;
     default: break;
     }
-    const auto* dos = At<const IMAGE_DOS_HEADER*>(0);
+        const auto* dos = ImageAt<const IMAGE_DOS_HEADER*>(0);
     if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0) {
         return RebirthBuild::Unsupported;
     }
-    const auto* pe = At<const IMAGE_NT_HEADERS64*>(dos->e_lfanew);
+    const auto* pe = ImageAt<const IMAGE_NT_HEADERS64*>(dos->e_lfanew);
     if (pe->Signature != IMAGE_NT_SIGNATURE || pe->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
         return RebirthBuild::Unsupported;
     }
@@ -9132,11 +9137,13 @@ bool Install() {
     case RebirthBuild::Epic105:
         Log("Rebirth Epic Games Store 1.005 detected.\r\n");
         modular_outfit::Available();
-        if (!BindAddressMap(Log)) {
-            Log("Address map check failed. retroFITS is inactive.\r\n");
-            return false;
+        try {
+            if (BindAddressMap(Log)) return InstallRebirth105();
+        } catch (const MissingEpicBinding&) {
+            // MapRva already identified the missing binding in the log.
         }
-        return InstallRebirth105();
+        Log("Address map check failed. retroFITS is inactive.\r\n");
+        return false;
     case RebirthBuild::Steam104: {
         modular_outfit::Available();
         if (VerifyEquipmentCalls(kEquipment104)) {
@@ -9348,7 +9355,7 @@ bool InstallRebirth105() {
         std::memcpy(&running, At<const std::uint8_t*>(patch.rva) + 1, sizeof(running));
         const auto steamTarget = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(patch.rva + 5) + expected);
         if (*At<const std::uint8_t*>(patch.rva) != patch.expected[0] ||
-            At<std::uintptr_t>(patch.rva + 5) + running != At<std::uintptr_t>(steamTarget)) {
+            At<std::uintptr_t>(patch.rva) + 5 + running != At<std::uintptr_t>(steamTarget)) {
             Log("Equipment instructions differ. Outfits is inactive.\r\n");
             return false;
         }
@@ -9363,8 +9370,8 @@ bool InstallRebirth105() {
 
     const auto originalTarget = [](std::size_t site) {
         std::int32_t displacement;
-        std::memcpy(&displacement, At<const void*>(site + 1), sizeof(displacement));
-        return At<std::uintptr_t>(site + 5) + displacement;
+        std::memcpy(&displacement, At<const std::uint8_t*>(site) + 1, sizeof(displacement));
+        return At<std::uintptr_t>(site) + 5 + displacement;
     };
     custom_model_import::BindNativePackageFunctionsRebirth105(
         reinterpret_cast<custom_model_import::MountPakFunction>(originalTarget(steam105::mountLooseStockOutfitSite)),
@@ -9380,7 +9387,7 @@ bool InstallRebirth105() {
         std::memcpy(stub + sizeof(jump), &patch.handler, sizeof(patch.handler));
         const auto delta = static_cast<std::int32_t>(
             reinterpret_cast<std::intptr_t>(stub) -
-            reinterpret_cast<std::intptr_t>(At<void*>(patch.rva + 5)));
+            (At<std::intptr_t>(patch.rva) + 5));
         patch.replacement[0] = 0xE8;
         std::memcpy(patch.replacement + 1, &delta, sizeof(delta));
         offset += 16;

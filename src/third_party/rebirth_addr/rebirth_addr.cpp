@@ -1179,6 +1179,28 @@ Result scan(const char* pattern, int offset, int rel32_at) {
     return scan_pattern(parse_pattern(pattern), offset, rel32_at);
 }
 
+void scan_batch(const char* const* patterns, Result* results, size_t count) {
+    mod();
+    std::vector<Pattern> parsed(count);
+    std::vector<std::vector<uint32_t>> hits(count);
+    std::vector<ScanReq> requests;
+    for (size_t i = 0; i < count; ++i) {
+        parsed[i] = parse_pattern(patterns[i]);
+        if (!parsed[i].ok || !has_anchor(parsed[i])) {
+            results[i] = fail(Status::BadPattern, "pattern needs two known bytes in a row");
+            continue;
+        }
+        requests.push_back({&parsed[i], &hits[i], 'P', 0});
+    }
+    multi_scan(g_mod.text, requests);
+    for (size_t i = 0; i < count; ++i) {
+        if (results[i].status == Status::BadPattern) continue;
+        if (hits[i].empty()) results[i] = fail(Status::NotFound, "pattern matches nothing");
+        else if (hits[i].size() != 1) results[i] = fail(Status::Ambiguous, "pattern matches more than once");
+        else results[i] = ok(abs_of(hits[i].front()), How::Pattern, "unique pattern match");
+    }
+}
+
 void run_rules(const char* const* rules, size_t count, Result* out) {
     if (!rules || !out) return;
     mod();

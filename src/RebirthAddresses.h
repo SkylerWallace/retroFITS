@@ -547,6 +547,7 @@ inline constexpr auto kFitNative105 = [] {
 // BindAddressMap checks every steam105 address on the running 1.005 copy; MapRva then gives
 // a steam105 RVA's place there. Steam passes through unchanged.
 bool BindAddressMap(void (*log)(const char*));
+struct MissingEpicBinding {};
 std::size_t MapRva(std::size_t rva);
 
 } // namespace rebirth_addresses
