@@ -103,7 +103,7 @@ OodleDecompress ResolveOodleDecoder() {
         if (named) return named;
     }
     constexpr auto rva = target == Target::Rebirth104 ? steam104::oodleDecompress : steam105::oodleDecompress;
-    return ResolveDecoder<OodleDecompress>(rva, kOodlePrologue);
+    return ResolveDecoder<OodleDecompress>(MapRva(rva), kOodlePrologue);
 }
 
 template<Target target>
@@ -148,7 +148,7 @@ struct BorrowedString {
 
 template<class T>
 T Native(std::size_t offset) {
-    return reinterpret_cast<T>(RebirthImage() + offset);
+    return reinterpret_cast<T>(RebirthImage() + MapRva(offset));
 }
 
 template<class T>
