@@ -28,6 +28,9 @@ Thumbs.db
 *.sav
 *.pak
 *.utoc
+!/tools/in-game-portraits/headless/data/portrait-template/*.pak
+!/tools/in-game-portraits/headless/data/portrait-template/*.utoc
+/tools/in-game-portraits/headless/target/
 *.ucas
 *.rfpak
 *.rfutoc

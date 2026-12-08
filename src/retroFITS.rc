@@ -1,6 +1,7 @@
 #include <winver.h>
 
 MESH_COMPATIBILITY_LICENSE RCDATA "MeshCompatibility.LICENSE"
+PORTRAIT_WORKER RCDATA "build/portrait-target/release/retrofits-portraits.exe"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 0,2,0,0

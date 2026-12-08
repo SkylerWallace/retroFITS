@@ -263,7 +263,7 @@ ModularOutfit ReadModular(const JsonObject& data, const dresscode_catalog::Outfi
 void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& result) {
     CheckKeys(entry, L"match", L"registration", L"portrait", L"shopPortrait", L"description", L"stats", L"materia",
               L"acquisition", L"rarity", L"displayName", L"hidden", L"beachwear", L"progression", L"family",
-              L"passives", L"familyDefault", L"modular");
+              L"passives", L"familyDefault", L"modular", L"generatedPortrait");
     if (entry.HasKey(L"modular")) {
         const auto modular = entry.GetNamedValue(L"modular");
         result.modularResolved = true;
@@ -331,6 +331,9 @@ void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& 
         const auto portrait = entry.GetNamedValue(L"portrait");
         outfit.portraitPath = portrait.ValueType() == JsonValueType::Null
             ? std::string{} : AssetPath(entry, L"portrait");
+    }
+    if (entry.HasKey(L"generatedPortrait")) {
+        outfit.generatedPortraitPath = AssetPath(entry, L"generatedPortrait");
     }
     if (entry.HasKey(L"shopPortrait")) {
         const auto portrait = entry.GetNamedValue(L"shopPortrait");
@@ -589,6 +592,63 @@ std::vector<Effects> Load(const fs::path& author, const fs::path& player,
         }
     }
     return effects;
+}
+
+std::size_t PortraitBase(std::size_t index, const std::vector<dresscode_catalog::Outfit>& outfits,
+                         const std::vector<Effects>& effects) {
+    const auto family = effects[index].familyBase;
+    if (!family) return index;
+    std::optional<std::size_t> firstVisible;
+    std::optional<std::size_t> firstBase;
+    for (auto i = *family; i < outfits.size(); ++i) {
+        if (effects[i].familyBase != family || effects[i].hidden) continue;
+        if (effects[i].familyDefault) return i;
+        if (!firstVisible) firstVisible = i;
+        if (!firstBase && outfits[i].variantParentAsset.empty()) firstBase = i;
+    }
+    return firstBase.value_or(firstVisible.value_or(index));
+}
+
+bool ExportPortraitDemo(const fs::path& root,
+                        const std::vector<dresscode_catalog::Outfit>& outfits,
+                        const std::vector<Effects>& effects, bool captureVariants, bool regenerate) {
+    const auto path = root / L".retrofits-portrait-demo.json";
+
+    const Apartment apartment;
+    JsonArray jobs;
+    JsonArray unsupported;
+    for (std::size_t i = 0; i < outfits.size(); ++i) {
+        const auto& outfit = outfits[i];
+        const bool replaceGenerated = regenerate && outfit.portraitPath == outfit.generatedPortraitPath;
+        if (effects[i].hidden || (!outfit.portraitPath.empty() && !replaceGenerated) ||
+            (!captureVariants && PortraitBase(i, outfits, effects) != i)) continue;
+        JsonObject row;
+        row.SetNamedValue(L"name", JsonValue::CreateStringValue(to_hstring(outfit.name)));
+        if (outfit.player < std::size(kPlayers)) {
+            row.SetNamedValue(L"character", JsonValue::CreateStringValue(kPlayers[outfit.player]));
+        }
+        row.SetNamedValue(L"asset", JsonValue::CreateStringValue(to_hstring(outfit.AppearanceAsset())));
+        if (!outfit.portraitProfile.empty()) {
+            row.SetNamedValue(L"profile", JsonValue::CreateStringValue(outfit.portraitProfile));
+        }
+        if (!outfit.actorPath.empty() || outfit.meshPath.empty()) {
+            unsupported.Append(row);
+            continue;
+        }
+        row.SetNamedValue(L"mesh", JsonValue::CreateStringValue(to_hstring(outfit.meshPath)));
+        jobs.Append(row);
+    }
+    JsonObject manifest;
+    manifest.SetNamedValue(L"outfits", jobs);
+    manifest.SetNamedValue(L"unsupported", unsupported);
+    const auto pending = root / L".retrofits-portrait-demo.tmp";
+    std::ofstream output(pending, std::ios::binary);
+    output << to_string(manifest.Stringify()) << '\n';
+    output.close();
+    if (!output || !MoveFileExW(pending.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        throw std::runtime_error("Could not export the portrait demo catalog");
+    }
+    return jobs.Size() != 0;
 }
 
 }

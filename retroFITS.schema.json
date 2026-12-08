@@ -102,6 +102,10 @@
               }
             ]
           },
+          "generatedPortrait": {
+            "description": "Cooked portrait written by retroFITS for an outfit missing artwork.",
+            "$ref": "#/$defs/assetPath"
+          },
           "shopPortrait": {
             "description": "Optional cooked Texture2D or PaperSprite for shop previews. Omit to inherit; null clears the override and falls back to portrait.",
             "oneOf": [{"$ref": "#/$defs/assetPath"}, {"type": "null"}]

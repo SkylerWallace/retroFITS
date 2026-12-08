@@ -36,6 +36,9 @@ struct Outfit {
     std::string variantParentAsset;
     std::string variantParentName;
     std::shared_ptr<const Wardrobe> wardrobe;
+    std::wstring portraitProfile;
+    std::string generatedPortraitPath;
+    bool portraitInherited = false;
 
     const std::string& AppearanceAsset() const {
         return actorPath.empty() ? meshPath : actorPath;

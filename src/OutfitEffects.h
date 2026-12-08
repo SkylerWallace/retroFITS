@@ -159,6 +159,12 @@ std::vector<FamilyRow> GroupVariants(const std::vector<dresscode_catalog::Outfit
 ResolvedProgression ResolveProgression(const Effects& effects, std::uint64_t totalAp);
 void ApplyDefaultProgression(Effects& effects);
 
+std::size_t PortraitBase(std::size_t index, const std::vector<dresscode_catalog::Outfit>& outfits,
+                         const std::vector<Effects>& effects);
+bool ExportPortraitDemo(const std::filesystem::path& root,
+                        const std::vector<dresscode_catalog::Outfit>& outfits,
+                        const std::vector<Effects>& effects, bool captureVariants, bool regenerate);
+
 std::vector<Effects> Load(const std::filesystem::path& author,
                           const std::filesystem::path& player,
                           std::vector<dresscode_catalog::Outfit>& outfits,

@@ -12,6 +12,14 @@ if not defined RETROFITS_VS (
 call "%RETROFITS_VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 exit /b 1
 if not exist "build" mkdir "build"
+if not defined RETROFITS_UE4SS_BUNDLE set "RETROFITS_UE4SS_BUNDLE=%~dp0build\retrofits-ue4ss.zip"
+if not exist "%RETROFITS_UE4SS_BUNDLE%" (
+    echo Set RETROFITS_UE4SS_BUNDLE to a compatible UE4SS runtime ZIP.
+    exit /b 1
+)
+for %%I in ("%RETROFITS_UE4SS_BUNDLE%") do set "RETROFITS_UE4SS_BUNDLE=%%~fI"
+cargo build --release --locked --manifest-path "tools\in-game-portraits\headless\Cargo.toml" --target-dir "build\portrait-target"
+if errorlevel 1 exit /b 1
 rc /nologo /fo "build\retroFITS.res" "src\retroFITS.rc"
 if errorlevel 1 exit /b 1
 set "RETROFITS_STOCK_RESOURCE="

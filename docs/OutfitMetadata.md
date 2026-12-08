@@ -166,10 +166,12 @@ An outfit without rarity starts at rank 1 for progression. Each array entry
 adds one rank, up to rank 5. Each `totalAp` is a positive cumulative threshold
 and must be greater than the previous threshold.
 
-An imported FIT without defined progression shows **AP MAX**, keeps its
-starting rank, and earns no AP. Built-in FITs can define their schedule in
-code. AP starts at zero for the outfit's starting rank. A rank-up without a
-Materia list carries forward the previous list.
+An imported FIT without defined progression shows **AP MAX** and keeps its
+starting rank. It still banks battle AP in the retroFITS save sidecar. If a
+profile later defines progression for the same outfit or family identity,
+its saved AP counts toward the new ranks. Built-in FITs can define their
+schedule in code. A rank-up without a Materia list carries forward the
+previous list.
 
 For a Common outfit, this example defines rank 2 at 100 AP, rank 3 at 300 AP,
 and rank 4 at 600 AP.
