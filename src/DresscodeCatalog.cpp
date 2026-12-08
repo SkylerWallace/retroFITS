@@ -242,9 +242,25 @@ std::string PluginLabel(std::string_view asset) {
     return label;
 }
 
+std::string_view TrimVariantName(std::string_view name) {
+    constexpr std::string_view whitespace = " \t\r\n";
+    const auto first = name.find_first_not_of(whitespace);
+    if (first == name.npos) return {};
+    return name.substr(first, name.find_last_not_of(whitespace) - first + 1);
+}
+
 std::string_view VariantNameStem(std::string_view name) {
+    name = TrimVariantName(name);
     const auto qualifier = name.rfind(" (");
     return qualifier != name.npos && name.back() == ')' ? name.substr(0, qualifier) : std::string_view{};
+}
+
+std::string_view DashVariantStem(std::string_view name) {
+    name = TrimVariantName(name);
+    constexpr std::string_view separator = " - ";
+    const auto dash = name.find(separator);
+    return dash != name.npos && dash > 0 && name.size() > dash + separator.size()
+        ? name.substr(0, dash) : std::string_view{};
 }
 
 bool IsNumberedVariation(std::string_view name) {
@@ -265,31 +281,91 @@ void SetVariantFamily(const std::vector<Outfit*>& entries, const std::string& la
     }
 }
 
+// Cooked registrations can name their styles "Outfit - Style", even when
+// the appearances use unrelated mesh and Blueprint package names.
+void FindNamedVariantFamilies(const std::vector<Outfit*>& entries) {
+    for (auto* candidate : entries) {
+        if (!candidate->variantFamilyKey.empty()) continue;
+        auto stemOf = DashVariantStem;
+        auto stem = stemOf(candidate->name);
+        if (stem.empty()) {
+            stemOf = VariantNameStem;
+            stem = stemOf(candidate->name);
+        }
+        if (stem.empty()) continue;
+        std::vector<Outfit*> family;
+        for (auto* entry : entries) {
+            if (!entry->variantFamilyKey.empty()) continue;
+            if (TrimVariantName(entry->name) == stem || stemOf(entry->name) == stem) {
+                family.push_back(entry);
+            }
+        }
+        if (family.size() < 2) continue;
+        const auto base = std::find_if(family.begin(), family.end(), [&](const auto* entry) {
+            return TrimVariantName(entry->name) == stem;
+        });
+        if (base != family.end()) std::rotate(family.begin(), base, base + 1);
+        SetVariantFamily(family, std::string(stem));
+    }
+}
+
+std::string_view MeshPackage(const Outfit& outfit) {
+    const std::string_view mesh = outfit.meshPath;
+    return mesh.substr(0, mesh.find('.'));
+}
+
+bool IsSiblingMeshOption(std::string_view base, std::string_view variant, std::string_view label) {
+    label = TrimVariantName(label);
+    if (label.compare(0, 5, "With ") != 0 && label.compare(0, 8, "Without ") != 0) return false;
+    const auto baseLeaf = base.rfind('/');
+    const auto variantLeaf = variant.rfind('/');
+    if (baseLeaf == base.npos || variantLeaf == variant.npos ||
+        base.substr(baseLeaf + 1) != variant.substr(variantLeaf + 1)) return false;
+    const auto branch = base.rfind('/', baseLeaf - 1);
+    if (branch == base.npos || branch <= base.find('/', 1) || variantLeaf <= branch) return false;
+    // The stock mesh name can be reused throughout a pack. Also require a
+    // nearby folder and an authored "With"/"Without" option label.
+    return variant.substr(0, branch + 1) == base.substr(0, branch + 1);
+}
+
+void AttachMeshVariant(const std::vector<Outfit*>& entries, Outfit& base, Outfit& variant) {
+    if (base.variantFamilyKey.empty()) {
+        base.variantFamily = TrimVariantName(base.name);
+        base.variantFamilyKey = base.AppearanceAsset();
+        base.variantDefault = true;
+    }
+    const auto previous = variant.variantFamilyKey;
+    for (auto* entry : entries) {
+        if (entry == &variant || (!previous.empty() && entry->variantFamilyKey == previous)) {
+            entry->variantFamily = base.variantFamily;
+            entry->variantFamilyKey = base.variantFamilyKey;
+            entry->variantDefault = false;
+        }
+    }
+}
+
 void FindNamedMeshVariants(const std::vector<Outfit*>& entries) {
     auto defaults = entries;
     std::stable_sort(defaults.begin(), defaults.end(), [](const auto* left, const auto* right) {
         return left->meshPath.size() < right->meshPath.size();
     });
     for (auto* candidate : defaults) {
-        if (candidate->name.empty() || candidate->meshPath.empty() || !candidate->actorPath.empty() ||
-            !candidate->variantFamilyKey.empty()) {
+        if (TrimVariantName(candidate->name).empty() || candidate->meshPath.empty() || !candidate->actorPath.empty()) {
             continue;
         }
-        const std::string_view asset = candidate->meshPath;
-        const auto package = asset.substr(0, asset.find('.'));
-        std::vector<Outfit*> family{candidate};
+        const auto package = MeshPackage(*candidate);
         for (auto* entry : entries) {
             if (entry == candidate || entry->name.empty() || !entry->actorPath.empty() ||
-                !entry->variantFamilyKey.empty()) continue;
-            const std::string_view path = entry->meshPath;
-            const auto variant = path.substr(0, path.find('.'));
-            if (variant.size() > package.size() + 1 && variant.substr(0, package.size()) == package &&
+                (!candidate->variantFamilyKey.empty() && entry->variantFamilyKey == candidate->variantFamilyKey)) continue;
+            const auto variant = MeshPackage(*entry);
+            const bool suffix = variant.size() > package.size() + 1 && variant.substr(0, package.size()) == package &&
                 (variant[package.size()] == '_' || variant[package.size()] == '-') &&
-                variant.find('/', package.size()) == variant.npos) {
-                family.push_back(entry);
+                variant.find('/', package.size()) == variant.npos;
+            if ((suffix && (candidate->variantFamilyKey.empty() || entry->variantFamilyKey.empty())) ||
+                IsSiblingMeshOption(package, variant, entry->name)) {
+                AttachMeshVariant(entries, *candidate, *entry);
             }
         }
-        SetVariantFamily(family, candidate->name);
     }
 }
 
@@ -336,6 +412,7 @@ void FindVariantFamilies(std::vector<Outfit>& outfits, std::size_t first) {
         const bool numbered = std::all_of(entries.begin(), entries.end(),
             [](const auto* entry) { return IsNumberedVariation(entry->name); });
         if (distinctNames && !hasSubvariants && !nestedCopies && !sharedStem && !numbered) {
+            FindNamedVariantFamilies(entries);
             // Dresscode packs can name every variation independently while
             // retaining the default mesh's package name as a common prefix.
             FindNamedMeshVariants(entries);
@@ -376,6 +453,31 @@ void ReadEntries(Tagged& payload, std::vector<Outfit>& outfits) {
 }
 
 } // namespace
+
+void GroupPluginVariants(std::vector<Outfit>& outfits, std::string_view plugin) {
+    for (std::uint8_t player = 0; player < 7; ++player) {
+        std::vector<Outfit*> entries;
+        for (auto& outfit : outfits) {
+            if (outfit.player == player) entries.push_back(&outfit);
+        }
+        // Recognizable families stay separate, even when they share a plugin.
+        FindNamedVariantFamilies(entries);
+        FindNamedMeshVariants(entries);
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto* outfit) {
+            return !outfit->variantFamilyKey.empty();
+        }), entries.end());
+        if (entries.size() < 2) continue;
+        const auto& anchor = *entries.front();
+        const auto label = PluginLabel(anchor.AppearanceAsset());
+        SetVariantFamily(entries, label.empty() ? anchor.name : label);
+    }
+    const auto familyPrefix = std::string(plugin) + ':';
+    for (auto& outfit : outfits) {
+        if (!outfit.variantFamilyKey.empty()) {
+            outfit.variantFamilyKey.insert(0, familyPrefix);
+        }
+    }
+}
 
 std::vector<Outfit> Read(const std::vector<std::uint8_t>& package) {
     constexpr std::uint64_t registrationClass = 0xbc84a4240bbde881;

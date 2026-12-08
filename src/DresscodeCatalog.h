@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -48,6 +49,8 @@ struct Outfit {
 // Reads the cooked registration directly and never instantiates its
 // FF7RML-dependent Blueprint class. Weapon registrations yield no outfits.
 std::vector<Outfit> Read(const std::vector<std::uint8_t>& package);
+// Group cooked registrations collected from one plugin before applying profile overrides.
+void GroupPluginVariants(std::vector<Outfit>& outfits, std::string_view plugin);
 void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe);
 
 }

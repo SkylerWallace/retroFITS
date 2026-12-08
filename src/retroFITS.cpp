@@ -2600,9 +2600,16 @@ custom_model_import::ImportedContainer PrepareInstalledPack(const std::filesyste
     }
     const auto cache = cacheRoot / std::to_wstring(std::hash<std::wstring>{}(key));
     const auto prepared = cache / tocName;
+    const auto prepare = [&](const fs::path& source, const fs::path& output) {
+        auto imported = custom_model_import::Prepare(source, output, target);
+        if (!plugin.empty()) {
+            dresscode_catalog::GroupPluginVariants(imported.outfits, fs::path(plugin).u8string());
+        }
+        return imported;
+    };
     std::error_code error;
     if (fs::is_regular_file(prepared, error)) {
-        return custom_model_import::Prepare(prepared, {}, target);
+        return prepare(prepared, {});
     }
     fs::create_directories(cache.parent_path());
     const auto staging = fs::path(cache.wstring() + L"-" +
@@ -2617,7 +2624,7 @@ custom_model_import::ImportedContainer PrepareInstalledPack(const std::filesyste
             fs::copy_file(toc, inputToc);
             fs::copy_file(data, fs::path(inputToc).replace_extension(L".ucas"));
             fs::copy_file(pak, fs::path(inputToc).replace_extension(L".pak"));
-            auto imported = custom_model_import::Prepare(inputToc, output, target);
+            auto imported = prepare(inputToc, output);
             fs::rename(imported.convertedMeshes ? output : input, cache);
             fs::remove_all(staging, error);
             imported.tocPath = prepared;
@@ -2627,7 +2634,7 @@ custom_model_import::ImportedContainer PrepareInstalledPack(const std::filesyste
             throw;
         }
     }
-    auto imported = custom_model_import::Prepare(toc, staging, target);
+    auto imported = prepare(toc, staging);
     if (imported.convertedMeshes) {
         fs::rename(staging, cache);
         imported.tocPath = prepared;
