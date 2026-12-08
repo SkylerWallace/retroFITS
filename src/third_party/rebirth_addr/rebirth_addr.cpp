@@ -34,16 +34,11 @@ struct Entry {
     Kind kind;
     const char* rule;
 };
-struct Run {
-    uint32_t first, end;
-    int32_t delta;
-};
-struct Range {
-    uint32_t first, end;
-};
-
 #include "rebirth_addr_rules.inc"
-#include "rebirth_addr_layout.inc"
+static const BuildId kBuilds[] = {
+    {"steam-1.005", 0x6A16CED2, 0x99D9000, 0x5566102},
+    {"epic-1.005", 0x6A176A26, 0x99D9000, 0x556629E},
+};
 
 constexpr size_t kEntryCount = sizeof(kEntries) / sizeof(kEntries[0]);
 
@@ -669,6 +664,7 @@ struct ScanReq {
     std::vector<uint32_t>* out;
     char kind;  // 'P', 'S', 'W'
     size_t anchor;
+    uint32_t callee = 0;
 };
 
 bool common_byte(uint8_t b) {
@@ -714,6 +710,7 @@ void multi_scan_many(const Section& sec, std::vector<ScanReq>& reqs) {
             uint32_t s = i - static_cast<uint32_t>(q.anchor);
             if (s + q.pat->size() > sec.hi || !match(s, *q.pat)) continue;
             if (q.kind == 'W' && (s & 1)) continue;
+            if (q.callee && (s + 5 > sec.hi || mem[s] != 0xE8 || call_target(s) != q.callee)) continue;
             if (q.out->size() < 100000) q.out->push_back(s);
         }
     }
@@ -778,6 +775,7 @@ void multi_scan(const Section& sec, std::vector<ScanReq>& reqs) {
                 uint32_t s = i - static_cast<uint32_t>(q.anchor);
                 if (s + q.pat->size() > sec.hi || !match(s, *q.pat)) continue;
                 if (q.kind == 'W' && (s & 1)) continue;
+                if (q.callee && (s + 5 > sec.hi || mem[s] != 0xE8 || call_target(s) != q.callee)) continue;
                 if (q.out->size() < 100000) q.out->push_back(s);
             }
         }
@@ -1138,7 +1136,6 @@ const char* build_name(Build b) {
 const char* status_name(Status s) {
     switch (s) {
     case Status::Ok: return "Ok";
-    case Status::UnknownBuild: return "UnknownBuild";
     case Status::NotInMap: return "NotInMap";
     case Status::CheckFailed: return "CheckFailed";
     case Status::Ambiguous: return "Ambiguous";
@@ -1179,7 +1176,7 @@ Result scan(const char* pattern, int offset, int rel32_at) {
     return scan_pattern(parse_pattern(pattern), offset, rel32_at);
 }
 
-void scan_batch(const char* const* patterns, Result* results, size_t count) {
+void scan_batch(const char* const* patterns, Result* results, size_t count, const uintptr_t* call_targets) {
     mod();
     std::vector<Pattern> parsed(count);
     std::vector<std::vector<uint32_t>> hits(count);
@@ -1190,14 +1187,17 @@ void scan_batch(const char* const* patterns, Result* results, size_t count) {
             results[i] = fail(Status::BadPattern, "pattern needs two known bytes in a row");
             continue;
         }
-        requests.push_back({&parsed[i], &hits[i], 'P', 0});
+        const auto callee = call_targets ? rva_in(call_targets[i]) : 0;
+        if (call_targets && !callee) continue;
+        requests.push_back({&parsed[i], &hits[i], 'P', 0, callee});
     }
     multi_scan(g_mod.text, requests);
     for (size_t i = 0; i < count; ++i) {
         if (results[i].status == Status::BadPattern) continue;
-        if (hits[i].empty()) results[i] = fail(Status::NotFound, "pattern matches nothing");
-        else if (hits[i].size() != 1) results[i] = fail(Status::Ambiguous, "pattern matches more than once");
-        else results[i] = ok(abs_of(hits[i].front()), How::Pattern, "unique pattern match");
+        const auto& candidates = hits[i];
+        if (candidates.empty()) results[i] = fail(Status::NotFound, "no matching instruction");
+        else if (candidates.size() != 1) results[i] = fail(Status::Ambiguous, "more than one matching instruction");
+        else results[i] = ok(abs_of(candidates.front()), How::Pattern, "unique instruction match");
     }
 }
 
@@ -1225,30 +1225,6 @@ Result run_rule(const char* rule) {
     Result r;
     run_rules(&rule, 1, &r);
     return r;
-}
-
-Result translate_steam_rva(uint32_t steam_rva, const char* expected_pattern) {
-    const Module& m = mod();
-    if (m.build == Build::Unknown) return fail(Status::UnknownBuild, "this exe's code layout is not known: use names");
-    Pattern p = parse_pattern(expected_pattern);
-    if (!p.ok) return fail(Status::BadPattern, "expected pattern could not be parsed");
-    size_t known = 0;
-    for (size_t i = 0; i < p.size(); ++i) known += p.mask[i] ? 1 : 0;
-    if (known < 2) return fail(Status::BadPattern, "expected pattern needs at least 2 known bytes");
-    for (const Range& x : kExceptions)
-        if (steam_rva >= x.first && steam_rva < x.end)
-            return fail(Status::NotInMap, "inside a function the map could not pair");
-    const Run* run = nullptr;
-    size_t lo = 0, hi = sizeof(kRuns) / sizeof(kRuns[0]);
-    while (lo < hi) {
-        size_t mid = (lo + hi) / 2;
-        if (kRuns[mid].first <= steam_rva) lo = mid + 1; else hi = mid;
-    }
-    if (lo && steam_rva < kRuns[lo - 1].end) run = &kRuns[lo - 1];
-    if (!run) return fail(Status::NotInMap, "outside the mapped code");
-    const int64_t a = static_cast<int64_t>(steam_rva) + (m.build == Build::Steam_1_005 ? 0 : run->delta);
-    if (a < 0 || !match(static_cast<uint32_t>(a), p)) return fail(Status::CheckFailed, "expected bytes not found there");
-    return ok(abs_of(static_cast<uint32_t>(a)), How::Translated, "translated by the code layout; expected bytes match");
 }
 
 bool pattern_at(uintptr_t address, const char* pattern) {

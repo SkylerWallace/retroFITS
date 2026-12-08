@@ -31,13 +31,11 @@ namespace REBIRTH_ADDR_NAMESPACE {
 
 constexpr int kVersionMajor = 2, kVersionMinor = 0, kVersionPatch = 0;
 
-// The builds whose code layout the library knows (for translate_steam_rva). Any other build is
-// Unknown and still resolves names by rule.
+// Executable identities used by the host to select supported builds.
 enum class Build : uint8_t { Unknown, Steam_1_005, Epic_1_005 };
 
 enum class Status : uint8_t {
     Ok,            // found and verified
-    UnknownBuild,  // translate_steam_rva only: this exe is not one whose code layout is known
     NotInMap,      // the map has no such name
     CheckFailed,   // found, but a check failed (another mod hooked or patched it): treat as absent
     Ambiguous,     // the rule ended on more than one candidate
@@ -45,7 +43,7 @@ enum class Status : uint8_t {
     BadPattern,    // a pattern or rule text could not be parsed
 };
 
-enum class How : uint8_t { Map, Pattern, Translated };
+enum class How : uint8_t { Map, Pattern };
 
 struct Result {
     uintptr_t address = 0;       // absolute address in this process; 0 unless status == Ok
@@ -85,18 +83,14 @@ Result resolve_or_scan(const char* name, const char* pattern = nullptr, int offs
 // Scan .text alone (no map). The scan returns a hit only when the pattern matches exactly once.
 Result scan(const char* pattern, int offset = 0, int rel32_at = -1);
 // Resolve independent unique .text signatures in one pass. Results follow input order.
-void scan_batch(const char* const* patterns, Result* results, size_t count);
+// When supplied, each call target restricts its signature to E8 instructions calling it.
+void scan_batch(const char* const* patterns, Result* results, size_t count,
+                const uintptr_t* call_targets = nullptr);
 
 // Run your own rule (the language is in docs/RULES.md). Not cached. For several rules at once,
 // run_rules shares the passes over the image between them.
 Result run_rule(const char* rule);
 void run_rules(const char* const* rules, size_t count, Result* out);
-
-// Port a Steam 1.005 code RVA that an existing mod hard-codes to the running copy, when it is
-// Steam or Epic 1.005 (UnknownBuild otherwise: use names on other builds). expected_pattern (the
-// bytes your mod expects there) must match at the candidate, or the answer is CheckFailed. Code
-// only. Addresses in functions the map could not pair with high confidence are refused.
-Result translate_steam_rva(uint32_t steam_rva, const char* expected_pattern);
 
 // True when the pattern matches at address. Check again just before every write: another mod
 // may have changed the bytes since you resolved the address.

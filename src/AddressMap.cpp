@@ -9,50 +9,86 @@
 #include <cstring>
 #include <vector>
 
-// The existing Steam constants key the bindings. Discover each migrated binding by a unique
-// instruction signature, then decode globals and locate callback slots from the resolved code.
-// Bindings without a unique signature still require the explicit 1.005 layout map.
+// The Steam constants key existing callers. Discover the running locations by instruction
+// signatures, named registrations and references to other resolved bindings.
 namespace rebirth_addresses {
 namespace {
 
 struct ExpectedCode {
     std::size_t rva;
     const char* pattern;
-    bool discover = false;
+    std::size_t offset = 0;
 };
 
 constexpr ExpectedCode kExpectedCode105[] = {
 #include "SteamExpected105.inc"
 };
 
-// A global, read by a Steam 1.005 instruction: the instruction's RVA, its length, the offset of
-// its rip-relative displacement and its bytes.
+struct RelatedCode {
+    std::size_t rva;
+    const char* rule;
+};
+
+constexpr RelatedCode kRelatedCode105[] = {
+    {steam105::findNamedTextWidget, "PE8 ?? ?? ?? ?? 4C 8B F0 48 85 C0 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 8A 54 24 21|@1|?48 89 5C 24 18 48 89 74 24 20 57|Tt"},
+    {steam105::findNamedPanel, "PE8 ?? ?? ?? ?? 48 85 C0 74 ?? C5 F8 2F B0 1C 01 00 00|@1|?48 89 5C 24 18 48 89 74 24 20 57|Tt"},
+    {steam105::lookupMateria, "PE8 ?? ?? ?? ?? 48 8B 5C 24 28 48 85 DB 74 ?? E8 ?? ?? ?? ?? 44 8B 83 44 01 00 00|@1|?48 89 5C 24 10 48 89 6C 24 18|Tt"},
+    {steam105::findChangingRoomBillboard, "PE8 ?? ?? ?? ?? 48 85 C0 74 ?? 40 8A D6 48 8B C8 E8 ?? ?? ?? ?? E8 ?? ?? ?? ??|@1|?48 89 5C 24 18 48 89 74 24 20 57|Tt"},
+    {steam105::mergeArmorStats, "PE8 ?? ?? ?? ?? 49 8B D4 48 8B CB E8 ?? ?? ?? ?? 41 B0 0C 66 C7 86 91 20 00 00 00 00|@1|?48 89 5C 24 08 48 89 74 24 20 55 57|Tt"},
+    {steam105::switchToPreviousPickerMember, "PE8 ?? ?? ?? ?? 4C 8B 85 70 01 00 00 4C 8B CF 49 8B D7 48 8B CE E8 ?? ?? ?? ??|@1|?48 89 5C 24 08 57|Tt"},
+    {steam105::switchPickerMember, "PE8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 41 BC 04 00 00 00 41 3A D4 0F 85 ?? ?? ?? ?? 8B 8E A8 05 00 00|@1|?48 89 5C 24 08 57|Tt"},
+    {steam105::switchToNextPickerMember, "PE8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 80 FA 0C|@1|?48 89 5C 24 08 57|Tt"},
+    {steam105::equipmentMeasureCategory, "Egame.ui.EquipWindow.Natives|KnOnEquipCategoryMeasureItem|+8|*|?48 89 5C 24 08 48 89 74 24 10 57|Tt"},
+    {steam105::getImageWidgetClass, "WUImage|R|-3|?48 8D 05 ?? ?? ?? ?? 4C 8D 0D ?? ?? ?? ?? 48 89 44 24 20 4C 8D 05 ?? ?? ?? ?? 48 8D 15|@1D|?B8 28 00 00 00 E8|Tt"},
+    {steam105::getScrollBoxClass, "WUScrollBox|R|-3|?48 8D 05 ?? ?? ?? ?? 4C 8D 0D ?? ?? ?? ?? 48 89 44 24 20 4C 8D 05 ?? ?? ?? ?? 48 8D 15|@1D|?B8 28 00 00 00 E8|Tt"},
+    {kFitNative105.placeMenuActor.rva, "PE8 ?? ?? ?? ?? 48 8B 9C 24 60 01 00 00 41 88 45 00 48 81 C4 10 01 00 00 41 5F|@1|?B8 58 00 00 00 E8|Tt"},
+};
+
+struct CallSite {
+    std::size_t rva;
+    std::size_t callee;
+    const char* pattern;
+};
+
+constexpr CallSite kCallSites105[] = {
+    {steam105::pressChangingRoomOutfitSite, steam105::pressChangingRoomOutfit, "E8 ?? ?? ?? ?? 48 8B 5C 24 40"},
+    {steam105::highlightChangingRoomOutfitSite, steam105::highlightChangingRoomRow, "E8 ?? ?? ?? ?? 48 8B 5C 24 40"},
+    {steam105::setupChangingRoomOutfitSite, steam105::setupChangingRoomRow, "E8 ?? ?? ?? ?? 48 8B 5C 24 50"},
+    {steam105::buildChangingRoomSite, steam105::buildChangingRoom, "E8 ?? ?? ?? ?? 48 8B 5C 24 40"},
+    {steam105::equipmentPressCategorySite, steam105::equipmentPressCategory, "E8 ?? ?? ?? ?? 48 8B 5C 24 40"},
+    {steam105::equipmentPressPickerSite, steam105::equipmentPressPicker, "E8 ?? ?? ?? ?? 48 8B 5C 24 40"},
+    {steam105::equipmentSelectPickerSite, steam105::equipmentSelectPicker, "E8 ?? ?? ?? ?? 48 8B 5C 24 40"},
+    {steam105::equipmentSetupPickerSite, steam105::equipmentSetupPicker, "E8 ?? ?? ?? ?? 48 8B 5C 24 50"},
+    {steam105::setupExpandedStatusRowSite, steam105::setupExpandedStatusRow, "E8 ?? ?? ?? ?? 48 8B 5C 24 50"},
+};
+
+// Resolve an instruction reading the global, then decode its RIP-relative operand.
 struct ReadGlobal {
     std::size_t rva;
     const char* name;
-    std::uint32_t site;
     std::uint8_t length;
     std::uint8_t displacement;
     const char* pattern;
-    bool discover = false;
+    std::size_t offset = 0;
+    const char* rule = nullptr;
 };
 
 constexpr ReadGlobal kGlobals105[] = {
-    {steam105::playerGameMode, "PlayerGameMode", 0x00800029, 7, 2, "83 3D ?? ?? ?? ?? 0E 48 8D 3D ?? ?? ?? ?? 8B C1", true},
-    {steam105::accessorySelectAnimationName, "AccessorySelectAnimationName", 0x004772FA, 7, 3, "48 8D 0D ?? ?? ?? ??"},
-    {steam105::statusLabelKeys, "StatusLabelKeys", 0x004A9A8E, 7, 3, "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 8D 42 12 3B 05 ?? ?? ?? ?? 89 05 ?? ?? ?? ?? 7E ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? C5 FC 10 05 ?? ?? ?? ?? C5 FC 11 01 8B 05 ?? ?? ?? ?? 89 41 20 33 DB", true},
-    {steam105::previewActorGroup, "PreviewActorGroup", 0x0052353A, 7, 3, "48 8D 0D ?? ?? ?? ??"},
-    {steam105::removeInputKey, "RemoveKey", 0x004EA807, 7, 3, "48 8D 15 ?? ?? ?? ?? 48 8D 4C 24 20 E8 ?? ?? ?? ?? 4C 8B C0 48 8D 0D ?? ?? ?? ?? BA 05 00 00 00", true},
-    {steam105::skeletalMeshClassPointer, "USkeletalMesh class", 0x0167B33D, 7, 3, "48 8B 05 ?? ?? ?? ??"},
-    {steam105::localizationManager, "LocalizationManager", 0x01122044, 7, 3, "4C 8B 35 ?? ?? ?? ?? 4D 85 F6 74 ?? 49 8B 06", true},
-    {steam105::platformFileManager, "PlatformFileManager", 0x009F0F27, 7, 3, "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 45 84 F6", true},
-    {steam105::contentMountManager, "ContentMountManager", 0x0246F28E, 7, 3, "48 89 05 ?? ?? ?? ?? 85 FF 74 ?? 0F 1F 80 00 00 00 00", true},
-    {steam105::pluginManagerReady, "PluginManagerReady", 0x0246F3F0, 7, 3, "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 89 35 ?? ?? ?? ??", true},
-    {steam105::fieldManager, "FieldManager", 0x007A7796, 7, 3, "48 8B 0D ?? ?? ?? ?? 4C 8D 84 24 10 09 00 00", true},
-    {steam105::playerGameState, "PlayerGameState", 0x00DCE443, 7, 3, "48 8B 15 ?? ?? ?? ?? 48 8B 82 00 01 00 00 8A 88 91 01 00 00 C6 82 0C 01 00 00 00", true},
+    {steam105::playerGameMode, "PlayerGameMode", 7, 2, "83 3D ?? ?? ?? ?? 0E 48 8D 3D ?? ?? ?? ?? 8B C1"},
+    {steam105::accessorySelectAnimationName, "AccessorySelectAnimationName", 7, 3, nullptr, 0, "SAccessorySelect_In|R|-3|?48 8D 15|+7|?48 8D 0D ?? ?? ?? ?? 48 83 C4 28 E9|Tt"},
+    {steam105::statusLabelKeys, "StatusLabelKeys", 7, 3, "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 8D 42 12 3B 05 ?? ?? ?? ?? 89 05 ?? ?? ?? ?? 7E ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? C5 FC 10 05 ?? ?? ?? ?? C5 FC 11 01 8B 05 ?? ?? ?? ?? 89 41 20 33 DB"},
+    {steam105::previewActorGroup, "PreviewActorGroup", 7, 3, "48 3B 1D ?? ?? ?? ?? 74 ?? E8 ?? ?? ?? ?? 0F B7 CB"},
+    {steam105::removeInputKey, "RemoveKey", 7, 3, "48 8D 15 ?? ?? ?? ?? 48 8D 4C 24 20 E8 ?? ?? ?? ?? 4C 8B C0 48 8D 0D ?? ?? ?? ?? BA 05 00 00 00"},
+    {steam105::skeletalMeshClassPointer, "USkeletalMesh class", 7, 3, "48 8B 05 ?? ?? ?? ?? 33 C9 48 85 C0 0F 84 ?? ?? ?? ?? 48 81 C4 88 00 00 00 C3 CC 48 89 5C 24 08 57 B8 60 00 00 00"},
+    {steam105::localizationManager, "LocalizationManager", 7, 3, "4C 8B 35 ?? ?? ?? ?? 4D 85 F6 74 ?? 49 8B 06"},
+    {steam105::platformFileManager, "PlatformFileManager", 7, 3, "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 45 84 F6"},
+    {steam105::contentMountManager, "ContentMountManager", 7, 3, "48 89 05 ?? ?? ?? ?? 85 FF 74 ?? 0F 1F 80 00 00 00 00"},
+    {steam105::pluginManagerReady, "PluginManagerReady", 7, 3, "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 89 35 ?? ?? ?? ??"},
+    {steam105::fieldManager, "FieldManager", 7, 3, "48 8B 0D ?? ?? ?? ?? 4C 8D 84 24 10 09 00 00"},
+    {steam105::playerGameState, "PlayerGameState", 7, 3, "48 8B 15 ?? ?? ?? ?? 48 8B 82 00 01 00 00 8A 88 91 01 00 00 C6 82 0C 01 00 00 00"},
     // Vtables, by the lea in each class's constructor.
-    {steam105::canvasSlotVtable, "CanvasPanelSlot vtable", 0x008890AC, 7, 3, "48 8D 05 ?? ?? ?? ?? 48 8D 4B 38 48 89 03 E8 ?? ?? ?? ?? 48 89 7B 70", true},
-    {steam105::sizeBoxSlotVtable, "SizeBoxSlot vtable", 0x00888E73, 7, 3, "48 8D 05 ?? ?? ?? ?? 48 8D 8B 08 01 00 00 48 89 03 E8 ?? ?? ?? ?? 48 8D 8B 90 01 00 00 E8 ?? ?? ?? ?? C5 F8 10 05 ?? ?? ?? ?? 48 8D 8B B0 01 00 00 C5 FA 7F 83 A0 01 00 00 E8 ?? ?? ?? ?? 48 8D 8B C4 01 00 00 C6 83 C0 01 00 00 02", true},
+    {steam105::canvasSlotVtable, "CanvasPanelSlot vtable", 7, 3, "48 8D 05 ?? ?? ?? ?? 48 8D 4B 38 48 89 03 E8 ?? ?? ?? ?? 48 89 7B 70"},
+    {steam105::sizeBoxSlotVtable, "SizeBoxSlot vtable", 7, 3, "48 8D 05 ?? ?? ?? ?? 48 8D 8B 08 01 00 00 48 89 03 E8 ?? ?? ?? ?? 48 8D 8B 90 01 00 00 E8 ?? ?? ?? ?? C5 F8 10 05 ?? ?? ?? ?? 48 8D 8B B0 01 00 00 C5 FA 7F 83 A0 01 00 00 E8 ?? ?? ?? ?? 48 8D 8B C4 01 00 00 C6 83 C0 01 00 00 02"},
 };
 
 // A vtable slot: the one pointer in .rdata to a function kExpectedCode105 translates.
@@ -141,72 +177,98 @@ rebirth_addr::Result SlotOf(std::uintptr_t base, std::uintptr_t function, const 
 bool BindAddressMap(void (*log)(const char*)) {
     const auto build = rebirth_addr::current_build();
     if (build != rebirth_addr::Build::Steam_1_005 && build != rebirth_addr::Build::Epic_1_005) return false;
+
     std::vector<Moved> table;
     char line[256];
-    bool complete = true;
     std::uintptr_t base = 0;
+    const auto bind = [&](std::size_t key, const char* what, rebirth_addr::Result result) {
+        const auto rva = result ? rebirth_addr::rva_of(result.address) : 0;
+        if (result && (!rva || (build == rebirth_addr::Build::Steam_1_005 && rva != key))) {
+            result = Fail(rebirth_addr::Status::CheckFailed, "resolved address differs from the Steam reference or lies outside the image");
+        }
+        if (!result) {
+            std::snprintf(line, sizeof(line), "Address map: %s 0x%zX: %s (%s)\r\n", what, key,
+                          rebirth_addr::status_name(result.status), result.detail);
+            log(line);
+            return;
+        }
+        base = result.address - rva;
+        table.push_back({key, rva});
+    };
+    const auto addressOf = [&](std::size_t key) -> std::uintptr_t {
+        const auto entry = std::find_if(table.begin(), table.end(), [&](const Moved& binding) {
+            return binding.steam == key;
+        });
+        return entry == table.end() ? 0 : base + entry->running;
+    };
+    const auto addOffset = [](rebirth_addr::Result result, std::size_t offset) {
+        if (result) result.address += offset;
+        return result;
+    };
+
     std::vector<const char*> signatures;
-    for (const auto& code : kExpectedCode105) {
-        if (code.discover) signatures.push_back(code.pattern);
-    }
+    for (const auto& code : kExpectedCode105) signatures.push_back(code.pattern);
     for (const auto& global : kGlobals105) {
-        if (global.discover) signatures.push_back(global.pattern);
+        if (global.pattern) signatures.push_back(global.pattern);
     }
     std::vector<rebirth_addr::Result> matches(signatures.size());
     rebirth_addr::scan_batch(signatures.data(), matches.data(), matches.size());
-    std::size_t discovery = 0;
-    const auto resolve = [&](std::uint32_t rva, const char* pattern, bool discover) {
-        if (!discover) return rebirth_addr::translate_steam_rva(rva, pattern);
-        const auto result = matches[discovery++];
-        if (result && build == rebirth_addr::Build::Steam_1_005 && rebirth_addr::rva_of(result.address) != rva) {
-            return Fail(rebirth_addr::Status::CheckFailed, "signature matched the wrong Steam reference");
-        }
-        return result;
-    };
-    const auto failed = [&](std::size_t rva, const char* what, const rebirth_addr::Result& result) {
-        std::snprintf(line, sizeof(line), "Address map: Steam 1.005 %s 0x%zX: %s (%s)\r\n", what, rva,
-                      rebirth_addr::status_name(result.status), result.detail);
-        log(line);
-        complete = false;
-    };
-    for (const auto& code : kExpectedCode105) {
-        const auto result = resolve(static_cast<std::uint32_t>(code.rva), code.pattern, code.discover);
-        if (!result) {
-            failed(code.rva, "code", result);
-            continue;
-        }
-        const std::uint32_t running = rebirth_addr::rva_of(result.address);
-        base = result.address - running;
-        table.push_back({code.rva, running});
-    }
-    const auto data = [&](std::size_t rva, const char* what, const rebirth_addr::Result& result) {
-        if (!result) failed(rva, what, result);
-        else table.push_back({rva, rebirth_addr::rva_of(result.address)});
-    };
+
+    std::vector<const char*> rules;
+    for (const auto& code : kRelatedCode105) rules.push_back(code.rule);
     for (const auto& global : kGlobals105) {
-        data(global.rva, global.name, Global(global, resolve(global.site, global.pattern, global.discover)));
+        if (global.rule) rules.push_back(global.rule);
     }
+    std::vector<rebirth_addr::Result> related(rules.size());
+    rebirth_addr::run_rules(rules.data(), rules.size(), related.data());
+
+    std::size_t signatureIndex = 0;
+    std::size_t ruleIndex = 0;
+    for (const auto& code : kExpectedCode105) {
+        bind(code.rva, "signature", addOffset(matches[signatureIndex++], code.offset));
+    }
+    for (const auto& code : kRelatedCode105) bind(code.rva, "reference rule", related[ruleIndex++]);
+    for (const auto& global : kGlobals105) {
+        const auto site = global.rule ? related[ruleIndex++] : addOffset(matches[signatureIndex++], global.offset);
+        bind(global.rva, global.name, Global(global, site));
+    }
+
+    std::vector<const char*> callPatterns;
+    std::vector<std::uintptr_t> callTargets;
+    for (const auto& call : kCallSites105) {
+        callPatterns.push_back(call.pattern);
+        callTargets.push_back(addressOf(call.callee));
+    }
+    std::vector<rebirth_addr::Result> callSites(callPatterns.size());
+    rebirth_addr::scan_batch(callPatterns.data(), callSites.data(), callSites.size(), callTargets.data());
+    for (std::size_t i = 0; i < callSites.size(); ++i) {
+        bind(kCallSites105[i].rva, "call site", callTargets[i] ? callSites[i] :
+             Fail(rebirth_addr::Status::NotFound, "callee did not resolve"));
+    }
+
     for (const auto& slot : kSlots105) {
-        const auto code = std::find_if(table.begin(), table.end(),
-                                       [&](const Moved& entry) { return entry.steam == slot.function; });
-        if (code == table.end() || !base) {
-            data(slot.rva, slot.name, Fail(rebirth_addr::Status::NotFound, "its function was not translated"));
-            continue;
-        }
-        data(slot.rva, slot.name, SlotOf(base, base + code->running, slot.native));
+        const auto function = addressOf(slot.function);
+        bind(slot.rva, slot.name, function ? SlotOf(base, function, slot.native) :
+             Fail(rebirth_addr::Status::NotFound, "callback function did not resolve"));
     }
     std::sort(table.begin(), table.end(), [](const Moved& a, const Moved& b) { return a.steam < b.steam; });
-    const std::size_t total = std::size(kExpectedCode105) + std::size(kGlobals105) + std::size(kSlots105);
-    std::snprintf(line, sizeof(line), "Address map: %s, %zu of %zu bindings verified (%zu runtime signatures).\r\n",
-                  rebirth_addr::build_name(build), table.size(), total, matches.size());
+    const std::size_t total = std::size(kExpectedCode105) + std::size(kRelatedCode105) + std::size(kGlobals105) +
+        std::size(kCallSites105) + std::size(kSlots105);
+    std::snprintf(line, sizeof(line), "Address map: %s, %zu of %zu runtime bindings verified.\r\n",
+                  rebirth_addr::build_name(build), table.size(), total);
     log(line);
-    if (!complete) return false;
+    if (table.size() != total) return false;
+    if (std::adjacent_find(table.begin(), table.end(), [](const Moved& a, const Moved& b) {
+            return a.steam == b.steam;
+        }) != table.end()) {
+        log("Address map: duplicate binding key.\r\n");
+        return false;
+    }
     moved = std::move(table);
     bindingLog = log;
     translating = build == rebirth_addr::Build::Epic_1_005;
     return true;
 }
-
 std::size_t MapRva(std::size_t rva) {
     if (!translating) return rva;
     const auto entry = std::lower_bound(moved.begin(), moved.end(), rva,

@@ -543,9 +543,8 @@ inline constexpr auto kFitNative105 = [] {
     return bindings;
 }();
 
-// The Epic Games Store 1.005 copy, through the FFVII Rebirth address map (AddressMap.cpp).
-// BindAddressMap checks every steam105 address on the running 1.005 copy; MapRva then gives
-// a steam105 RVA's place there. Steam passes through unchanged.
+// On Epic 1.005, existing Steam RVAs key the bindings discovered in the running executable.
+// The offline Steam 1.005 check verifies that those same rules resolve the reference locations.
 bool BindAddressMap(void (*log)(const char*));
 struct MissingEpicBinding {};
 std::size_t MapRva(std::size_t rva);

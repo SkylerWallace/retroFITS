@@ -9131,8 +9131,6 @@ bool Install() {
     switch (DetectRebirthBuild()) {
     case RebirthBuild::Steam105:
         modular_outfit::Available();
-        // Steam keeps its own addresses; the map is only checked and logged here.
-        BindAddressMap(Log);
         return InstallRebirth105();
     case RebirthBuild::Epic105:
         Log("Rebirth Epic Games Store 1.005 detected.\r\n");
