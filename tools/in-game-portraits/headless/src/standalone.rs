@@ -4,7 +4,7 @@ use std::{
     fs, io,
     os::windows::ffi::OsStringExt,
     path::{Path, PathBuf},
-    ptr::{null, null_mut},
+    ptr::null,
     thread,
     time::{Duration, Instant},
 };
@@ -14,24 +14,13 @@ use windows_sys::Win32::{
         WAIT_TIMEOUT,
     },
     System::{
-        Diagnostics::{
-            Debug::WriteProcessMemory,
-            ToolHelp::{
-                CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW,
-                TH32CS_SNAPMODULE,
-            },
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW,
+            TH32CS_SNAPMODULE,
         },
-        LibraryLoader::{
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            GetModuleFileNameW, GetModuleHandleExW, GetModuleHandleW, GetProcAddress,
-        },
-        Memory::{
-            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx, VirtualFreeEx,
-        },
+        LibraryLoader::LoadLibraryW,
         Threading::{
-            CreateMutexW, CreateRemoteThread, GetProcessTimes, OpenProcess, PROCESS_CREATE_THREAD,
-            PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_OPERATION,
-            PROCESS_VM_READ, PROCESS_VM_WRITE, QueryFullProcessImageNameW, ReleaseMutex,
+            CreateMutexW, GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, ReleaseMutex,
             WaitForSingleObject,
         },
     },
@@ -86,50 +75,38 @@ impl Drop for AttachLock {
 }
 
 struct Session {
-    process: Handle,
     pid: u32,
     runtime: PathBuf,
 }
 
 impl Session {
-    fn find(home: &Path, root: &Path, access: u32) -> io::Result<Option<Self>> {
-        let executable = root.join(BIN).join("ff7rebirth_.exe").canonicalize()?;
-        for pid in desktop::game_processes(false)? {
-            let Ok(process) =
-                Handle::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })
-            else {
-                continue;
-            };
-            if !same_file(&image_path(process.0)?, &executable) {
-                continue;
-            }
-            let process = Handle::new(unsafe {
-                OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | access, 0, pid)
-            })?;
-            if !same_file(&image_path(process.0)?, &executable) {
-                continue;
-            }
-            let mut created = unsafe { std::mem::zeroed::<FILETIME>() };
-            let mut exited = created;
-            let mut kernel = created;
-            let mut user = created;
-            if unsafe {
-                GetProcessTimes(process.0, &mut created, &mut exited, &mut kernel, &mut user)
-            } == 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            let runtime = home.join("runtime").join(format!(
-                "{pid}-{:08x}{:08x}",
-                created.dwHighDateTime, created.dwLowDateTime
-            ));
-            return Ok(Some(Self {
-                process,
-                pid,
-                runtime,
-            }));
+    fn find(home: &Path, root: &Path) -> io::Result<Option<Self>> {
+        let executable = root.join(BIN).join("ff7rebirth_.exe");
+        if !same_file(&std::env::current_exe()?, &executable) {
+            return Ok(None);
         }
-        Ok(None)
+        let pid = unsafe { GetCurrentProcessId() };
+        let mut created = FILETIME::default();
+        let mut exited = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        if unsafe {
+            GetProcessTimes(
+                GetCurrentProcess(),
+                &mut created,
+                &mut exited,
+                &mut kernel,
+                &mut user,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let runtime = home.join("runtime").join(format!(
+            "{pid}-{:08x}{:08x}",
+            created.dwHighDateTime, created.dwLowDateTime
+        ));
+        Ok(Some(Self { pid, runtime }))
     }
 
     fn bridge(&self) -> Bridge {
@@ -139,15 +116,6 @@ impl Session {
     fn dll(&self) -> PathBuf {
         self.runtime.join("UE4SS.dll")
     }
-}
-
-fn image_path(process: HANDLE) -> io::Result<PathBuf> {
-    let mut path = vec![0; 32768];
-    let mut size = path.len() as u32;
-    if unsafe { QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut size) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(PathBuf::from(OsString::from_wide(&path[..size as usize])))
 }
 
 fn same_file(left: &Path, right: &Path) -> bool {
@@ -160,7 +128,7 @@ fn same_file(left: &Path, right: &Path) -> bool {
 }
 
 pub fn connected(home: &Path, root: &Path) -> io::Result<Option<Bridge>> {
-    let Some(session) = Session::find(home, root, 0)? else {
+    let Some(session) = Session::find(home, root)? else {
         return Ok(None);
     };
     if !session.runtime.join("bridge-ready").is_file() {
@@ -171,7 +139,7 @@ pub fn connected(home: &Path, root: &Path) -> io::Result<Option<Bridge>> {
 
 pub fn wait_for_existing_loader(home: &Path, root: &Path, deadline: Instant) -> io::Result<()> {
     loop {
-        let session = Session::find(home, root, 0)?
+        let session = Session::find(home, root)?
             .ok_or_else(|| io::Error::other("Rebirth closed before UE4SS started."))?;
         if ue4ss_module(session.pid)?.is_some() {
             return Ok(());
@@ -187,7 +155,7 @@ pub fn wait_for_existing_loader(home: &Path, root: &Path, deadline: Instant) -> 
 }
 
 pub fn attach(home: &Path, root: &Path) -> io::Result<Bridge> {
-    let session = Session::find(home, root, 0)?
+    let session = Session::find(home, root)?
         .ok_or_else(|| io::Error::other("Start Rebirth and load a save before attaching."))?;
     let _lock = AttachLock::acquire(session.pid)?;
     if let Some(module) = ue4ss_module(session.pid)? {
@@ -199,7 +167,6 @@ pub fn attach(home: &Path, root: &Path) -> io::Result<Bridge> {
                     "Rebirth is already running UE4SS. Choose Add bridge to existing UE4SS, then restart Rebirth.",
                 ));
             }
-            write_launcher(bridge.folder())?;
             wait_for_bridge(&bridge, Duration::from_secs(60)).map_err(|error| {
                 if error.kind() == io::ErrorKind::TimedOut {
                     io::Error::other("The installed UE4SS has not started the rePoser bridge. Restart Rebirth and check that RetroFitsPortraitPose is enabled.")
@@ -216,20 +183,8 @@ pub fn attach(home: &Path, root: &Path) -> io::Result<Bridge> {
                 "UE4SS could not finish attaching in this session. Restart Rebirth before trying again.",
             ));
         }
-        let access = PROCESS_CREATE_THREAD
-            | PROCESS_QUERY_INFORMATION
-            | PROCESS_VM_OPERATION
-            | PROCESS_VM_WRITE
-            | PROCESS_VM_READ;
-        let writable = Session::find(home, root, access)?
-            .ok_or_else(|| io::Error::other("Rebirth closed before attaching."))?;
-        if writable.runtime != session.runtime {
-            return Err(io::Error::other(
-                "Rebirth restarted. Attach again once a save is loaded.",
-            ));
-        }
         stage_runtime(&session.runtime)?;
-        load_runtime(&writable)?;
+        load_runtime(&session)?;
     }
     let bridge = session.bridge();
     if !session.runtime.join("bridge-ready").is_file() {
@@ -245,7 +200,7 @@ pub fn attach(home: &Path, root: &Path) -> io::Result<Bridge> {
 }
 
 pub fn existing_mods(home: &Path, root: &Path) -> io::Result<Option<PathBuf>> {
-    if let Some(session) = Session::find(home, root, 0)?
+    if let Some(session) = Session::find(home, root)?
         && let Some(module) = ue4ss_module(session.pid)?
     {
         if same_file(&module.path, &session.dll()) {
@@ -411,7 +366,6 @@ fn stage_runtime(runtime: &Path) -> io::Result<()> {
     let scripts = staging.path().join(SCRIPTS);
     fs::create_dir_all(&scripts)?;
     fs::write(scripts.join("main.lua"), SCRIPT)?;
-    write_launcher(&scripts)?;
     let mods = if staging
         .path()
         .join("Mods/UE4SS1005Fix/dlls/main.dll")
@@ -428,7 +382,6 @@ fn stage_runtime(runtime: &Path) -> io::Result<()> {
 struct Module {
     name: OsString,
     path: PathBuf,
-    base: usize,
 }
 
 fn modules(pid: u32) -> io::Result<Vec<Module>> {
@@ -447,7 +400,6 @@ fn modules(pid: u32) -> io::Result<Vec<Module>> {
         modules.push(Module {
             name: read(&entry.szModule),
             path: PathBuf::from(read(&entry.szExePath)),
-            base: entry.modBaseAddr as usize,
         });
         if unsafe { Module32NextW(snapshot.0, &mut entry) } == 0 {
             return Ok(modules);
@@ -473,41 +425,7 @@ fn loaded_runtime(session: &Session) -> io::Result<bool> {
     ))
 }
 
-fn loader_address(pid: u32) -> io::Result<usize> {
-    let kernel = desktop::wide("kernel32.dll");
-    let mut owner = null_mut();
-    let mut path = vec![0u16; 32768];
-    let (address, length) = unsafe {
-        let kernel = GetModuleHandleW(kernel.as_ptr());
-        let address = GetProcAddress(kernel, c"LoadLibraryW".as_ptr().cast())
-            .ok_or_else(io::Error::last_os_error)? as usize;
-        if GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            address as *const u16,
-            &mut owner,
-        ) == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        (
-            address,
-            GetModuleFileNameW(owner, path.as_mut_ptr(), path.len() as u32),
-        )
-    };
-    if length == 0 || length as usize >= path.len() {
-        return Err(io::Error::last_os_error());
-    }
-    // A forwarded export can belong to KernelBase instead of Kernel32.
-    let path = PathBuf::from(OsString::from_wide(&path[..length as usize]));
-    let remote = modules(pid)?
-        .into_iter()
-        .find(|module| same_file(&module.path, &path))
-        .ok_or_else(|| io::Error::other("Rebirth's Windows DLL loader could not be located."))?;
-    Ok(remote.base + (address - owner as usize))
-}
-
 fn load_runtime(session: &Session) -> io::Result<()> {
-    let address = loader_address(session.pid)?;
     for name in ["msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll"] {
         if !modules(session.pid)?
             .iter()
@@ -515,76 +433,23 @@ fn load_runtime(session: &Session) -> io::Result<()> {
         {
             let dll = session.runtime.join("VC143").join(name);
             if dll.is_file() {
-                load_module(session, address, &dll)?;
+                load_module(&dll)?;
             }
         }
     }
-    load_module(session, address, &session.dll())?;
-    if !loaded_runtime(session)? {
-        return Err(io::Error::other(
-            "Rebirth could not load the bundled UE4SS DLL.",
-        ));
-    }
-    Ok(())
+    load_module(&session.dll())
 }
 
-fn load_module(session: &Session, address: usize, path: &Path) -> io::Result<()> {
+fn load_module(path: &Path) -> io::Result<()> {
     let dll = desktop::wide(path.as_os_str());
-    let bytes = size_of_val(dll.as_slice());
-    let process = session.process.0;
-    let remote = unsafe {
-        VirtualAllocEx(
-            process,
-            null(),
-            bytes,
-            MEM_COMMIT | MEM_RESERVE,
-            PAGE_READWRITE,
-        )
-    };
-    if remote.is_null() {
-        return Err(io::Error::last_os_error());
+    if unsafe { LoadLibraryW(dll.as_ptr()) }.is_null() {
+        return Err(io::Error::other(format!(
+            "Could not load {}: {}",
+            path.display(),
+            io::Error::last_os_error()
+        )));
     }
-    let result = (|| {
-        if unsafe { WriteProcessMemory(process, remote, dll.as_ptr().cast(), bytes, null_mut()) }
-            == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        // The address is the target process's LoadLibraryW. The only argument is our bundled DLL path.
-        let start = unsafe {
-            std::mem::transmute::<usize, unsafe extern "system" fn(*mut std::ffi::c_void) -> u32>(
-                address,
-            )
-        };
-        Handle::new(unsafe {
-            CreateRemoteThread(process, null(), 0, Some(start), remote, 0, null_mut())
-        })
-    })();
-    match result {
-        Ok(thread) => {
-            if unsafe { WaitForSingleObject(thread.0, 30_000) } != WAIT_OBJECT_0 {
-                // The target may still be reading the buffer. Keep it until the game exits.
-                return Err(io::Error::other(
-                    "Windows did not finish loading UE4SS. Restart Rebirth before trying again.",
-                ));
-            }
-            unsafe { VirtualFreeEx(process, remote, 0, MEM_RELEASE) };
-            if !modules(session.pid)?
-                .iter()
-                .any(|module| same_file(&module.path, path))
-            {
-                return Err(io::Error::other(format!(
-                    "Rebirth could not load {}.",
-                    path.display()
-                )));
-            }
-            Ok(())
-        }
-        Err(error) => {
-            unsafe { VirtualFreeEx(process, remote, 0, MEM_RELEASE) };
-            Err(error)
-        }
-    }
+    Ok(())
 }
 
 #[cfg(test)]

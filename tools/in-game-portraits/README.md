@@ -2,9 +2,9 @@
 
 ## Embedded capture worker
 
-The retroFITS build embeds a headless portrait worker with its UE4SS runtime
-and the editor-free texture templates. Players install the retroFITS DLL.
-The capture path uses Windows APIs and the bundled runtime.
+The retroFITS DLL links the portrait worker and contains the UE4SS runtime
+and editor-free texture templates. It loads UE4SS within Rebirth and runs
+capture and baking on threads owned by the DLL.
 
 On startup, retroFITS refreshes the catalog and starts the worker after
 outfit discovery if portraits are missing. It keeps included outfit
@@ -25,69 +25,27 @@ capture worker restores the game, in the same running session. Look for
 `benchmark.json` and `bake.log` under
 `%LOCALAPPDATA%/retroFITS/Portraits/<run>`.
 
-Optional saved poses go in `%LOCALAPPDATA%/retroFITS/Portraits/Poses/<character>`
-using rePoser's TSV or UUU pose format. The model's reference pose is the
-fallback. The worker derives a unique package from a reusable texture
+The worker embeds default poses for Cloud, Barret, Tifa, Aerith, Red XIII,
+Yuffie, and Cait Sith. It uses the model's reference pose when a character
+lacks a compatible pose. The worker derives a unique package from a reusable texture
 template for each outfit and publishes it when its sidecar is ready.
 See [worker maintenance](headless/README.md).
 
-## Manual portrait benchmark
+## Capture timing
 
-Build retroFITS and run Rebirth in windowed or borderless mode. At launch,
-retroFITS writes `End\Mods\.retrofits-portrait-demo.json` with the capture
-queue and a list of unsupported Blueprint-driven outfits. Copy the catalog
-for a manual benchmark and start the worker after automatic capture finishes.
+On a regeneration run, retroFITS writes the capture queue and a list of
+unsupported Blueprint-driven outfits to `End/Mods/.retrofits-portrait-demo.json`.
+The capture rig uses the current graphics settings, prestreams textures, and
+captures at 2× viewport resolution for a transparent 1024 × 1024 output.
 
-Run the worker built by `Build.cmd` with explicit paths:
+The worker stages eight models, then replaces four at a time. It aligns
+staged models while hidden and freezes them after two seconds of physics
+settling when supported. The progress cover shows screenshots exported,
+elapsed time, and estimated time remaining.
 
-```powershell
-Start-Process -FilePath '.\build\portrait-target\release\retrofits-portraits.exe' -Wait -PassThru -ArgumentList @(
-    '--portrait-demo',
-    '"E:\path\to\FINAL FANTASY VII REBIRTH"',
-    '"D:\path\to\copied-portrait-catalog.json"',
-    '"D:\path\to\Poses"',
-    '"D:\path\to\portrait-demo-output"'
-)
-```
-
-Keep the game in windowed or borderless mode without moving or resizing it while
-the **Generating assets…** cover is visible. For each outfit, the demo randomly
-picks a saved pose from that character's folder and uses the reference pose if
-no compatible saved pose is available. The demo keeps the game's current quality settings, prestreams
-textures, and captures at 2× viewport resolution before exporting a transparent
-1024 × 1024 PNG.
-The demo prepares up to eight models at a time by default. Use
-`--batch-size=N` to change the number staged. It rotates each model toward the
-shared camera using the face and shoulder landmarks, checks alignment before
-capture, and reuses the camera and
-lights for the capture pass. PNG export runs in the background after the worker
-matches the completed color and depth files.
-Staged models retain their physics-settle state. The bridge checks evaluated
-frames, alignment, and physics readiness before shooting. It keeps the pose
-and UI state through capture, then exports the depth target once the worker
-reports that the matching color PNG has finished writing.
-The default batch mode retires the group after its final shot. Append
-`--conveyor` to replace each completed model as the queue advances.
-Append `--half-refill` to stage eight models and replace four completed
-models at a time. Staged models turn toward the portrait rig while hidden
-and settle asynchronously while earlier outfits are captured. Supported models
-run native physics for two seconds and freeze before the camera handoff.
-The **Generating assets…** cover shows screenshots exported, elapsed time,
-and estimated time remaining. Append `--show-models` for a visible
-inspection run without the cover.
-`benchmark.json` records the selected poses, skipped outfits, attachment,
-covered duration, model loading, rig handoff, capture and PNG export times,
-PNG paths, and errors. Capture time also has separate timers for the bridge
-request, waiting for the matched files, and acknowledging the completed shot.
-The file wait also records when color became ready and how long the depth
-pass took to become available afterward.
-By default, Rebirth saves only the portrait square in the color screenshot.
-The engine renders the full viewport before saving the crop. rePoser uses
-the matching region of the full depth pass. Append `--full-frame` to save the
-full color screenshot and crop it during export.
-To benchmark compositing separately
-with a recorded color PNG and matching depth HDR, use
-`--portrait-demo-replay COLOR_PNG DEPTH_HDR OUTPUT_DIRECTORY`.
+`benchmark.json` records pose selection, artwork export, lighting, capture
+and bake timings, and any errors. PNG export and baking run on background
+threads inside Rebirth while the capture bridge prepares the next outfit.
 
 ### Customize startup portraits
 
@@ -96,11 +54,10 @@ Create `End/Mods/retroFITS-portraits.json` in the Rebirth installation:
 ```json
 {
   "lighting": "cool_rim",
-  "poseDirectory": "D:/Portrait Poses",
   "poses": {
     "tifa": "reference",
     "cloud": "random",
-    "aerith": "My Portrait Pose.tsv"
+    "aerith": "rosy.tsv"
   }
 }
 ```
@@ -108,11 +65,9 @@ Create `End/Mods/retroFITS-portraits.json` in the Rebirth installation:
 Lighting presets are `vanilla` (default), `soft`, `neutral`, `gold`,
 `gold_bright`, `blue_daylight`, `amber_softbox`, `cool_rim`, and `side`.
 The gold presets require the stock night LUT or the RetroFITSNightGrade asset.
-Each character uses a random compatible saved pose by default. Use
+Each character uses a random bundled pose by default. Use
 `reference` for the reference pose or enter the exact filename, including its
-extension, from that character's pose folder under
-`%LOCALAPPDATA%/retroFITS/Portraits/Poses`. Omit `poseDirectory` to use that default,
-or point it at an existing pose library. The pose files can be used directly.
+extension, from that character's folder in the [bundled library](headless/data/poses).
 The character keys are `cloud`,
 `barret`, `tifa`, `aerith`, `redXIII`, `yuffie`, and `caitSith`.
 The benchmark records the lighting preset and selected saved pose for each capture.

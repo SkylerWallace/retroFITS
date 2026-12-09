@@ -3003,40 +3003,40 @@ HANDLE generatedPortraitWorker = nullptr;
 bool ignoreIncludedPortraits = false;
 bool capturePortraitVariants = false;
 
+extern "C" unsigned retrofits_generate_portraits(const wchar_t* game, std::size_t gameLength,
+                                                  const wchar_t* output, std::size_t outputLength);
+
+struct PortraitWorkerPaths {
+    std::wstring game;
+    std::wstring output;
+};
+
+DWORD WINAPI GeneratePortraits(void* context) {
+    auto* paths = static_cast<PortraitWorkerPaths*>(context);
+    const auto result = retrofits_generate_portraits(paths->game.data(), paths->game.size(),
+                                                     paths->output.data(), paths->output.size());
+    delete paths;
+    if (result != 0) Log("Portrait generation failed. See the portrait run log.\r\n");
+    return result;
+}
+
 void StartPortraitWorker(const std::filesystem::path& end) {
     namespace fs = std::filesystem;
     const auto catalog = end / L"Mods" / L".retrofits-portrait-demo.json";
     if (!fs::is_regular_file(catalog)) return;
-    const auto resource = FindResourceW(retrofitsModule, L"PORTRAIT_WORKER", MAKEINTRESOURCEW(10));
-    const auto data = resource ? LockResource(LoadResource(retrofitsModule, resource)) : nullptr;
-    if (!data) throw std::runtime_error("Embedded portrait worker is unavailable");
-
     wchar_t local[MAX_PATH]{};
     const auto length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, ARRAYSIZE(local));
     if (!length || length >= ARRAYSIZE(local)) throw std::runtime_error("LOCALAPPDATA is unavailable");
     const auto home = fs::path(local) / L"retroFITS" / L"Portraits";
     const auto run = home / (std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
     fs::create_directories(run);
-    const auto worker = run / L"retrofits-portraits.exe";
-    std::ofstream output(worker, std::ios::binary);
-    output.write(static_cast<const char*>(data), SizeofResource(retrofitsModule, resource));
-    output.close();
-    if (!output) throw std::runtime_error("Could not extract the embedded portrait worker");
-
-    const auto quote = [](const fs::path& path) { return L"\"" + path.wstring() + L"\""; };
-    auto command = quote(worker) + L" --portrait-demo " + quote(end.parent_path()) + L" " +
-        quote(catalog) + L" " + quote(home / L"Poses") + L" " + quote(run) +
-        L" --half-refill --bake-templates --wait-for-startup";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(worker.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                        nullptr, nullptr, &startup, &process)) {
-        throw std::runtime_error("Could not start the embedded portrait worker");
+    auto* paths = new PortraitWorkerPaths{end.parent_path().wstring(), run.wstring()};
+    generatedPortraitWorker = CreateThread(nullptr, 0, GeneratePortraits, paths, 0, nullptr);
+    if (!generatedPortraitWorker) {
+        delete paths;
+        throw std::runtime_error("Could not start the portrait capture thread");
     }
-    CloseHandle(process.hThread);
-    generatedPortraitWorker = process.hProcess;
-    Log("Started the embedded portrait worker\r\n");
+    Log("Started the in-process portrait capture thread\r\n");
 }
 
 std::vector<std::string> MountGeneratedPortraits(const std::filesystem::path& end) {

@@ -2,6 +2,10 @@
 name = "retrofits-portraits"
 version = "0.1.0"
 edition = "2024"
+autobins = false
+
+[lib]
+crate-type = ["staticlib"]
 
 [dependencies]
 cityhasher = "0.1"

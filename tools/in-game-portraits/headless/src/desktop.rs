@@ -7,6 +7,20 @@ use std::{
 #[path = "desktop_windows.rs"]
 mod windows;
 pub use windows::*;
+include!(concat!(env!("OUT_DIR"), "/default_poses.rs"));
+
+pub fn unpack_default_poses(output: &Path) -> io::Result<tempfile::TempDir> {
+    let directory = tempfile::Builder::new()
+        .prefix("bundled-poses-")
+        .tempdir_in(output)?;
+    for (name, data) in DEFAULT_POSES {
+        let path = directory.path().join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, data)?;
+    }
+    Ok(directory)
+}
+
 #[derive(Clone)]
 pub struct Desktop;
 pub fn now_ms() -> u128 {
@@ -111,4 +125,62 @@ pub fn stage_pose(source: &Path, target: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_poses_can_be_selected_and_staged() {
+        let output = tempfile::tempdir().unwrap();
+        let library = unpack_default_poses(output.path()).unwrap();
+        for (folder, character) in [
+            ("cloud", "PC0000"),
+            ("barret", "PC0001"),
+            ("tifa", "PC0002"),
+            ("aerith", "PC0003"),
+            ("red", "PC0004"),
+            ("yuffie", "PC0005"),
+            ("cait", "PC0007"),
+            ("zack", "PC0009"),
+            ("sephiroth", "PC0010"),
+            ("vincent", "PC0011"),
+            ("cid", "PC0012"),
+        ] {
+            let poses = saved_poses(&library.path().join(folder), character);
+            let bundled_count = DEFAULT_POSES
+                .iter()
+                .filter(|(name, _)| {
+                    name.split_once('/').is_some_and(|(owner, file)| {
+                        owner == folder && !file.ends_with(".metadata.tsv")
+                    })
+                })
+                .count();
+            assert_eq!(
+                poses.len(),
+                bundled_count,
+                "Unusable bundled poses for {folder}"
+            );
+            assert!(
+                !poses.is_empty(),
+                "Missing default pose choices for {folder}"
+            );
+            for pose in poses {
+                let staged = tempfile::tempdir_in(output.path()).unwrap();
+                let target = staged.path().join("pose.tsv");
+                stage_pose(&pose.path, &target).unwrap();
+                let text = fs::read_to_string(&target).unwrap();
+                assert_eq!(text.lines().next(), Some(crate::uuu_pose::TSV_HEADER));
+                assert!(text.lines().count() > 1);
+                let metadata = sidecar(&pose.path, ".metadata.tsv");
+                if metadata.is_file() {
+                    assert_eq!(
+                        fs::read(sidecar(&target, ".metadata.tsv")).unwrap(),
+                        fs::read(metadata).unwrap()
+                    );
+                }
+            }
+        }
+    }
 }

@@ -11,10 +11,7 @@ use std::{
     fs,
     hash::{BuildHasher, RandomState},
     io::Write,
-    num::NonZeroUsize,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::{ChildStdin, Command, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -38,7 +35,7 @@ type ExportWorker = thread::JoinHandle<std::result::Result<(String, f64), String
 fn finish_export(
     report: &mut Value,
     pending: &mut Option<(usize, ExportWorker)>,
-    bake_input: &mut Option<ChildStdin>,
+    bake_input: &Option<mpsc::Sender<Value>>,
 ) {
     if let Some((index, worker)) = pending.take() {
         let row = &mut report["outfits"][index];
@@ -56,10 +53,7 @@ fn finish_export(
                 }
                 if row["error"].is_null() {
                     if let Some(input) = bake_input {
-                        let result = serde_json::to_writer(&mut *input, row)
-                            .map_err(std::io::Error::other)
-                            .and_then(|()| input.write_all(b"\n"));
-                        if let Err(error) = result {
+                        if let Err(error) = input.send(row.clone()) {
                             row["bakeError"] = json!(error.to_string());
                         }
                     }
@@ -69,43 +63,6 @@ fn finish_export(
             Err(_) => row["error"] = json!("The PNG export worker stopped unexpectedly."),
         }
     }
-}
-
-pub fn replay(args: &[PathBuf]) -> Result<()> {
-    let [color, depth, output] = args else {
-        return Err(
-            "Usage: retrofits-portraits --portrait-demo-replay COLOR_PNG DEPTH_HDR OUTPUT_DIRECTORY".into(),
-        );
-    };
-    fs::create_dir_all(output)?;
-    let capture = Capture {
-        portrait: true,
-        transparent: true,
-        ..Capture::default()
-    };
-    let mut seconds = Vec::new();
-    for index in 1..=5 {
-        let start = Instant::now();
-        capture::save(
-            color,
-            depth,
-            None,
-            &output.join(format!("replay-{index}.png")),
-            &capture,
-            false,
-        )?;
-        seconds.push(start.elapsed().as_secs_f64());
-    }
-    fs::write(
-        output.join("benchmark.json"),
-        serde_json::to_vec_pretty(&json!({
-            "mode": "recorded color and depth, composite and PNG write only",
-            "color": color,
-            "depth": depth,
-            "seconds": seconds,
-        }))?,
-    )?;
-    Ok(())
 }
 
 fn request(
@@ -146,44 +103,17 @@ fn request_with_reply(
     Err(format!("Rebirth timed out on {action}.").into())
 }
 
-pub fn run(args: &[PathBuf]) -> Result<()> {
-    let [game, manifest, poses, output, flags @ ..] = args else {
-        return Err(
-            "Usage: retrofits-portraits --portrait-demo GAME_ROOT CATALOG_JSON POSES_DIRECTORY OUTPUT_DIRECTORY [--full-frame] [--conveyor | --half-refill] [--batch-size=N] [--show-models] [--bake-templates]".into(),
-        );
-    };
-    let mut crop_region = true;
-    let mut staging = Staging {
+pub fn run(game: &Path, output: &Path) -> Result<()> {
+    let manifest = game.join("End/Mods/.retrofits-portrait-demo.json");
+    let crop_region = true;
+    let staging = Staging {
         size: DEFAULT_BATCH_SIZE,
         conveyor: false,
-        half_refill: false,
+        half_refill: true,
         show_models: false,
-        bake_templates: false,
-        wait_for_startup: false,
+        bake_templates: true,
+        wait_for_startup: true,
     };
-    for flag in flags {
-        match flag.to_str() {
-            Some("--full-frame") => crop_region = false,
-            Some("--crop-region") => crop_region = true,
-            Some("--conveyor") => staging.conveyor = true,
-            Some("--half-refill") => staging.half_refill = true,
-            Some("--show-models") => staging.show_models = true,
-            Some("--bake-templates") => staging.bake_templates = true,
-            Some("--wait-for-startup") => staging.wait_for_startup = true,
-            Some(flag) if flag.starts_with("--batch-size=") => {
-                staging.size = flag["--batch-size=".len()..]
-                    .parse::<NonZeroUsize>()
-                    .map_err(|_| "Batch size must be a positive integer.")?
-                    .get();
-            }
-            _ => return Err(format!("Unknown portrait demo option {}", flag.display()).into()),
-        }
-    }
-    if staging.half_refill && (staging.conveyor || staging.size != 8) {
-        return Err(
-            "--half-refill requires eight slots and cannot be combined with --conveyor.".into(),
-        );
-    }
     fs::create_dir_all(output)?;
     let started = Instant::now();
     let mods = game.join("End").join("Mods");
@@ -202,15 +132,7 @@ pub fn run(args: &[PathBuf]) -> Result<()> {
     });
     report["residentModelTarget"] = json!(staging.size);
     report["coverEnabled"] = json!(!staging.show_models);
-    let result = generate(
-        game,
-        manifest,
-        poses,
-        output,
-        crop_region,
-        staging,
-        &mut report,
-    );
+    let result = generate(game, &manifest, output, crop_region, staging, &mut report);
     report["totalSeconds"] = json!(started.elapsed().as_secs_f64());
     if let Err(error) = &result {
         report["error"] = json!(error.to_string());
@@ -228,7 +150,6 @@ pub fn run(args: &[PathBuf]) -> Result<()> {
 fn generate(
     game: &Path,
     manifest: &Path,
-    poses: &Path,
     output: &Path,
     crop_region: bool,
     staging: Staging,
@@ -293,16 +214,9 @@ fn generate(
         ("yuffie", "yuffie", "PC0005"),
         ("caitSith", "cait", "PC0007"),
     ];
-    let poses = match settings.get("poseDirectory") {
-        None => poses,
-        Some(value) => {
-            let path = Path::new(value.as_str().ok_or("poseDirectory must be a string.")?);
-            if !path.is_absolute() || !path.is_dir() {
-                return Err("poseDirectory must be an existing absolute directory.".into());
-            }
-            path
-        }
-    };
+    let library = desktop::unpack_default_poses(output)?;
+    let poses = library.path();
+    report["poseSource"] = json!("bundled");
     let choices: Vec<_> = characters
         .iter()
         .map(|(character, folder, mesh)| {
@@ -391,22 +305,31 @@ fn generate(
     let covered = Instant::now();
     let desktop = Desktop;
     let mut pending = None;
-    let mut baker = if staging.bake_templates {
-        let log = fs::File::create(output.join("bake.log"))?;
-        Some(
-            Command::new(std::env::current_exe()?)
-                .arg("--portrait-template-worker")
-                .arg(game)
-                .stdin(Stdio::piped())
-                .stdout(log.try_clone()?)
-                .stderr(log)
-                .creation_flags(0x0800_0000)
-                .spawn()?,
-        )
+    let (bake_input, baker) = if staging.bake_templates {
+        let mut log = fs::File::create(output.join("bake.log"))?;
+        let (input, jobs) = mpsc::channel();
+        let game = game.to_owned();
+        let baker = thread::Builder::new()
+            .name("retroFITS portrait baker".into())
+            .spawn(move || {
+                let mut failed = false;
+                for job in jobs {
+                    match crate::portrait_bank::bake(&game, &job) {
+                        Ok(path) => {
+                            let _ = writeln!(log, "Installed {}: {path}", job["asset"]);
+                        }
+                        Err(error) => {
+                            failed = true;
+                            let _ = writeln!(log, "Failed to bake {}: {error}", job["asset"]);
+                        }
+                    }
+                }
+                !failed
+            })?;
+        (Some(input), Some(baker))
     } else {
-        None
+        (None, None)
     };
-    let mut bake_input = baker.as_mut().and_then(|child| child.stdin.take());
     let update_progress = |report: &Value, pending: &Option<(usize, ExportWorker)>| {
         if !staging.show_models {
             let outfits = report["outfits"].as_array().unwrap();
@@ -488,6 +411,7 @@ fn generate(
                 staged.pop_front()
             {
                 let start = Instant::now();
+                let pose = pose.map(|path| path.strip_prefix(poses).unwrap_or(path));
                 let mut row = json!({ "name": outfit["name"], "mesh": outfit["mesh"],
                         "pose": if used_reference { None } else { pose },
                         "profile": outfit["profile"], "character": outfit["character"], "asset": outfit["asset"],
@@ -549,7 +473,7 @@ fn generate(
                     )?;
                     row["captureRequestSeconds"] = json!(shot_start.elapsed().as_secs_f64());
                     let wait_start = Instant::now();
-                    finish_export(report, &mut pending, &mut bake_input);
+                    finish_export(report, &mut pending, &bake_input);
                     update_progress(report, &pending);
                     let (matched, ready) = mpsc::channel();
                     let scripts = bridge.folder().to_owned();
@@ -675,7 +599,7 @@ fn generate(
     }
     report["activeSeconds"] = json!(covered.elapsed().as_secs_f64());
     let drain = Instant::now();
-    finish_export(report, &mut pending, &mut bake_input);
+    finish_export(report, &mut pending, &bake_input);
     update_progress(report, &pending);
     report["exportDrainSeconds"] = json!(drain.elapsed().as_secs_f64());
     if !staging.show_models {
@@ -683,11 +607,11 @@ fn generate(
     }
     drop(cover);
     drop(bake_input);
-    if let Some(mut baker) = baker {
+    if let Some(baker) = baker {
         let drain = Instant::now();
-        let status = baker.wait()?;
+        let success = baker.join().unwrap_or(false);
         report["bakeDrainSeconds"] = json!(drain.elapsed().as_secs_f64());
-        if !status.success()
+        if !success
             || report["outfits"]
                 .as_array()
                 .unwrap()

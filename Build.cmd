@@ -18,6 +18,7 @@ if not exist "%RETROFITS_UE4SS_BUNDLE%" (
     exit /b 1
 )
 for %%I in ("%RETROFITS_UE4SS_BUNDLE%") do set "RETROFITS_UE4SS_BUNDLE=%%~fI"
+set "RUSTFLAGS=%RUSTFLAGS% -C target-feature=+crt-static"
 cargo build --release --locked --manifest-path "tools\in-game-portraits\headless\Cargo.toml" --target-dir "build\portrait-target"
 if errorlevel 1 exit /b 1
 rc /nologo /fo "build\retroFITS.res" "src\retroFITS.rc"
@@ -33,7 +34,9 @@ cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /wd4191 /LD ^
     ..\src\retroFITS.cpp ..\src\CustomModelImport.cpp ..\src\DresscodeCatalog.cpp ^
     ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp ^
     ..\src\AddressMap.cpp ..\src\third_party\rebirth_addr\rebirth_addr.cpp retroFITS.res %RETROFITS_STOCK_RESOURCE% ^
-    /link bcrypt.lib runtimeobject.lib user32.lib windowsapp.lib /OUT:D3DCompiler_43.dll /IMPLIB:D3DCompiler_43.lib
+    /link portrait-target\release\retrofits_portraits.lib bcrypt.lib runtimeobject.lib user32.lib windowsapp.lib ^
+    advapi32.lib gdi32.lib kernel32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib ^
+    /OUT:D3DCompiler_43.dll /IMPLIB:D3DCompiler_43.lib
 set "RETROFITS_RESULT=%errorlevel%"
 popd
 exit /b %RETROFITS_RESULT%

@@ -1,6 +1,6 @@
 # Headless portrait worker
 
-`Build.cmd` builds this Rust crate and embeds the resulting worker in the
+`Build.cmd` builds this Rust crate as a static library and links it into the
 retroFITS DLL. Supply a compatible UE4SS runtime ZIP when building from
 source. Set `RETROFITS_UE4SS_BUNDLE` to its absolute path or place it at
 `build/retrofits-ue4ss.zip`. At the ZIP root, include `UE4SS.dll`,
@@ -19,6 +19,16 @@ Git revision `c0a8d4c`. The archive SHA-256 is
 The initial import came from rePoser at
 `bc7383eaeffc1532808d8a261225a3f90b057987` with the tested portrait changes
 from the local working tree. Both projects can build independently.
+
+Add default poses to `data/poses/<character>` and rebuild to embed them.
+Use `aerith`, `barret`, `cait`, `cloud`, `red`, `tifa`, or `yuffie` for
+the folder name. Include the pose file and, if present, its
+`<filename>.metadata.tsv` animation sidecar. Convert UUU exports to
+component-space pose TSVs before adding them to the library. Thumbnails and
+scene settings are excluded.
+
+The bundled library also contains poses for Cid, Sephiroth, Vincent, and Zack.
+Startup capture selects poses for characters supported by the FITS outfit catalog.
 
 | Files | Update guidance |
 | --- | --- |

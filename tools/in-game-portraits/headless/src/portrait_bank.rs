@@ -2,8 +2,8 @@ use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 use std::{
     fs,
-    io::{self, BufRead},
-    path::{Path, PathBuf},
+    io,
+    path::Path,
 };
 use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MoveFileExW};
 
@@ -218,54 +218,47 @@ fn publish_profile(profiles: &Path, job: &Value, portrait: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn run(args: &[PathBuf]) -> Result<()> {
-    let [game] = args else {
-        return Err("Expected the Rebirth game directory".into());
-    };
+pub fn bake(game: &Path, job: &Value) -> Result<String> {
     let mods = game.join("End/Mods");
     let cache = game.join("End/.retrocache/portraits");
     let profiles = mods.join(".retroprofiles");
     fs::create_dir_all(&cache)?;
     fs::create_dir_all(&profiles)?;
-    for line in io::stdin().lock().lines() {
-        let job: Value = serde_json::from_str(&line?)?;
-        let png = job["portrait"]
-            .as_str()
-            .ok_or("Missing exported portrait")?;
-        let image = image::ImageReader::open(png)?.decode()?.into_rgba8();
-        if !has_visible_color(&image) {
-            return Err(format!("Capture contains an unlit silhouette: {png}").into());
-        }
-        let mut hash = Sha1::new();
-        hash.update(b"portrait-package-v3");
-        for key in ["profile", "character", "name", "asset"] {
-            let field = job[key]
-                .as_str()
-                .filter(|s| key == "name" || !s.is_empty())
-                .ok_or("Missing outfit identity")?;
-            hash.update(field.len().to_le_bytes());
-            hash.update(field);
-        }
-        hash.update(image.as_raw());
-        let digest = format!("{:x}", hash.finalize());
-        let name = format!("RetroFITSGenerated_{}", &digest[..12]);
-        let destination = cache.join(&name);
-        let path = format!("/{name}/Portraits/{OBJECT}.{OBJECT}");
-        if !destination.join("ready").is_file() {
-            if destination.exists() {
-                return Err(format!(
-                    "An incomplete portrait pack exists at {}",
-                    destination.display()
-                )
-                .into());
-            }
-            write_pack(&name, image, &destination)?;
-        }
-        publish_profile(&profiles, &job, &path)?;
-        if !destination.join("ready").exists() {
-            fs::write(destination.join("ready"), [])?;
-        }
-        println!("Installed {}: {path}", job["asset"]);
+    let png = job["portrait"]
+        .as_str()
+        .ok_or("Missing exported portrait")?;
+    let image = image::ImageReader::open(png)?.decode()?.into_rgba8();
+    if !has_visible_color(&image) {
+        return Err(format!("Capture contains an unlit silhouette: {png}").into());
     }
-    Ok(())
+    let mut hash = Sha1::new();
+    hash.update(b"portrait-package-v3");
+    for key in ["profile", "character", "name", "asset"] {
+        let field = job[key]
+            .as_str()
+            .filter(|s| key == "name" || !s.is_empty())
+            .ok_or("Missing outfit identity")?;
+        hash.update(field.len().to_le_bytes());
+        hash.update(field);
+    }
+    hash.update(image.as_raw());
+    let digest = format!("{:x}", hash.finalize());
+    let name = format!("RetroFITSGenerated_{}", &digest[..12]);
+    let destination = cache.join(&name);
+    let path = format!("/{name}/Portraits/{OBJECT}.{OBJECT}");
+    if !destination.join("ready").is_file() {
+        if destination.exists() {
+            return Err(format!(
+                "An incomplete portrait pack exists at {}",
+                destination.display()
+            )
+            .into());
+        }
+        write_pack(&name, image, &destination)?;
+    }
+    publish_profile(&profiles, &job, &path)?;
+    if !destination.join("ready").exists() {
+        fs::write(destination.join("ready"), [])?;
+    }
+    Ok(path)
 }
