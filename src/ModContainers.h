@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mod_containers {
@@ -20,12 +21,13 @@ struct Report {
     std::vector<Bytes> wardrobePackages;
 };
 
-// Reads an unsigned UE4 IoStore mod. If legacy meshes are present, writes a
-// compatible copy into a new output directory. Throws on malformed/unsupported
-// data. The caller supplies the decoder, so the game DLL can reuse its Oodle.
+// Reads an unsigned UE4 IoStore mod. Writes a compatible copy into a new
+// output directory when a mesh needs conversion or a known rig repair.
+// Throws on malformed/unsupported data. The game DLL can supply its Oodle decoder.
 Report Prepare(const std::filesystem::path& tocPath,
                const std::filesystem::path& outputDirectory, Decompress decode,
-               mesh_compatibility::Target target = mesh_compatibility::Target::Rebirth105);
+               mesh_compatibility::Target target = mesh_compatibility::Target::Rebirth105,
+               std::string_view rigRecipe = {});
 Sha256Digest Sha256(const std::filesystem::path& path);
 
 // Apply a version-pinned metadata rewrite. Asset payloads come from the

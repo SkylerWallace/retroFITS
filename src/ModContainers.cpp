@@ -9,10 +9,12 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstring>
 #include <fstream>
 #include <limits>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 
 namespace mod_containers {
@@ -338,6 +340,113 @@ Digest HashFile(const Path& path) {
     return result;
 }
 
+struct BoneList {
+    std::size_t offset{}, count{};
+};
+
+struct RigRepair {
+    std::uint64_t package{};
+    std::size_t size{};
+    Digest digest{};
+    std::size_t boneInfo{}, bindPose{}, nameMap{};
+    BoneList required, active;
+    std::vector<BoneList> sections;
+    std::vector<std::uint16_t> boneIndices;
+};
+
+std::vector<RigRepair> ReadRigRepairs(std::string_view recipe) {
+    if (recipe.empty()) return {};
+    std::istringstream input{std::string(recipe)};
+    std::string format;
+    std::size_t recordCount{};
+    constexpr auto invalid = "Invalid weapon rig recipe";
+    Require(static_cast<bool>(input >> format >> recordCount) && format == "RFRIG1" &&
+            recordCount > 0 && recordCount <= 256, invalid);
+    std::vector<RigRepair> repairs(recordCount);
+    for (auto& repair : repairs) {
+        std::string digest;
+        std::size_t boneCount{}, sectionCount{};
+        Require(static_cast<bool>(input >> std::hex >> repair.package >> std::dec >> repair.size >> digest >>
+                boneCount >> repair.boneInfo >> repair.bindPose >> repair.nameMap >>
+                repair.required.offset >> repair.required.count >> repair.active.offset >> repair.active.count >>
+                sectionCount) && digest.size() == repair.digest.size() * 2 && boneCount > 0 &&
+                boneCount <= 65535 && sectionCount > 0 && sectionCount <= 1024, invalid);
+        for (std::size_t i = 0; i < repair.digest.size(); ++i) {
+            const auto* hex = digest.data() + i * 2;
+            const auto parsed = std::from_chars(hex, hex + 2, repair.digest[i], 16);
+            Require(parsed.ec == std::errc{} && parsed.ptr == hex + 2, invalid);
+        }
+        repair.sections.resize(sectionCount);
+        for (auto& list : repair.sections) {
+            Require(static_cast<bool>(input >> list.offset >> list.count), invalid);
+        }
+        repair.boneIndices.resize(boneCount);
+        std::vector<bool> used(boneCount);
+        for (auto& index : repair.boneIndices) {
+            Require(static_cast<bool>(input >> index) && index < boneCount && !used[index], invalid);
+            used[index] = true;
+        }
+    }
+    Require((input >> std::ws).eof(), invalid);
+    return repairs;
+}
+
+bool ApplyRigRepair(const RigRepair& repair, Bytes& data) {
+    if (repair.size != data.size()) return false;
+    Digest actual{};
+    Require(BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, data.data(), static_cast<ULONG>(data.size()),
+                       actual.data(), static_cast<ULONG>(actual.size())) >= 0,
+            "Could not verify the weapon rig recipe input");
+    if (actual != repair.digest) return false;
+
+    const auto& newIndex = repair.boneIndices;
+    const auto boneCount = newIndex.size();
+    const auto checkList = [&](BoneList list, std::size_t stride) {
+        Require(list.offset >= 4 && list.offset <= data.size() &&
+                list.count <= (data.size() - list.offset) / stride &&
+                Read(data, list.offset - 4, 4) == list.count, "Weapon rig recipe layout mismatch");
+    };
+    checkList({repair.boneInfo, boneCount}, 12);
+    checkList({repair.bindPose, boneCount}, 40);
+    checkList({repair.nameMap, boneCount}, 12);
+    checkList(repair.required, 2);
+    checkList(repair.active, 2);
+    for (const auto section : repair.sections) checkList(section, 2);
+
+    // Copy the original bind transforms. Preserve each section's local slot
+    // order so the vertex weights continue to refer to the same joints.
+    const auto original = data;
+    for (std::size_t old = 0; old < boneCount; ++old) {
+        const auto next = newIndex[old];
+        const auto oldInfo = repair.boneInfo + old * 12;
+        const auto newInfo = repair.boneInfo + next * 12;
+        const auto parent = Read(original, oldInfo + 8, 4);
+        Require((old == 0 && next == 0 && parent == 0xffffffffu) ||
+                (old != 0 && parent < old && newIndex[parent] < next), "Invalid remapped bone hierarchy");
+        Write(data, newInfo, 8, Read(original, oldInfo, 8));
+        Write(data, newInfo + 8, 4, parent == 0xffffffffu ? parent : newIndex.at(parent));
+        std::copy_n(original.data() + repair.bindPose + old * 40, 40,
+                    data.data() + repair.bindPose + next * 40);
+        const auto nameIndex = repair.nameMap + old * 12 + 8;
+        Write(data, nameIndex, 4, newIndex.at(Read(original, nameIndex, 4)));
+    }
+
+    auto remapList = [&](BoneList list, bool sort) {
+        std::vector<std::uint16_t> indices(list.count);
+        for (std::size_t i = 0; i < list.count; ++i) {
+            indices[i] = newIndex.at(Read(original, list.offset + i * 2, 2));
+        }
+        if (sort) std::sort(indices.begin(), indices.end());
+        for (std::size_t i = 0; i < list.count; ++i) {
+            Write(data, list.offset + i * 2, 2, indices[i]);
+        }
+    };
+    remapList(repair.required, true);
+    remapList(repair.active, true);
+    for (const auto section : repair.sections) remapList(section, false);
+    return true;
+}
+
 } // namespace
 
 Sha256Digest Sha256(const Path& path) {
@@ -406,8 +515,9 @@ void PrepareStockFit(const Path& tocPath, const Path& recipe, const Path& output
 }
 
 Report Prepare(const Path& tocPath, const Path& outputDirectory, Decompress decode,
-               mesh_compatibility::Target target) {
+               mesh_compatibility::Target target, std::string_view rigRecipe) {
     Container source(tocPath);
+    const auto repairs = ReadRigRepairs(rigRecipe);
     Report report;
     std::map<std::size_t, Bytes> modified;
     std::map<std::uint64_t, std::int64_t> changes;
@@ -445,12 +555,17 @@ Report Prepare(const Path& tocPath, const Path& outputDirectory, Decompress deco
             report.characterRegistrations.push_back(std::move(data));
             continue;
         }
+        const auto originalSize = data.size();
+        const bool repaired = std::any_of(repairs.begin(), repairs.end(), [&](const RigRepair& repair) {
+            return repair.package == chunk.id && ApplyRigRepair(repair, data);
+        });
         Bytes converted;
         const auto result = mesh_compatibility::ConvertPackage(data, converted, target);
         Require(result != mesh_compatibility::Result::Unsupported, "Unsupported skeletal mesh layout");
-        if (result == mesh_compatibility::Result::Converted) {
+        if (result == mesh_compatibility::Result::Converted || repaired) {
+            if (result == mesh_compatibility::Result::Unchanged) converted = std::move(data);
             changes.emplace(chunk.id, static_cast<std::int64_t>(converted.size()) -
-                                      static_cast<std::int64_t>(data.size()));
+                                      static_cast<std::int64_t>(originalSize));
             modified.emplace(i, std::move(converted));
             ++report.convertedMeshes;
         }

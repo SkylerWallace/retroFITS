@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <string_view>
 #include <vector>
 
 namespace custom_model_import {
@@ -13,6 +14,7 @@ struct ImportedContainer {
     std::filesystem::path tocPath;
     std::size_t convertedMeshes;
     std::vector<dresscode_catalog::Outfit> outfits;
+    std::vector<dresscode_catalog::Weapon> weapons;
 };
 
 // Call after Rebirth has initialized, outside of DllMain. This prepares a
@@ -20,7 +22,7 @@ struct ImportedContainer {
 // The target must be the running Steam build. Mounting is a separate step.
 ImportedContainer Prepare(const std::filesystem::path& tocPath,
                           const std::filesystem::path& outputDirectory,
-                          mesh_compatibility::Target target);
+                          mesh_compatibility::Target target, std::string_view rigRecipe = {});
 void PrepareStockFitRebirth105(const std::filesystem::path& tocPath,
                               const std::filesystem::path& recipe,
                               const std::filesystem::path& outputDirectory);
@@ -37,6 +39,8 @@ void BindNativePackageFunctionsRebirth105(MountPakFunction mount, LoadObjectFunc
 bool MountPakRebirth105(void* platform, const wchar_t* pak, unsigned priority,
                         const wchar_t* mountPoint, bool useIoStore);
 void* LoadRebirth105(const dresscode_catalog::Outfit& outfit);
+void* LoadMesh(const std::string& path, mesh_compatibility::Target target);
+void* LoadNativeClass(const wchar_t* path, mesh_compatibility::Target target);
 
 struct Appearance {
     void* mesh = nullptr;

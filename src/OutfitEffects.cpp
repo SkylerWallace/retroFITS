@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 namespace outfit_effects {
@@ -425,28 +426,32 @@ void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& 
             "FIT progression exceeds maximum rank for starting rarity");
 }
 
+JsonObject ReadProfile(const fs::path& path) {
+    const auto size = fs::file_size(path);
+    Require(size <= kMaxFileBytes, "sidecar exceeds 256 KiB");
+    std::ifstream input(path, std::ios::binary);
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    Require(static_cast<bool>(input.read(bytes.data(), bytes.size())), "could not read file");
+    std::string_view json(bytes);
+    if (json.substr(0, 3) == "\xef\xbb\xbf") json.remove_prefix(3);
+    const hstring className{name_of<JsonObject>()};
+    IJsonObjectStatics factory{nullptr};
+    check_hresult(RoGetActivationFactory(static_cast<HSTRING>(get_abi(className)),
+        guid_of<IJsonObjectStatics>(), put_abi(factory)));
+    JsonObject file = factory.Parse(to_hstring(json));
+    CheckKeys(file, L"$schema", L"schemaVersion", L"outfits", L"weaponSkins");
+    Require(file.GetNamedNumber(L"schemaVersion") == 1, "schemaVersion must be 1");
+    Require(file.HasKey(L"outfits") || file.HasKey(L"weaponSkins"), "expected outfits or weaponSkins");
+    return file;
+}
+
 void ReadLayer(const fs::path& path, std::vector<dresscode_catalog::Outfit>& outfits,
                std::vector<Effects>& effective, bool author, void (*log)(const char*)) {
     try {
-        if (!fs::exists(path)) {
-            return;
-        }
-        const auto size = fs::file_size(path);
-        Require(size <= kMaxFileBytes, "sidecar exceeds 256 KiB");
-        std::ifstream input(path, std::ios::binary);
-        std::string bytes(static_cast<std::size_t>(size), '\0');
-        Require(static_cast<bool>(input.read(bytes.data(), bytes.size())), "could not read file");
-        std::string_view json(bytes);
-        if (json.substr(0, 3) == "\xef\xbb\xbf") {
-            json.remove_prefix(3);
-        }
-        const hstring className{name_of<JsonObject>()};
-        IJsonObjectStatics factory{nullptr};
-        check_hresult(RoGetActivationFactory(static_cast<HSTRING>(get_abi(className)),
-            guid_of<IJsonObjectStatics>(), put_abi(factory)));
-        JsonObject file = factory.Parse(to_hstring(json));
-        CheckKeys(file, L"$schema", L"schemaVersion", L"outfits");
-        Require(file.GetNamedNumber(L"schemaVersion") == 1, "schemaVersion must be 1");
+        if (!fs::exists(path)) return;
+        const auto file = ReadProfile(path);
+        Require(author || !file.HasKey(L"weaponSkins"), "weaponSkins requires an author sidecar");
+        if (!file.HasKey(L"outfits")) return;
         auto nextOutfits = outfits;
         auto next = effective;
         std::vector<bool> seen(outfits.size());
@@ -486,6 +491,107 @@ void ReadLayer(const fs::path& path, std::vector<dresscode_catalog::Outfit>& out
     }
 }
 
+}
+
+std::vector<WeaponSkin> LoadWeaponSkins(const fs::path& author, void (*log)(const char*)) {
+    try {
+        if (!fs::is_regular_file(author)) return {};
+        const Apartment apartment;
+        const auto file = ReadProfile(author);
+        if (!file.HasKey(L"weaponSkins")) return {};
+        const auto entries = file.GetNamedArray(L"weaponSkins");
+        Require(entries.Size() <= 256, "weaponSkins exceeds 256 entries");
+        std::vector<WeaponSkin> skins;
+        for (const auto& value : entries) {
+            const auto entry = value.GetObject();
+            CheckKeys(entry, L"id", L"character", L"name", L"mesh", L"baseMeshes");
+            const auto id = Text(entry, L"id", 64);
+            Require(!id.empty() && std::all_of(id.begin(), id.end(), [](wchar_t ch) {
+                return (ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') || ch == L'-' || ch == L'_';
+            }), "invalid weapon skin id");
+            const auto character = Text(entry, L"character", 16);
+            const auto player = std::find(std::begin(kPlayers), std::end(kPlayers), character);
+            Require(player != std::end(kPlayers), "unknown weapon skin character");
+            WeaponSkin skin{static_cast<std::uint8_t>(player - std::begin(kPlayers)), to_string(id),
+                            Text(entry, L"name", 255), AssetPath(entry, L"mesh"), {}};
+            Require(!skin.name.empty(), "weapon skin name must not be empty");
+            Require(std::none_of(skins.begin(), skins.end(), [&](const auto& other) {
+                return other.player == skin.player && other.id == skin.id;
+            }), "duplicate weapon skin id for this character");
+            if (entry.HasKey(L"baseMeshes")) {
+                const auto meshes = entry.GetNamedArray(L"baseMeshes");
+                Require(meshes.Size() && meshes.Size() <= 32, "expected 1 to 32 base weapon mesh names");
+                for (const auto& mesh : meshes) {
+                    auto name = to_string(mesh.GetString());
+                    Require(!name.empty() && name.size() <= 128 &&
+                            std::all_of(name.begin(), name.end(), [](char ch) {
+                        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                               (ch >= '0' && ch <= '9') || ch == '_';
+                    }), "invalid base weapon mesh name");
+                    skin.baseMeshes.push_back(std::move(name));
+                }
+            }
+            skins.push_back(std::move(skin));
+        }
+        return skins;
+    } catch (const hresult_error& error) {
+        log(("Ignored weapon skins in " + author.u8string() + ": " + to_string(error.message()) + "\r\n").c_str());
+    } catch (const std::exception& error) {
+        log(("Ignored weapon skins in " + author.u8string() + ": " + error.what() + "\r\n").c_str());
+    }
+    return {};
+}
+
+std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::Weapon>& weapons,
+                                         std::vector<WeaponSkin> overrides) {
+    // Dresscode authors can use one name for a group and describe each finish separately.
+    const auto finish = [](const std::string& description) -> std::wstring {
+        const auto first = description.find_first_not_of(" \t\r\n");
+        if (first == description.npos) return {};
+        auto text = std::string_view(description).substr(first);
+        text = text.substr(0, text.find_last_not_of(" \t\r\n.") + 1);
+        if (text.size() <= 28 && text.find_first_of(".\r\n") == text.npos) {
+            return to_hstring(text).c_str();
+        }
+        constexpr std::string_view colors[] = {
+            "PURPLE", "BLUE", "RED", "GREEN", "ORANGE", "YELLOW", "WHITE", "BLACK", "PINK", "CYAN",
+        };
+        const auto sentence = text.substr(0, text.find('.'));
+        const auto word = [&](std::string_view color) {
+            const auto pos = sentence.find(color);
+            return pos != sentence.npos && (pos == 0 || sentence[pos - 1] == ' ') &&
+                (pos + color.size() == sentence.size() || sentence[pos + color.size()] == ' ');
+        };
+        const auto match = std::find_if(std::begin(colors), std::end(colors), word);
+        if (match == std::end(colors)) return {};
+        std::wstring label(match->begin(), match->end());
+        for (auto it = label.begin() + 1; it != label.end(); ++it) *it += L'a' - L'A';
+        return label;
+    };
+    std::map<std::pair<std::uint8_t, std::wstring>, unsigned> nameCounts;
+    for (const auto& weapon : weapons) {
+        if (std::any_of(overrides.begin(), overrides.end(), [&](const auto& skin) {
+                return skin.player == weapon.player && _stricmp(skin.mesh.c_str(), weapon.meshPath.c_str()) == 0;
+            })) {
+            continue;
+        }
+        auto name = std::wstring(to_hstring(weapon.name).c_str());
+        const auto variants = std::count_if(weapons.begin(), weapons.end(), [&](const auto& entry) {
+            return entry.player == weapon.player && entry.name == weapon.name;
+        });
+        if (variants > 1) {
+            const auto label = finish(weapon.description);
+            if (!label.empty()) name += L" (" + label + L")";
+        }
+        const auto ordinal = ++nameCounts[{weapon.player, name}];
+        if (ordinal > 1) name += L" (" + std::to_wstring(ordinal) + L")";
+        auto id = weapon.meshPath;
+        for (auto& ch : id) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        overrides.push_back({weapon.player, std::move(id), std::move(name), weapon.meshPath, {}});
+    }
+    return overrides;
 }
 
 std::vector<FamilyRow> GroupVariants(const std::vector<dresscode_catalog::Outfit>& outfits,

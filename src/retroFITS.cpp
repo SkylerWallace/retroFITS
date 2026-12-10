@@ -46,7 +46,7 @@ constexpr wchar_t kDefaultOutfit[] = L"Default Outfit";
 
 std::byte* game;
 
-const EquipmentRuntime* equipmentRuntime = &kEquipment105;
+bool legacyRuntime = false;
 
 // UE4 FString and TArray are borrowed for calls that copy their input.
 template<class T>
@@ -68,12 +68,8 @@ T ImageAt(std::size_t rva) {
 }
 
 template<class T>
-T At(std::size_t binding) {
-    return ImageAt<T>(MapRva(binding));
-}
-
-const FitNativeBindings& FitBindings() {
-    return equipmentRuntime == &kEquipment104 ? kFitNative104 : kFitNative105;
+T At(Binding binding) {
+    return reinterpret_cast<T>(RequireBinding(binding));
 }
 
 using ObjectSetter = void(*)(void*, void*);
@@ -215,82 +211,82 @@ struct NamedNativeCall {
     std::size_t branchOffset;
     std::array<std::uint8_t, 13> argumentBytes;
     std::array<std::uint8_t, 3> returnBytes;
-    std::size_t (*fallback)();
+    Binding (*fallback)();
     std::size_t calleeOffset;
     std::array<std::uint8_t, 5> calleeBytes;
     std::size_t branchOffset104{};
     std::array<NativeBranch, 11> hops{};
     std::size_t pointerTableOffset{};
-    std::size_t expectedTarget104{};
+    Binding expectedTarget104{};
 };
 
 constexpr NamedNativeCall kNamedPlaceMenuActor{
     "K2_SetActorLocationAndRotation", 0x27E,
     {0x44, 0x24, 0x70, 0x89, 0x44, 0x24, 0x78, 0x4C, 0x89, 0x7C, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x9C},
-    [] { return FitBindings().placeMenuActor.rva; },
+    [] { return Binding::placeMenuActor; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedRemoveMenuActor{
     "DestroyActorBP", 0x70,
     {0x8B, 0x4C, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return FitBindings().removeMenuActor.rva; },
+    [] { return Binding::removeMenuActor; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedRequestFieldUpdate{
     "StartPlayerStream", 0x67,
     {0x8A, 0x4C, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return FitBindings().requestFieldUpdate.rva; },
+    [] { return Binding::requestFieldUpdate; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedGetFieldPlayer{
     "GetPartyLeaderType", 0x1F,
     {0xD8, 0x48, 0x39, 0x42, 0x20, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x42, 0x20, 0xE8}, {0x88, 0x03, 0x48},
-    [] { return FitBindings().getFieldPlayer.rva; },
+    [] { return Binding::getFieldPlayer; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedRefreshItems{
     "RefreshItems", 0x1E,
     {0x20, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x42, 0x20, 0x48, 0x83, 0xC4, 0x28, 0xE9}, {},
-    [] { return equipmentRuntime->refreshCategories.target; },
+    [] { return kEquipment.refreshCategories.target; },
     13, {0x48, 0x8B, 0x89, 0xC8, 0x08},
 };
 
 constexpr NamedNativeCall kNamedSetItemCount{
     "SetItemCount", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->setItemCount; },
+    [] { return kEquipment.setItemCount; },
     13, {0x89, 0x91, 0x38, 0x08, 0x00},
 };
 
 constexpr NamedNativeCall kNamedSetDesiredCount{
     "SetDesiredCount", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->setVisibleRows; },
+    [] { return kEquipment.setVisibleRows; },
     0, {0x48, 0x8B, 0x81, 0xC8, 0x08},
 };
 
 constexpr NamedNativeCall kNamedSetVariableItemSize{
     "SetHasVariableSizeItem", 0x74,
     {0x48, 0x39, 0x7B, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->setScrollEnabled; },
+    [] { return kEquipment.setScrollEnabled; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSetRenderOpacity{
     "SetRenderOpacity", 0x79,
     {0x10, 0x4C, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->setWidgetOpacity; },
+    [] { return kEquipment.setWidgetOpacity; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSetCanvasOffsets{
     "SetOffsets", 0x84,
     {0x8B, 0xCE, 0x48, 0x01, 0x7B, 0x20, 0xC5, 0xF8, 0x11, 0x44, 0x24, 0x30, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::setCanvasOffsets : steam105::setCanvasOffsets; },
+    [] { return Binding::setCanvasOffsets; },
     22, {0x48, 0x8B, 0x49, 0x70, 0x48},
 };
 
@@ -298,482 +294,482 @@ constexpr NamedNativeCall kNamedSetCanvasOffsets{
 constexpr NamedNativeCall kNamedGetWidgetVisibility{
     "GetVisibility", 0x1F,
     {0xD8, 0x48, 0x39, 0x42, 0x20, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x42, 0x20, 0xE8}, {0x88, 0x03, 0x48},
-    [] { return steam105::getWidgetVisibility; },
+    [] { return Binding::getWidgetVisibility; },
     0, {},
     0, {}, 0,
-    steam104::getWidgetVisibility,
+    Binding::getWidgetVisibility,
 };
 
 constexpr NamedNativeCall kNamedGetListRow{
     "GetChildAt", 0x13F,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getListRow; },
-    1, {0x89, 0x5C, 0x24, 0x10, 0x48}, 0, {}, 0, steam104::getListRow,
+    [] { return Binding::getListRow; },
+    1, {0x89, 0x5C, 0x24, 0x10, 0x48}, 0, {}, 0, Binding::getListRow,
 };
 
 constexpr NamedNativeCall kNamedSetCanvasLayer{
     "SetZOrder", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::setCanvasLayer; },
-    16, {0x48, 0x8B, 0x49, 0x70, 0x48}, 0, {}, 0, steam104::setCanvasLayer,
+    [] { return Binding::setCanvasLayer; },
+    16, {0x48, 0x8B, 0x49, 0x70, 0x48}, 0, {}, 0, Binding::setCanvasLayer,
 };
 
 constexpr NamedNativeCall kNamedGetSlateScrollEnd{
     "GetScrollOffsetOfEnd", 0x2B,
     {0x48, 0x8B, 0x89, 0x70, 0x08, 0x00, 0x00, 0x48, 0x85, 0xC9, 0x74, 0x07, 0xE8}, {0xEB, 0x04, 0xC5},
-    [] { return steam105::getSlateScrollEnd; },
+    [] { return Binding::getSlateScrollEnd; },
     0, {},
     0, {}, 0,
-    steam104::getSlateScrollEnd,
+    Binding::getSlateScrollEnd,
 };
 
 constexpr NamedNativeCall kNamedSetSlateScrollOffset{
     "SetScrollOffset", 0x85,
     {0xFA, 0x11, 0x8F, 0x68, 0x08, 0x00, 0x00, 0x48, 0x85, 0xC9, 0x74, 0x05, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::setSlateScrollOffset; },
+    [] { return Binding::setSlateScrollOffset; },
     0, {},
     0, {}, 0,
-    steam104::setSlateScrollOffset,
+    Binding::setSlateScrollOffset,
 };
 
 constexpr NamedNativeCall kNamedSetPickerScrollOffset{
     "SetScrollOffset", 0xBF,
     {0x48, 0x39, 0x7B, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::setPickerScrollOffset; },
-    0, {}, 0, {}, 0, steam104::setPickerScrollOffset,
+    [] { return Binding::setPickerScrollOffset; },
+    0, {}, 0, {}, 0, Binding::setPickerScrollOffset,
 };
 
 constexpr NamedNativeCall kNamedSetPickerRowColor{
     "SetColorAndOpacity", 0x7A,
     {0x8B, 0xCE, 0x48, 0x01, 0x7B, 0x20, 0xC5, 0xF9, 0x7F, 0x44, 0x24, 0x30, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::setPickerRowColor; },
-    6, {0x89, 0x74, 0x24, 0x18, 0x48}, 0, {}, 0, steam104::setPickerRowColor,
+    [] { return Binding::setPickerRowColor; },
+    6, {0x89, 0x74, 0x24, 0x18, 0x48}, 0, {}, 0, Binding::setPickerRowColor,
 };
 
 constexpr NamedNativeCall kNamedSetPickerLayer{
     "AddToViewportEx", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::setPickerLayer; },
+    [] { return Binding::setPickerLayer; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSetBillboardSoftImage{
     "SetImagePath", 0x117,
     {0x48, 0x8B, 0xD0, 0x44, 0x8A, 0xCB, 0x44, 0x8A, 0xC6, 0x49, 0x8B, 0xCE, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam105::setBillboardSoftImage; },
+    [] { return Binding::setBillboardSoftImage; },
     0, {},
     0, {}, 0,
-    steam104::setBillboardSoftImage,
+    Binding::setBillboardSoftImage,
 };
 
 constexpr NamedNativeCall kNamedIsBattleActive{
     "IsInBattle", 0x1F,
     {0xD8, 0x48, 0x39, 0x42, 0x20, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x42, 0x20, 0xE8}, {0x88, 0x03, 0x48},
-    [] { return steam105::isBattleActive; },
-    0, {}, 0, {}, 0, steam104::isBattleActive,
+    [] { return Binding::isBattleActive; },
+    0, {}, 0, {}, 0, Binding::isBattleActive,
 };
 
 constexpr NamedNativeCall kNamedTestStoryFlag{
     "IsStoryFlag", 0x5A,
     {0x48, 0x39, 0x7B, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::testStoryFlag; },
+    [] { return Binding::testStoryFlag; },
     0, {},
     0, {}, 0,
-    steam104::testStoryFlag,
+    Binding::testStoryFlag,
 };
 
 constexpr NamedNativeCall kNamedCloseMessagePanel{
     "HideMessageWindow", 0xC3,
     {0xE8, 0x8C, 0x7E, 0xCA, 0xFD, 0x84, 0xC0, 0x74, 0x08, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x83, 0xC4},
-    [] { return steam105::closeMessagePanel; },
-    0, {}, 0, {}, 0, steam104::closeMessagePanel,
+    [] { return Binding::closeMessagePanel; },
+    0, {}, 0, {}, 0, Binding::closeMessagePanel,
 };
 
 constexpr NamedNativeCall kNamedSetWidgetPivot{
     "SetRenderTransformPivot", 0x6E,
     {0x8B, 0x54, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::setWidgetPivot : steam105::setWidgetPivot; },
+    [] { return Binding::setWidgetPivot; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSetupCategory{
     "OnEquipCategorySetupItem", 0xF4,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->setupCategory.target; },
+    [] { return kEquipment.setupCategory.target; },
     0, {}, 0x173,
 };
 
 constexpr NamedNativeCall kNamedSelectCategory{
     "OnEquipCategorySelectedIndexChanged", 0x8B,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->selectCategory.target; },
+    [] { return kEquipment.selectCategory.target; },
     0, {}, 0x137,
 };
 
 constexpr NamedNativeCall kNamedPressCategory{
     "OnEquipCategoryPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->pressCategory.target; },
+    [] { return kEquipment.pressCategory.target; },
     0, {}, 0x0,
 };
 
 constexpr NamedNativeCall kNamedSetupPicker{
     "OnEquipIdListSetupItem", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->setupPicker.target; },
+    [] { return kEquipment.setupPicker.target; },
     6, {0x08, 0x00, 0x00, 0x48, 0x89}, 0x0,
 };
 
 constexpr NamedNativeCall kNamedSelectPicker{
     "OnEquipIdListSelectedIndexChanged", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->selectPicker.target; },
+    [] { return kEquipment.selectPicker.target; },
     0, {0x48, 0x89, 0x5C, 0x24, 0x08}, 0x0,
 };
 
 constexpr NamedNativeCall kNamedPressPicker{
     "OnEquipIdListPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime->pressPicker.target; },
+    [] { return kEquipment.pressPicker.target; },
     0, {0x48, 0x89, 0x5C, 0x24, 0x10}, 0x0,
 };
 
 constexpr NamedNativeCall kNamedSetupStatusRow{
     "OnStatusListSetupItem", 0xF4,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::setupStatusRow : steam105::setupStatusRow; },
+    [] { return Binding::setupStatusRow; },
     15, {0x89, 0x74, 0x24, 0x18, 0x48}, 0x173,
 };
 
 constexpr NamedNativeCall kNamedSetupExpandedStatusRow{
     "OnAdditionalStatusListSetupItem", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::setupExpandedStatusRow : steam105::setupExpandedStatusRow; },
+    [] { return Binding::setupExpandedStatusRow; },
     0, {}, 0x0,
 };
 
 constexpr NamedNativeCall kNamedOpenNewGameOptions{
     "OnNewGame", 0x1E,
     {0x20, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x42, 0x20, 0x48, 0x83, 0xC4, 0x28, 0xE9}, {0xCC, 0xB8, 0x28},
-    [] { return FitBindings().openNewGameOptions.rva; },
+    [] { return Binding::openNewGameOptions; },
     0, {}, 0x0,
 };
 
 constexpr NamedNativeCall kNamedBuildChangingRoom{
     "OnScrollBoxMemberPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::buildChangingRoom; },
+    [] { return Binding::buildChangingRoom; },
     0, {}, 0x0,
     {},
     0,
-    steam104::buildChangingRoom,
+    Binding::buildChangingRoom,
 };
 
 constexpr NamedNativeCall kNamedSetupChangingRoomRow{
     "OnScrollBoxClothesSetupItem", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::setupChangingRoomRow; },
+    [] { return Binding::setupChangingRoomRow; },
     0, {}, 0x0,
     {},
     0,
-    steam104::setupChangingRoomRow,
+    Binding::setupChangingRoomRow,
 };
 
 constexpr NamedNativeCall kNamedHighlightChangingRoomRow{
     "OnScrollBoxClothesSelectedIndexChanged", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::highlightChangingRoomRow; },
+    [] { return Binding::highlightChangingRoomRow; },
     0, {}, 0x0,
     {},
     0,
-    steam104::highlightChangingRoomRow,
+    Binding::highlightChangingRoomRow,
 };
 
 constexpr NamedNativeCall kNamedPressChangingRoomOutfit{
     "OnScrollBoxClothesPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::pressChangingRoomOutfit; },
+    [] { return Binding::pressChangingRoomOutfit; },
     0, {}, 0x0,
     {},
     0,
-    steam104::pressChangingRoomOutfit,
+    Binding::pressChangingRoomOutfit,
 };
 
 constexpr NamedNativeCall kNamedMakeSoftObjectPath{
     "MakeSoftObjectPath", 0x8C,
     {0x48, 0x8D, 0x4C, 0x24, 0x58, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x43, 0x20, 0xE8}, {0x83, 0x7C, 0x24},
-    [] { return steam105::makeSoftObjectPath; },
+    [] { return Binding::makeSoftObjectPath; },
     0, {}, 0x0,
 };
 
 constexpr NamedNativeCall kNamedGetPartyActor{
     "GetPlayerActor", 0xB2,
     {0x8A, 0x4C, 0x24, 0x40, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getPartyActor; },
-    0, {}, 0, {}, 0, steam104::getPartyActor,
+    [] { return Binding::getPartyActor; },
+    0, {}, 0, {}, 0, Binding::getPartyActor,
 };
 
 constexpr NamedNativeCall kNamedCreateWidgetInWorld{
     "Create", 0x1E9,
     {0xEB, 0x22, 0x4C, 0x8B, 0x45, 0xE0, 0x48, 0x8B, 0xD7, 0x48, 0x8B, 0xC8, 0xE8}, {0x48, 0x8B, 0xD8},
-    [] { return steam105::createWidgetInWorld; },
+    [] { return Binding::createWidgetInWorld; },
     0, {},
     0, {}, 0,
-    steam104::createWidgetInWorld,
+    Binding::createWidgetInWorld,
 };
 
 constexpr NamedNativeCall kNamedCreateWidgetObject{
     "SpawnObject", 0x159,
     {0x4C, 0x8B, 0xC7, 0x48, 0x8B, 0xCE, 0x48, 0x1B, 0xD2, 0x48, 0x23, 0xD3, 0xE8}, {0x48, 0x8B, 0xF8},
-    [] { return steam105::createWidgetObject; },
+    [] { return Binding::createWidgetObject; },
     0, {},
     0, {}, 0,
-    steam104::createWidgetObject,
+    Binding::createWidgetObject,
 };
 
 constexpr NamedNativeCall kNamedFindChangingRoomBillboard{
     "OnCellCleanup", 0x77,
     {0x74, 0x42, 0x48, 0x8D, 0x15, 0x5C, 0x33, 0x70, 0x07, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x85, 0xC0},
-    [] { return steam105::findChangingRoomBillboard; },
+    [] { return Binding::findChangingRoomBillboard; },
     0, {}, 0, {}, 0,
-    steam104::findChangingRoomBillboard,
+    Binding::findChangingRoomBillboard,
 };
-static_assert(kNamedFindChangingRoomBillboard.expectedTarget104 == steam104::findChangingRoomBillboard);
+static_assert(kNamedFindChangingRoomBillboard.expectedTarget104 == Binding::findChangingRoomBillboard);
 
 constexpr NamedNativeCall kNamedGetWorldFromObject{
     "SpawnDecalAttached", 0x287,
     {0x8B, 0x96, 0xA0, 0x00, 0x00, 0x00, 0x41, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xE8}, {0x48, 0x8B, 0xD8},
-    [] { return steam105::getWorldFromObject; },
+    [] { return Binding::getWorldFromObject; },
     0, {},
     0, {}, 0,
-    steam104::getWorldFromObject,
+    Binding::getWorldFromObject,
 };
 
 constexpr NamedNativeCall kNamedLookupAccessoryEffects{
     "BPGetCurrentEquipment", 0xF5,
     {0x4F, 0x6E, 0x0A, 0x00, 0x48, 0x8B, 0x55, 0xD0, 0x48, 0x8D, 0x4D, 0xD8, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam105::lookupAccessoryEffects; },
+    [] { return Binding::lookupAccessoryEffects; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedLookupAccessoryEffects104{
     "BPGetCurrentEquipment", 0xF5,
     {0x93, 0x66, 0x0A, 0x00, 0x48, 0x8B, 0x55, 0xD0, 0x48, 0x8D, 0x4D, 0xD8, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam104::lookupAccessoryEffects; },
-    0, {}, 0, {}, 0, steam104::lookupAccessoryEffects,
+    [] { return Binding::lookupAccessoryEffects; },
+    0, {}, 0, {}, 0, Binding::lookupAccessoryEffects,
 };
 
 constexpr NamedNativeCall kNamedLookupMateria{
     "OnMateriaEditListSetupItem", 0x1DB,
     {0x19, 0x3E, 0xCC, 0xFC, 0x48, 0x8B, 0x55, 0x7F, 0x48, 0x8D, 0x4D, 0xCF, 0xE8}, {0x48, 0x8B, 0x55},
-    [] { return steam105::lookupMateria; },
+    [] { return Binding::lookupMateria; },
     0, {},
     0, {}, 0,
-    steam104::lookupMateria,
+    Binding::lookupMateria,
 };
 
 constexpr NamedNativeCall kNamedReserveShopProductNames{
     "GetDataTableRowNames", 0xF3,
     {0xE8, 0x70, 0x3F, 0x6D, 0xFB, 0xEB, 0x0A, 0x33, 0xD2, 0x48, 0x8B, 0xCF, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam105::reserveShopProductNames; },
+    [] { return Binding::reserveShopProductNames; },
     0, {}, 0, {}, 0,
-    steam104::reserveShopProductNames,
+    Binding::reserveShopProductNames,
 };
-static_assert(kNamedReserveShopProductNames.expectedTarget104 == steam104::reserveShopProductNames);
+static_assert(kNamedReserveShopProductNames.expectedTarget104 == Binding::reserveShopProductNames);
 
 constexpr NamedNativeCall kNamedShowOptionDialog{
     "ShowMessageWindow", 0x1D9,
     {0x24, 0x20, 0x4C, 0x8D, 0x45, 0xE8, 0x48, 0x8B, 0xD3, 0x48, 0x8B, 0xC8, 0xE8}, {0x48, 0x8D, 0x4D},
-    [] { return steam105::showOptionDialog; },
+    [] { return Binding::showOptionDialog; },
     0, {},
     0, {}, 0,
-    steam104::showOptionDialog,
+    Binding::showOptionDialog,
 };
 
 constexpr NamedNativeCall kNamedShowRankUpNotice{
     "AddMessageLog_AnyThread", 0x174,
     {0x43, 0x20, 0x8A, 0x45, 0x18, 0x8A, 0x4D, 0xE1, 0x88, 0x44, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::showRankUpNotice : steam105::showRankUpNotice; },
+    [] { return Binding::showRankUpNotice; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedInvalidateWidget{
     "SetRenderTranslation", 0x77,
     {0x48, 0x01, 0x7B, 0x20, 0xC5, 0xFB, 0x11, 0x86, 0x90, 0x00, 0x00, 0x00, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::invalidateWidget : steam105::invalidateWidget; },
+    [] { return Binding::invalidateWidget; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedFindNamedPanel{
     "OnAreaReportListSetupItem", 0x269,
     {0x24, 0x28, 0x48, 0x8D, 0x15, 0x96, 0xCB, 0x45, 0x05, 0x48, 0x8B, 0xCE, 0xE8}, {0x48, 0x85, 0xC0},
-    [] { return steam105::findNamedPanel; },
+    [] { return Binding::findNamedPanel; },
     0, {}, 0, {}, 0,
-    steam104::findNamedPanel,
+    Binding::findNamedPanel,
 };
-static_assert(kNamedFindNamedPanel.expectedTarget104 == steam104::findNamedPanel);
+static_assert(kNamedFindNamedPanel.expectedTarget104 == Binding::findNamedPanel);
 
 constexpr NamedNativeCall kNamedSetSlateBrushTint{
     "GetSlateValue", 0x2F,
     {0x20, 0xE8, 0x27, 0xE6, 0xFC, 0xFF, 0x48, 0x8B, 0xD0, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x8D, 0x4C},
-    [] { return steam105::setSlateBrushTint; },
+    [] { return Binding::setSlateBrushTint; },
     0, {},
     0, {}, 0,
-    steam104::setSlateBrushTint,
+    Binding::setSlateBrushTint,
 };
 
 constexpr NamedNativeCall kNamedAssignGameString{
     "SetStringPropertyByName", 0x14A,
     {0x10, 0x48, 0x63, 0x48, 0x4C, 0x48, 0x8D, 0x55, 0xD0, 0x48, 0x03, 0xCF, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam105::assignGameString; },
+    [] { return Binding::assignGameString; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedFindNamedTextWidget{
     "OnAreaReportListSetupItem", 0x243,
     {0x24, 0x28, 0x48, 0x8D, 0x15, 0xDC, 0xCB, 0x45, 0x05, 0x48, 0x8B, 0xCE, 0xE8}, {0x48, 0x85, 0xC0},
-    [] { return steam105::findNamedTextWidget; },
+    [] { return Binding::findNamedTextWidget; },
     0, {}, 0, {}, 0,
-    steam104::findNamedTextWidget,
+    Binding::findNamedTextWidget,
 };
-static_assert(kNamedFindNamedTextWidget.expectedTarget104 == steam104::findNamedTextWidget);
+static_assert(kNamedFindNamedTextWidget.expectedTarget104 == Binding::findNamedTextWidget);
 
 constexpr NamedNativeCall kNamedInitializeGameString{
     "MakeLiteralString", 0x7F,
     {0x20, 0x48, 0x8D, 0x4D, 0xF0, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x43, 0x20, 0xE8}, {0x48, 0x8D, 0x55},
-    [] { return steam105::initializeGameString; },
+    [] { return Binding::initializeGameString; },
     0, {},
     0, {}, 0,
-    steam104::initializeGameString,
+    Binding::initializeGameString,
 };
 
 constexpr NamedNativeCall kNamedPlayWidgetAnimation{
     "PlayAnimationByName", 0x257,
     {0x55, 0x50, 0xC5, 0xFA, 0x11, 0x44, 0x24, 0x28, 0x89, 0x44, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x9C},
-    [] { return steam105::playWidgetAnimation; },
+    [] { return Binding::playWidgetAnimation; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSetEquipmentManualLabel{
     "SetText", 0x88,
     {0x20, 0xE8, 0x7E, 0x80, 0xBA, 0xFC, 0x48, 0x8B, 0xD0, 0x48, 0x8B, 0xCF, 0xE8}, {0x48, 0x8B, 0x4C},
-    [] { return steam105::setEquipmentManualLabel; },
+    [] { return Binding::setEquipmentManualLabel; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSetLabelText{
     "OnAreaReportListSetupItem", 0x255,
     {0x85, 0xC0, 0x74, 0x12, 0x48, 0x8D, 0x54, 0x24, 0x28, 0x48, 0x8B, 0xC8, 0xE8}, {0x48, 0x8B, 0x7C},
-    [] { return steam105::setLabelText; },
+    [] { return Binding::setLabelText; },
     0, {},
     0, {}, 0,
-    steam104::setLabelText,
+    Binding::setLabelText,
 };
 
 constexpr NamedNativeCall kNamedSetSlateBrushResource{
     "SetBrushResourceObject", 0x7F,
     {0x01, 0x00, 0x00, 0x48, 0x39, 0x53, 0x48, 0x74, 0x39, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x8B, 0x8F},
-    [] { return steam105::setSlateBrushResource; },
+    [] { return Binding::setSlateBrushResource; },
     0, {},
     0, {}, 0,
-    steam104::setSlateBrushResource,
+    Binding::setSlateBrushResource,
 };
 
 constexpr NamedNativeCall kNamedConstructName{
     "OnTipListSetupItem", 0x1D1,
     {0x15, 0xA6, 0xEA, 0xED, 0x01, 0x48, 0x8D, 0x0D, 0x5F, 0xCF, 0x5F, 0x05, 0xE8}, {0x48, 0x8D, 0x0D},
-    [] { return steam105::constructName; },
+    [] { return Binding::constructName; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedNameToString{
     "Conv_NameToString", 0x6E,
     {0x43, 0x20, 0x48, 0x8B, 0x44, 0x24, 0x48, 0x48, 0x89, 0x44, 0x24, 0x58, 0xE8}, {0x48, 0x8D, 0x54},
-    [] { return steam105::nameToString; },
+    [] { return Binding::nameToString; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSelectIcon{
     "OnAreaReportListSetupItem", 0x28E,
     {0x48, 0x85, 0xC0, 0x74, 0x0C, 0x41, 0x0F, 0xB6, 0xD7, 0x48, 0x8B, 0xC8, 0xE8}, {0x48, 0x85, 0xFF},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::selectIcon : steam105::selectIcon; },
+    [] { return Binding::selectIcon; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedDestroyString{
     "ActivateReverbEffect", 0x24D,
     {0x48, 0x8B, 0xCF, 0xE8, 0x5F, 0xA0, 0x18, 0xFD, 0x48, 0x8D, 0x4D, 0xF7, 0xE8}, {0x48, 0x85, 0xDB},
-    [] { return steam105::destroyString; },
+    [] { return Binding::destroyString; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedEquipmentFindWidget{
     "OnActionTypeListSetupItem", 0x10E,
     {0x74, 0x65, 0x48, 0x8D, 0x15, 0x9D, 0x01, 0x80, 0x07, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x8B, 0xD8},
-    [] { return steam105::equipmentFindWidget; },
+    [] { return Binding::equipmentFindWidget; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedGetDialogManager{
     "BPHideBattleTutorialWindow", 0x68,
     {0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0x48, 0x8B, 0x5C, 0x24, 0x38, 0xE8}, {0x48, 0x8B, 0xD3},
-    [] { return steam105::getDialogManager; },
+    [] { return Binding::getDialogManager; },
     0, {},
     0, {}, 0,
-    steam104::getDialogManager,
+    Binding::getDialogManager,
 };
 
 constexpr NamedNativeCall kNamedGrowNativeArray{
     "Add", 0x90,
     {0x89, 0x45, 0x30, 0x3B, 0x45, 0x34, 0x7E, 0x09, 0x48, 0x8D, 0x4D, 0x28, 0xE8}, {0x48, 0x8B, 0x45},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::growBattleEffectsArray : steam105::growNativeArray; },
+    [] { return legacyRuntime ? Binding::growBattleEffectsArray : Binding::growNativeArray; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedIsObjectOfClass{
     "AddChildToCanvas", 0x138,
     {0xE8, 0x87, 0x56, 0xD9, 0xFC, 0x48, 0x8B, 0x4B, 0x10, 0x48, 0x8B, 0xD0, 0xE8}, {0x84, 0xC0, 0x75},
-    [] { return steam105::isObjectOfClass; },
+    [] { return Binding::isObjectOfClass; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedResolveWeakObject{
     "AddSpecialStateEffect", 0x7E,
     {0x43, 0x20, 0x48, 0x8B, 0x44, 0x24, 0x30, 0x48, 0x89, 0x44, 0x24, 0x38, 0xE8}, {0x4C, 0x8B, 0xC8},
-    [] { return FitBindings().resolveWeakObject.rva; },
+    [] { return Binding::resolveWeakObject; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSetWeakObject{
     "CacheAchievementDescriptions", 0xC8,
     {0xFD, 0xFF, 0x48, 0x8B, 0xD3, 0x48, 0x8B, 0xF8, 0x48, 0x8D, 0x48, 0x50, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return FitBindings().setWeakObject.rva; },
+    [] { return Binding::setWeakObject; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedSpawnPartyActor{
     "CreateLevelSequencePlayer", 0x26E,
     {0x00, 0x45, 0x33, 0xC0, 0x48, 0x8B, 0xCE, 0x48, 0x89, 0x44, 0x24, 0x20, 0xE8}, {0x49, 0x8B, 0xD7},
-    [] { return FitBindings().spawnPartyActor.rva; },
+    [] { return Binding::spawnPartyActor; },
     0, {},
 };
 
 constexpr NamedNativeCall kNamedCollectBattleStartEffects{
     "SetEnableEquipmentSkillFrogAlways", 0xB7,
     {0x01, 0xE8, 0x61, 0x05, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::collectBattleStartEffects; },
+    [] { return legacyRuntime ? Binding::battleStartEffectsTarget : Binding::collectBattleStartEffects; },
     0, {}, 0,
     {{
         {0x15C, {0xF3, 0xFD, 0x8A, 0xD3, 0x48, 0x8D, 0x8C, 0x24, 0x80, 0x00, 0x00, 0x00, 0xE8}, {0x33, 0xDB, 0x85}},
     }},
     0,
-    steam104::battleStartEffectsTarget,
+    Binding::battleStartEffectsTarget,
 };
 
 constexpr NamedNativeCall kNamedConstructMateriaRecord{
     "GetMateriaParam", 0x278,
     {0x85, 0xFF, 0x74, 0x4B, 0x48, 0x8B, 0xCF, 0xEB, 0xE1, 0x41, 0x8B, 0xCF, 0xE8}, {0x41, 0x8B, 0xD7},
-    [] { return steam105::constructMateriaRecord; },
+    [] { return Binding::constructMateriaRecord; },
     0, {}, 0,
     {{
         {0x16, {0xCF, 0x00, 0x48, 0x2B, 0xE0, 0x8B, 0xD9, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8}, {0x48, 0x8D, 0x54}},
@@ -783,55 +779,55 @@ constexpr NamedNativeCall kNamedConstructMateriaRecord{
 constexpr NamedNativeCall kNamedCountInventoryItem{
     "OnChapterListSetupItem", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::countInventoryItem; },
+    [] { return Binding::countInventoryItem; },
     0, {}, 0,
     {{
         {0x148, {0x6F, 0x4C, 0x8D, 0x24, 0xC7, 0xEB, 0x1B, 0x48, 0x8B, 0x0F, 0x33, 0xD2, 0xE8}, {0x85, 0xC0, 0x41}},
     }},
     0,
-    steam104::countInventoryItem,
+    Binding::countInventoryItem,
 };
 
 constexpr NamedNativeCall kNamedFindCostumeVariant{
     "OnScrollBoxClothesPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::findCostumeVariant; },
+    [] { return Binding::findCostumeVariant; },
     0, {}, 0,
     {{
         {0x2F9, {0x7D, 0x23, 0x40, 0x8A, 0xCE, 0x48, 0x89, 0x97, 0x5C, 0x04, 0x00, 0x00, 0xE8}, {0x8B, 0xD0, 0x40}},
     }},
     0,
-    steam104::findCostumeVariant,
+    Binding::findCostumeVariant,
 };
 
 constexpr NamedNativeCall kNamedFindPreviewActor{
     "FindActorFromLevel", 0xEC,
     {0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0x48, 0x8B, 0x4D, 0x38, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::findPreviewActor; },
+    [] { return Binding::findPreviewActor; },
     0, {}, 0,
     {{
         {0x11, {0xE8, 0x7E, 0xD9, 0x9A, 0xFF, 0x48, 0x2B, 0xE0, 0x48, 0x83, 0xC4, 0x28, 0xE9}, {0xCC, 0xCC, 0xB8}},
     }},
     0,
-    steam104::findPreviewActor,
+    Binding::findPreviewActor,
 };
 
 constexpr NamedNativeCall kNamedFindPreviewClass{
     "AddAttachEffect", 0x13B,
     {0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0x48, 0x89, 0x44, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::findPreviewClass; },
+    [] { return Binding::findPreviewClass; },
     0, {}, 0,
     {{
         {0x82, {0x8B, 0x0D, 0x9C, 0xF1, 0x85, 0x05, 0x45, 0x33, 0xC0, 0x48, 0x8B, 0xD3, 0xE8}, {0x48, 0x8B, 0xD8}},
     }},
     0,
-    steam104::findPreviewClass,
+    Binding::findPreviewClass,
 };
 
 constexpr NamedNativeCall kNamedGetCanvasSlotClass{
     "AddChildToCanvas", 0x7B,
     {0x8B, 0x54, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getCanvasSlotClass; },
+    [] { return Binding::getCanvasSlotClass; },
     0, {}, 0,
     {{
         {0x1C, {0x6C, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xD8, 0x48, 0x85, 0xC0, 0x74, 0x1E, 0xE8}, {0x48, 0x8B, 0x4B}},
@@ -841,42 +837,42 @@ constexpr NamedNativeCall kNamedGetCanvasSlotClass{
 constexpr NamedNativeCall kNamedGetEquippedCostumeSpec{
     "OnScrollBoxMemberPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getEquippedCostumeSpec; },
+    [] { return Binding::getEquippedCostumeSpec; },
     0, {}, 0,
     {{
         {0xA9, {0x04, 0x00, 0x00, 0x7D, 0x11, 0x45, 0x8A, 0xC4, 0x48, 0x8D, 0x4D, 0x67, 0xE8}, {0x48, 0x8B, 0x18}},
     }},
-    0, steam104::getEquippedCostumeSpec,
+    0, Binding::getEquippedCostumeSpec,
 };
 
 constexpr NamedNativeCall kNamedGetFieldWorld{
     "GetGroupIndividualMember", 0x93,
     {0x40, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x43, 0x20, 0x48, 0x8B, 0x5D, 0x38, 0xE8}, {0x48, 0x85, 0xC0},
-    [] { return steam105::getFieldWorld; },
+    [] { return Binding::getFieldWorld; },
     0, {}, 0,
     {{
         {0xD, {0x28, 0x00, 0x00, 0x00, 0xE8, 0x26, 0x47, 0x8D, 0x01, 0x48, 0x2B, 0xE0, 0xE8}, {0x48, 0x8B, 0xC8}},
     }},
     0,
-    steam104::getFieldWorld,
+    Binding::getFieldWorld,
 };
 
 constexpr NamedNativeCall kNamedGetGil{
     "OnListItemPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getGil; },
+    [] { return Binding::getGil; },
     0, {}, 0,
     {{
         {0x17A, {0x39, 0xBF, 0xB4, 0x04, 0x00, 0x00, 0x0F, 0x8E, 0x20, 0x01, 0x00, 0x00, 0xE8}, {0x39, 0x87, 0xB4}},
     }},
     0,
-    steam104::getGil,
+    Binding::getGil,
 };
 
 constexpr NamedNativeCall kNamedGrowSpellList{
     "GetSpawnedEffect", 0x9A,
     {0x00, 0x33, 0xD2, 0x48, 0xC7, 0x44, 0x24, 0x28, 0x00, 0x00, 0x00, 0x00, 0xE8}, {0x48, 0x63, 0x44},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::growSpellList : steam105::growSpellList; },
+    [] { return Binding::growSpellList; },
     0, {}, 0,
     {{
         {0xA6, {0x89, 0x34, 0xF0, 0x48, 0x83, 0xC3, 0x08, 0xEB, 0xD6, 0x48, 0x8B, 0xCF, 0xE8}, {0xEB, 0xBA, 0x48}},
@@ -886,7 +882,7 @@ constexpr NamedNativeCall kNamedGrowSpellList{
 constexpr NamedNativeCall kNamedPreviewBaseline{
     "UpdateEquipmentInfo", 0x246,
     {0x44, 0x8A, 0x45, 0xF0, 0x40, 0x0F, 0x95, 0xC6, 0x48, 0x01, 0x73, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::previewBaseline : steam105::previewBaseline; },
+    [] { return Binding::previewBaseline; },
     0, {}, 0,
     {{
         {0x3D, {0x8B, 0xE9, 0x41, 0x8A, 0xD4, 0x48, 0x8D, 0x8D, 0xB0, 0x00, 0x00, 0x00, 0xE8}, {0x8B, 0x85, 0x00}},
@@ -896,19 +892,19 @@ constexpr NamedNativeCall kNamedPreviewBaseline{
 constexpr NamedNativeCall kNamedQueueChangingRoomRefresh{
     "OnScrollBoxClothesPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::queueChangingRoomRefresh; },
+    [] { return Binding::queueChangingRoomRefresh; },
     0, {}, 0,
     {{
         {0x30D, {0x8A, 0xCE, 0xE8, 0x4C, 0x59, 0x7D, 0x00, 0x33, 0xD2, 0x48, 0x8B, 0xCF, 0xE8}, {0x48, 0x8D, 0x15}},
     }},
     0,
-    steam104::queueChangingRoomRefresh,
+    Binding::queueChangingRoomRefresh,
 };
 
 constexpr NamedNativeCall kNamedRefreshCostumeIcon{
     "OnAutoSettingSetupItem", 0xF4,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::refreshCostumeIcon; },
+    [] { return Binding::refreshCostumeIcon; },
     0, {}, 0,
     {{
         {0x1AE, {0x3B, 0xB5, 0xA4, 0x07, 0x00, 0x00, 0x0F, 0x84, 0x08, 0x01, 0x00, 0x00, 0xE8}, {0x48, 0x8B, 0x9F}},
@@ -918,101 +914,101 @@ constexpr NamedNativeCall kNamedRefreshCostumeIcon{
 constexpr NamedNativeCall kNamedRefreshWidgetBillboard{
     "SetImagePath", 0x117,
     {0x48, 0x8B, 0xD0, 0x44, 0x8A, 0xCB, 0x44, 0x8A, 0xC6, 0x49, 0x8B, 0xCE, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam105::refreshWidgetBillboard; },
+    [] { return Binding::refreshWidgetBillboard; },
     0, {}, 0,
     {{
         {0x1D5, {0x01, 0x00, 0x00, 0x48, 0x85, 0xC9, 0x0F, 0x84, 0x90, 0xFE, 0xFF, 0xFF, 0xE8}, {0xE9, 0x86, 0xFE}},
     }},
     0,
-    steam104::refreshWidgetBillboard,
+    Binding::refreshWidgetBillboard,
 };
 
 constexpr NamedNativeCall kNamedSelectListItem{
     "OnCradDeckListPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::selectListItem; },
+    [] { return Binding::selectListItem; },
     0, {}, 0,
     {{
         {0xD4, {0xC6, 0x44, 0x24, 0x20, 0x00, 0x48, 0x8B, 0x89, 0xF0, 0x03, 0x00, 0x00, 0xE8}, {0xEB, 0x49, 0x48}},
     }},
-    0, steam104::selectListItem,
+    0, Binding::selectListItem,
 };
 
 constexpr NamedNativeCall kNamedSetCostumeVariant{
     "OnScrollBoxClothesPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::setCostumeVariant; },
+    [] { return Binding::setCostumeVariant; },
     0, {}, 0,
     {{
         {0x303, {0x00, 0x00, 0xE8, 0xEE, 0x6A, 0xFF, 0xFF, 0x8B, 0xD0, 0x40, 0x8A, 0xCE, 0xE8}, {0x33, 0xD2, 0x48}},
     }},
-    0, steam104::setCostumeVariant,
+    0, Binding::setCostumeVariant,
 };
 
 constexpr NamedNativeCall kNamedSetInputHandled{
     "Handled", 0x36,
     {0x42, 0x20, 0x49, 0x8B, 0xD8, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x42, 0x20, 0xE8}, {0x48, 0x8B, 0xD0},
-    [] { return steam105::setInputHandled; },
+    [] { return Binding::setInputHandled; },
     0, {}, 0,
     {{
         {0x2E, {0x8B, 0xD9, 0xE8, 0xA7, 0x12, 0x41, 0xFC, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0xD0}},
     }},
-    0, steam104::setInputHandled,
+    0, Binding::setInputHandled,
 };
 
 constexpr NamedNativeCall kNamedTestChangingRoomOutfit{
     "OnScrollBoxClothesPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::testChangingRoomOutfit; },
+    [] { return Binding::testChangingRoomOutfit; },
     0, {}, 0,
     {{
         {0x6D, {0x80, 0xB9, 0x6F, 0x04, 0x00, 0x00, 0x00, 0x74, 0x10, 0x48, 0x8B, 0xCB, 0xE8}, {0x84, 0xC0, 0x0F}},
     }},
     0,
-    steam104::testChangingRoomOutfit,
+    Binding::testChangingRoomOutfit,
 };
 
 constexpr NamedNativeCall kNamedAddInventoryCurrency{
     "OnPressedItemInternal", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::addInventoryCurrency; },
+    [] { return Binding::addInventoryCurrency; },
     0, {}, 0,
     {{
         {0x342, {0x00, 0x00, 0x00, 0x45, 0x8A, 0xC5, 0x48, 0x8B, 0xC8, 0x8B, 0x52, 0x5C, 0xE8}, {0x48, 0x8B, 0x07}},
         {0x334, {0x4C, 0x24, 0x40, 0x8B, 0xD6, 0x49, 0x8B, 0x9E, 0xA0, 0x04, 0x00, 0x00, 0xE8}, {0x48, 0x8B, 0xCB}},
     }},
-    0, steam104::addInventoryCurrency,
+    0, Binding::addInventoryCurrency,
 };
 
 constexpr NamedNativeCall kNamedGetCostumeVariant{
     "OnScrollBoxMemberPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getCostumeVariant; },
+    [] { return Binding::getCostumeVariant; },
     0, {}, 0,
     {{
         {0xA9, {0x04, 0x00, 0x00, 0x7D, 0x11, 0x45, 0x8A, 0xC4, 0x48, 0x8D, 0x4D, 0x67, 0xE8}, {0x48, 0x8B, 0x18}},
         {0x21, {0x48, 0x2B, 0xE0, 0x48, 0x8B, 0xD9, 0x45, 0x8A, 0xC8, 0x41, 0x8A, 0xC8, 0xE8}, {0x41, 0x8A, 0xD1}},
     }},
     0,
-    steam104::getCostumeVariant,
+    Binding::getCostumeVariant,
 };
 
 constexpr NamedNativeCall kNamedLoadGameObject{
     "GetAsset", 0x9F,
     {0x38, 0x48, 0x39, 0x5F, 0x20, 0x0F, 0x95, 0xC3, 0x48, 0x01, 0x5F, 0x20, 0xE8}, {0x48, 0x8D, 0x4D},
-    [] { return steam105::loadGameObject; },
+    [] { return Binding::loadGameObject; },
     0, {}, 0,
     {{
         {0x78, {0xFD, 0x39, 0x78, 0x08, 0x74, 0x03, 0x48, 0x8B, 0x18, 0x48, 0x8B, 0xD3, 0xE8}, {0x48, 0x8D, 0x4C}},
         {0x33, {0x44, 0x24, 0x20, 0x00, 0x00, 0x00, 0x00, 0x4C, 0x8B, 0xC3, 0x33, 0xD2, 0xE8}, {0x48, 0x83, 0xC4}},
     }},
-    0, steam104::loadGameObject,
+    0, Binding::loadGameObject,
 };
 
 constexpr NamedNativeCall kNamedLoadMateriaRecord{
     "GetMateriaParam", 0x278,
     {0x85, 0xFF, 0x74, 0x4B, 0x48, 0x8B, 0xCF, 0xEB, 0xE1, 0x41, 0x8B, 0xCF, 0xE8}, {0x41, 0x8B, 0xD7},
-    [] { return steam105::loadMateriaRecord; },
+    [] { return Binding::loadMateriaRecord; },
     0, {}, 0,
     {{
         {0x22, {0xE8, 0x21, 0xB1, 0xD3, 0xFF, 0x48, 0x8D, 0x54, 0x24, 0x20, 0x8B, 0xCB, 0xE8}, {0x4C, 0x8B, 0x84}},
@@ -1023,20 +1019,20 @@ constexpr NamedNativeCall kNamedLoadMateriaRecord{
 constexpr NamedNativeCall kNamedLookupShopCurrency{
     "OnShopSwimAerithCellSetup", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::lookupShopCurrency; },
+    [] { return Binding::lookupShopCurrency; },
     0, {}, 0,
     {{
         {0x472, {0x8D, 0x4D, 0x40, 0xE8, 0xFE, 0xDE, 0x4A, 0xFD, 0x48, 0x8D, 0x4D, 0x40, 0xE8}, {0x44, 0x8B, 0xC0}},
         {0x15, {0xFE, 0x48, 0x2B, 0xE0, 0x48, 0x8B, 0x11, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x44}},
     }},
     0,
-    steam104::lookupShopCurrency,
+    Binding::lookupShopCurrency,
 };
 
 constexpr NamedNativeCall kNamedPreviewDestroyRequest{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::previewDestroyRequest; },
+    [] { return Binding::previewDestroyRequest; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1047,7 +1043,7 @@ constexpr NamedNativeCall kNamedPreviewDestroyRequest{
 constexpr NamedNativeCall kNamedPreviewRecalculate{
     "OnListCompareItem", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::previewRecalculate : steam105::previewRecalculate; },
+    [] { return Binding::previewRecalculate; },
     0, {}, 0,
     {{
         {0x7E8, {0x92, 0x9C, 0x05, 0x00, 0x00, 0x48, 0x8D, 0x8D, 0xC0, 0x23, 0x00, 0x00, 0xE8}, {0x8B, 0x95, 0x64}},
@@ -1058,19 +1054,19 @@ constexpr NamedNativeCall kNamedPreviewRecalculate{
 constexpr NamedNativeCall kNamedRegisterAccessorySource{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::registerAccessorySource; },
+    [] { return Binding::registerAccessorySource; },
     0, {}, 0,
     {{
         {0x72, {0x84, 0x29, 0x01, 0x00, 0x00, 0x48, 0x8D, 0x8D, 0x68, 0x0B, 0x00, 0x00, 0xE8}, {0x4C, 0x8D, 0x25}},
         {0x66C, {0x00, 0x00, 0x48, 0x8B, 0x15, 0x8B, 0x49, 0xDE, 0x07, 0x48, 0x8B, 0xCD, 0xE8}, {0x48, 0x8B, 0x15}},
     }},
-    0, steam104::registerAccessorySource,
+    0, Binding::registerAccessorySource,
 };
 
 constexpr NamedNativeCall kNamedShowPickupNotice{
     "OnBoxDestroyedCallback", 0x163,
     {0x03, 0x00, 0x00, 0xFF, 0x83, 0x2C, 0x04, 0x00, 0x00, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x3B, 0xBB},
-    [] { return steam105::showPickupNotice; },
+    [] { return Binding::showPickupNotice; },
     0, {}, 0,
     {{
         {0x3A, {0x8D, 0x4C, 0x24, 0x30, 0xE8, 0x9D, 0xA5, 0x5B, 0xFD, 0x48, 0x8B, 0x10, 0xE8}, {0x48, 0x8B, 0xCB}},
@@ -1081,7 +1077,7 @@ constexpr NamedNativeCall kNamedShowPickupNotice{
 constexpr NamedNativeCall kNamedTickMenuPreview{
     "UpdateMenu", 0x6E,
     {0x10, 0x44, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return kFitNative105.tickMenuPreview.rva; },
+    [] { return Binding::tickMenuPreview; },
     0, {}, 0,
     {{
         {0x2D, {0x8B, 0xC8, 0xC5, 0xF8, 0x28, 0x74, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x38, 0xE9}, {0xCC, 0xCC, 0x48}},
@@ -1092,7 +1088,7 @@ constexpr NamedNativeCall kNamedTickMenuPreview{
 constexpr NamedNativeCall kNamedAllocateArmorStat{
     "SetAIActionStatusRecastTime", 0x29F,
     {0xFE, 0xC5, 0xF8, 0x28, 0xD6, 0x48, 0x8D, 0x55, 0xD8, 0x49, 0x8B, 0xCF, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam105::allocateArmorStat; },
+    [] { return Binding::allocateArmorStat; },
     0, {}, 0,
     {{
         {0xF3, {0x4C, 0x8D, 0x44, 0x24, 0x20, 0x48, 0x8B, 0x8D, 0x30, 0x05, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1104,20 +1100,20 @@ constexpr NamedNativeCall kNamedAllocateArmorStat{
 constexpr NamedNativeCall kNamedBuildMainMenuSpells{
     "OnLeftMenuSelectedIndexChanged", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::buildMainMenuSpells; },
+    [] { return legacyRuntime ? Binding::mainMenuSpellsTarget : Binding::buildMainMenuSpells; },
     0, {}, 0,
     {{
         {0x186, {0x9F, 0xD8, 0x04, 0x00, 0x00, 0x48, 0x89, 0x04, 0xE9, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x8D, 0x54}},
         {0x26, {0x0D, 0x69, 0x94, 0x47, 0x05, 0x48, 0x8B, 0x89, 0x90, 0x04, 0x00, 0x00, 0xE8}, {0x48, 0x83, 0xC4}},
     }},
     0,
-    steam104::mainMenuSpellsTarget,
+    Binding::mainMenuSpellsTarget,
 };
 
 constexpr NamedNativeCall kNamedCalculateCharacterStats{
     "OnArmorMateriaPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::calculateCharacterStats; },
+    [] { return Binding::calculateCharacterStats; },
     0, {}, 0,
     {{
         {0x258, {0x90, 0x04, 0x00, 0x00, 0x48, 0x85, 0xC9, 0x74, 0x08, 0x40, 0x8A, 0xD7, 0xE8}, {0x48, 0x8B, 0xCB}},
@@ -1128,18 +1124,18 @@ constexpr NamedNativeCall kNamedCalculateCharacterStats{
 constexpr NamedNativeCall kNamedCloseEquipmentPicker{
     "OnEquipIdListPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::closeEquipmentPicker; },
+    [] { return legacyRuntime ? Binding::backEquipmentPicker : Binding::closeEquipmentPicker; },
     0, {}, 0,
     {{
         {0x563, {0x00, 0x00, 0xEB, 0x0D, 0x83, 0xF8, 0x02, 0x75, 0x08, 0x48, 0x8B, 0xCB, 0xE8}, {0x48, 0x8D, 0x4D}},
     }},
-    0, steam104::backEquipmentPicker,
+    0, Binding::backEquipmentPicker,
 };
 
 constexpr NamedNativeCall kNamedFindAccessorySource{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::findAccessorySource; },
+    [] { return Binding::findAccessorySource; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1147,13 +1143,13 @@ constexpr NamedNativeCall kNamedFindAccessorySource{
         {0x3DE, {0x48, 0x8B, 0x15, 0x33, 0x2D, 0x43, 0x08, 0x48, 0x89, 0x44, 0x24, 0x28, 0xE8}, {0x48, 0x83, 0xC3}},
         {0x4C, {0x00, 0x00, 0x00, 0x48, 0x85, 0xD2, 0x0F, 0x84, 0x77, 0x01, 0x00, 0x00, 0xE8}, {0x48, 0x89, 0x45}},
     }},
-    0, steam104::findAccessorySource,
+    0, Binding::findAccessorySource,
 };
 
 constexpr NamedNativeCall kNamedFlushOutfitPackageLoads{
     "ClearSkinWeightOverride", 0x155,
     {0x00, 0x48, 0x8D, 0x0C, 0xC8, 0x48, 0x83, 0x79, 0x18, 0x00, 0x74, 0x0D, 0xE8}, {0x48, 0x8B, 0xCF},
-    [] { return steam105::flushOutfitPackageLoads; },
+    [] { return Binding::flushOutfitPackageLoads; },
     0, {}, 0,
     {{
         {0x22, {0x48, 0x85, 0xC9, 0x74, 0x14, 0xE8, 0xFC, 0x3D, 0x17, 0xFC, 0x33, 0xC9, 0xE8}, {0x48, 0x8B, 0xCB}},
@@ -1168,7 +1164,7 @@ constexpr NamedNativeCall kNamedFlushOutfitPackageLoads{
 constexpr NamedNativeCall kNamedGetMenuWorld{
     "OnBeginOverlap", 0x345,
     {0x8B, 0x45, 0x8B, 0x44, 0x88, 0x64, 0x24, 0x28, 0x89, 0x44, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x9C},
-    [] { return kFitNative105.getMenuWorld.rva; },
+    [] { return Binding::getMenuWorld; },
     0, {}, 0,
     {{
         {0x2CF, {0x24, 0x50, 0xC5, 0x7B, 0x11, 0x4C, 0x24, 0x50, 0x89, 0x74, 0x24, 0x58, 0xE8}, {0x4D, 0x85, 0xF6}},
@@ -1181,20 +1177,20 @@ constexpr NamedNativeCall kNamedGetMenuWorld{
 constexpr NamedNativeCall kNamedMergeAccessoryEffects{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::mergeAccessoryEffects; },
+    [] { return Binding::mergeAccessoryEffects; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
         {0x317, {0x4D, 0x28, 0x48, 0x85, 0xC9, 0x74, 0x0A, 0x48, 0x8D, 0x54, 0x24, 0x60, 0xE8}, {0x8B, 0x86, 0xA8}},
         {0x96A, {0x03, 0x00, 0x00, 0x88, 0x44, 0x24, 0x60, 0x4C, 0x89, 0x64, 0x24, 0x48, 0xE8}, {0xBB, 0x01, 0x00}},
     }},
-    0, steam104::mergeAccessoryEffects,
+    0, Binding::mergeAccessoryEffects,
 };
 
 constexpr NamedNativeCall kNamedReadSave{
     "OnSaveDataClicked", 0xCD,
     {0x8B, 0x81, 0x00, 0x01, 0x00, 0x00, 0x89, 0x98, 0x44, 0x03, 0x00, 0x00, 0xE8}, {0xC7, 0x87, 0x00},
-    [] { return kFitNative105.readSave.rva; },
+    [] { return Binding::readSave; },
     0, {}, 0,
     {{
         {0x63, {0x24, 0x20, 0x44, 0x8A, 0xCB, 0x48, 0x8B, 0x89, 0x00, 0x01, 0x00, 0x00, 0xE8}, {0x48, 0x8B, 0x4C}},
@@ -1209,20 +1205,20 @@ constexpr NamedNativeCall kNamedReadSave{
 constexpr NamedNativeCall kNamedRemoveAccessoryEffects{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::removeAccessoryEffects; },
+    [] { return Binding::removeAccessoryEffects; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
         {0x317, {0x4D, 0x28, 0x48, 0x85, 0xC9, 0x74, 0x0A, 0x48, 0x8D, 0x54, 0x24, 0x60, 0xE8}, {0x8B, 0x86, 0xA8}},
         {0x328, {0x43, 0x08, 0x4C, 0x8D, 0xBE, 0x40, 0x20, 0x00, 0x00, 0x49, 0x8B, 0xCF, 0xE8}, {0xE8, 0xD6, 0x0A}},
     }},
-    0, steam104::removeAccessoryEffects,
+    0, Binding::removeAccessoryEffects,
 };
 
 constexpr NamedNativeCall kNamedWriteSave{
     "OnSaveDataClicked", 0xCD,
     {0x8B, 0x81, 0x00, 0x01, 0x00, 0x00, 0x89, 0x98, 0x44, 0x03, 0x00, 0x00, 0xE8}, {0xC7, 0x87, 0x00},
-    [] { return kFitNative105.writeSave.rva; },
+    [] { return Binding::writeSave; },
     0, {}, 0,
     {{
         {0x63, {0x24, 0x20, 0x44, 0x8A, 0xCB, 0x48, 0x8B, 0x89, 0x00, 0x01, 0x00, 0x00, 0xE8}, {0x48, 0x8B, 0x4C}},
@@ -1237,7 +1233,7 @@ constexpr NamedNativeCall kNamedWriteSave{
 constexpr NamedNativeCall kNamedAccumulateMateriaEffects{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::accumulateMateriaEffects; },
+    [] { return Binding::accumulateMateriaEffects; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1249,7 +1245,7 @@ constexpr NamedNativeCall kNamedAccumulateMateriaEffects{
 constexpr NamedNativeCall kNamedAccumulateMateriaSecondaryStats{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::accumulateMateriaSecondaryStats; },
+    [] { return Binding::accumulateMateriaSecondaryStats; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1261,7 +1257,7 @@ constexpr NamedNativeCall kNamedAccumulateMateriaSecondaryStats{
 constexpr NamedNativeCall kNamedAccumulateMateriaStats{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::accumulateMateriaStats; },
+    [] { return Binding::accumulateMateriaStats; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1273,7 +1269,7 @@ constexpr NamedNativeCall kNamedAccumulateMateriaStats{
 constexpr NamedNativeCall kNamedAppendMateriaAbility{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::appendMateriaAbility; },
+    [] { return Binding::appendMateriaAbility; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1282,13 +1278,13 @@ constexpr NamedNativeCall kNamedAppendMateriaAbility{
         {0xB2, {0x00, 0x44, 0x8B, 0xC0, 0x48, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x8B, 0xCE, 0xE8}, {0x48, 0x8B, 0x4D}},
     }},
     0,
-    steam104::appendMateriaAbility,
+    Binding::appendMateriaAbility,
 };
 
 constexpr NamedNativeCall kNamedCollectNativeAbilities{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::collectNativeAbilities; },
+    [] { return Binding::collectNativeAbilities; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1296,13 +1292,13 @@ constexpr NamedNativeCall kNamedCollectNativeAbilities{
         {0x1591, {0xD8, 0x02, 0x00, 0x00, 0x49, 0x8B, 0xCF, 0x48, 0x8D, 0x54, 0x24, 0x28, 0xE8}, {0x8A, 0x86, 0x80}},
     }},
     0,
-    steam104::collectNativeAbilities,
+    Binding::collectNativeAbilities,
 };
 
 constexpr NamedNativeCall kNamedDispatchLinkedMateria{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::dispatchLinkedMateria; },
+    [] { return Binding::dispatchLinkedMateria; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1310,13 +1306,13 @@ constexpr NamedNativeCall kNamedDispatchLinkedMateria{
         {0x166A, {0x4C, 0x8B, 0xC0, 0x49, 0x8B, 0xCF, 0x48, 0x8B, 0xD7, 0x48, 0x8B, 0xD8, 0xE8}, {0x4C, 0x8B, 0xC3}},
     }},
     0,
-    steam104::dispatchLinkedMateria,
+    Binding::dispatchLinkedMateria,
 };
 
 constexpr NamedNativeCall kNamedFindArmorStat{
     "OnAcquisionSetup", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::findArmorStat : steam105::findArmorStat; },
+    [] { return Binding::findArmorStat; },
     0, {}, 0,
     {{
         {0x114, {0x38, 0x48, 0xC1, 0xE9, 0x20, 0x89, 0x4D, 0x3C, 0x48, 0x8B, 0x4D, 0x38, 0xE8}, {0x8B, 0xD8, 0x45}},
@@ -1328,7 +1324,7 @@ constexpr NamedNativeCall kNamedFindArmorStat{
 constexpr NamedNativeCall kNamedInsertArmorStat{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::insertArmorStat; },
+    [] { return Binding::insertArmorStat; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1341,7 +1337,7 @@ constexpr NamedNativeCall kNamedInsertArmorStat{
 constexpr NamedNativeCall kNamedMergeArmorStats{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::mergeArmorStats; },
+    [] { return Binding::mergeArmorStats; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}},
@@ -1353,7 +1349,7 @@ constexpr NamedNativeCall kNamedMergeArmorStats{
 constexpr NamedNativeCall kNamedMergeDerivedStats{
     "OnArmorMateriaPressedItem", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::mergeDerivedStats; },
+    [] { return Binding::mergeDerivedStats; },
     0, {}, 0,
     {{
         {0x258, {0x90, 0x04, 0x00, 0x00, 0x48, 0x85, 0xC9, 0x74, 0x08, 0x40, 0x8A, 0xD7, 0xE8}, {0x48, 0x8B, 0xCB}},
@@ -1365,7 +1361,7 @@ constexpr NamedNativeCall kNamedMergeDerivedStats{
 constexpr NamedNativeCall kNamedTestAcquisitionFlag{
     "BPShowEventProgress", 0xC4,
     {0xE8, 0xE3, 0x6E, 0xC2, 0xFC, 0x48, 0x8B, 0x4D, 0x18, 0x48, 0x8B, 0xD0, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam105::testAcquisitionFlag; },
+    [] { return Binding::testAcquisitionFlag; },
     0, {}, 0,
     {{
         {0x65, {0x00, 0x00, 0x00, 0x48, 0xC7, 0x44, 0x24, 0x48, 0x00, 0x00, 0x00, 0x00, 0xE8}, {0x48, 0x8B, 0x4C}},
@@ -1377,13 +1373,13 @@ constexpr NamedNativeCall kNamedTestAcquisitionFlag{
         {0xAD, {0x00, 0xEB, 0xAB, 0x45, 0x8A, 0xCE, 0x4C, 0x8B, 0xC3, 0x48, 0x8B, 0xD7, 0xE8}, {0x48, 0x8B, 0x4C}},
     }},
     0,
-    steam104::testAcquisitionFlag,
+    Binding::testAcquisitionFlag,
 };
 
 constexpr NamedNativeCall kNamedAppendShopProductNames{
     "UpdateMenu", 0x6E,
     {0x10, 0x44, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::appendShopProductNames; },
+    [] { return Binding::appendShopProductNames; },
     0, {}, 0,
     {{
         {0x2D, {0x8B, 0xC8, 0xC5, 0xF8, 0x28, 0x74, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x38, 0xE9}, {0xCC, 0xCC, 0x48}, 5},
@@ -1394,13 +1390,13 @@ constexpr NamedNativeCall kNamedAppendShopProductNames{
         {0x502, {0xE0, 0x48, 0x89, 0x45, 0xE8, 0x48, 0x8D, 0x55, 0xD8, 0x49, 0x8B, 0xCB, 0xE8}, {0x48, 0x83, 0xC6}, 5},
     }},
     0,
-    steam104::appendShopProductNames,
+    Binding::appendShopProductNames,
 };
 
 constexpr NamedNativeCall kNamedBuildShopProducts{
     "UpdateMenu", 0x6E,
     {0x10, 0x44, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::buildShopProducts; },
+    [] { return Binding::buildShopProducts; },
     0, {}, 0,
     {{
         {0x2D, {0x8B, 0xC8, 0xC5, 0xF8, 0x28, 0x74, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x38, 0xE9}, {0xCC, 0xCC, 0x48}, 5},
@@ -1410,13 +1406,13 @@ constexpr NamedNativeCall kNamedBuildShopProducts{
         {0xA87, {0x58, 0x45, 0x8A, 0x04, 0x24, 0x88, 0x54, 0x24, 0x20, 0x48, 0x8B, 0x10, 0xE8}, {0xEB, 0x58, 0x48}, 5},
     }},
     0,
-    steam104::buildShopProducts,
+    Binding::buildShopProducts,
 };
 
 constexpr NamedNativeCall kNamedCheckShopProductStock{
     "UpdateMenu", 0x6E,
     {0x10, 0x44, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::checkShopProductStock; },
+    [] { return Binding::checkShopProductStock; },
     0, {}, 0,
     {{
         {0x2D, {0x8B, 0xC8, 0xC5, 0xF8, 0x28, 0x74, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x38, 0xE9}, {0xCC, 0xCC, 0x48}, 5},
@@ -1426,13 +1422,13 @@ constexpr NamedNativeCall kNamedCheckShopProductStock{
         {0x450, {0x5D, 0xFF, 0xFF, 0x84, 0xC0, 0x74, 0x0E, 0x8B, 0xD6, 0x49, 0x8B, 0xCE, 0xE8}, {0x84, 0xC0, 0xEB}, 5},
     }},
     0,
-    steam104::checkShopProductStock,
+    Binding::checkShopProductStock,
 };
 
 constexpr NamedNativeCall kNamedFormatShopBuyConfirmation{
     "UpdateMenu", 0x6E,
     {0x10, 0x44, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::formatShopBuyConfirmation; },
+    [] { return Binding::formatShopBuyConfirmation; },
     0, {}, 0,
     {{
         {0x2D, {0x8B, 0xC8, 0xC5, 0xF8, 0x28, 0x74, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x38, 0xE9}, {0xCC, 0xCC, 0x48}, 5},
@@ -1442,13 +1438,13 @@ constexpr NamedNativeCall kNamedFormatShopBuyConfirmation{
         {0x4A3, {0x49, 0x83, 0xC1, 0x20, 0x89, 0x44, 0x24, 0x28, 0x89, 0x4C, 0x24, 0x20, 0xE8}, {0xEB, 0x08, 0x4C}, 5},
     }},
     0,
-    steam104::formatShopBuyConfirmation,
+    Binding::formatShopBuyConfirmation,
 };
 
 constexpr NamedNativeCall kNamedGetCurrentShop{
     "UpdateMenu", 0x6E,
     {0x10, 0x44, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getCurrentShop; },
+    [] { return Binding::getCurrentShop; },
     0, {}, 0,
     {{
         {0x2D, {0x8B, 0xC8, 0xC5, 0xF8, 0x28, 0x74, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x38, 0xE9}, {0xCC, 0xCC, 0x48}, 5},
@@ -1459,13 +1455,13 @@ constexpr NamedNativeCall kNamedGetCurrentShop{
         {0xF4, {0x24, 0x30, 0xE8, 0xA9, 0xE6, 0xFF, 0xFF, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8}, {0x80, 0x7C, 0x24}, 5},
     }},
     0,
-    steam104::getCurrentShop,
+    Binding::getCurrentShop,
 };
 
 constexpr NamedNativeCall kNamedShowShopProductDetails{
     "UpdateMenu", 0x6E,
     {0x10, 0x44, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::showShopProductDetails; },
+    [] { return Binding::showShopProductDetails; },
     0, {}, 0,
     {{
         {0x2D, {0x8B, 0xC8, 0xC5, 0xF8, 0x28, 0x74, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x38, 0xE9}, {0xCC, 0xCC, 0x48}, 5},
@@ -1475,13 +1471,13 @@ constexpr NamedNativeCall kNamedShowShopProductDetails{
         {0x136, {0x8D, 0x8F, 0x60, 0x06, 0x00, 0x00, 0x4C, 0x8B, 0xC3, 0x41, 0x8A, 0xD2, 0xE8}, {0x41, 0xF6, 0xDC}, 5},
     }},
     0,
-    steam104::showShopProductDetails,
+    Binding::showShopProductDetails,
 };
 
 constexpr NamedNativeCall kNamedRefreshSlateBillboard{
     "SetImagePath", 0x117,
     {0x48, 0x8B, 0xD0, 0x44, 0x8A, 0xCB, 0x44, 0x8A, 0xC6, 0x49, 0x8B, 0xCE, 0xE8}, {0x48, 0x8B, 0x4D},
-    [] { return steam105::refreshSlateBillboard; },
+    [] { return Binding::refreshSlateBillboard; },
     0, {}, 0,
     {{
         {0x197, {0x0F, 0x00, 0x48, 0x8B, 0xD7, 0x48, 0x8D, 0x4D, 0xE7, 0x48, 0x8B, 0xD8, 0xE8}, {0x48, 0x8D, 0x8F}, 5},
@@ -1489,24 +1485,24 @@ constexpr NamedNativeCall kNamedRefreshSlateBillboard{
         {0x1D9, {0xBE, 0xFC, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x84, 0xD8, 0xEB, 0x7F, 0x01, 0xE8}, {0x4C, 0x8D, 0x9C}, 5},
     }},
     0,
-    steam104::refreshSlateBillboard,
+    Binding::refreshSlateBillboard,
 };
 
 constexpr NamedNativeCall kNamedAddCanvasChild{
     "AddChild", 0x0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0xB8}, {},
-    [] { return steam105::addCanvasChild; },
+    [] { return Binding::addCanvasChild; },
     0, {}, 0,
     {{
     }},
     0,
-    steam104::addCanvasChild,
+    Binding::addCanvasChild,
 };
 
 constexpr NamedNativeCall kNamedEquipmentMeasureCategory{
     "OnEquipCategoryMeasureItem", 0x0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0xB8, 0x30}, {},
-    [] { return equipmentRuntime->measureCategory; },
+    [] { return kEquipment.measureCategory; },
     0, {}, 0,
     {{
     }},
@@ -1515,7 +1511,7 @@ constexpr NamedNativeCall kNamedEquipmentMeasureCategory{
 constexpr NamedNativeCall kNamedGetShopProduct{
     "OnLeftMenuSelectedIndexChanged", 0xBF,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getShopProduct; },
+    [] { return Binding::getShopProduct; },
     0, {}, 0,
     {{
         {0xAC, {0x83, 0x3D, 0x05, 0xCE, 0x49, 0x08, 0xFF, 0x75, 0x1C, 0x49, 0x8B, 0xCD, 0xE8}, {0x48, 0x8D, 0x0D}, 5},
@@ -1525,13 +1521,13 @@ constexpr NamedNativeCall kNamedGetShopProduct{
         {0xD2, {0x00, 0x00, 0x48, 0x8B, 0xCB, 0xE8, 0x96, 0xFB, 0x00, 0x00, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x03}, 7},
     }},
     0x108,
-    steam104::getShopProduct,
+    Binding::getShopProduct,
 };
 
 constexpr NamedNativeCall kNamedSetShopPurchaseQuantity{
     "OnLeftMenuSelectedIndexChanged", 0xBF,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::setShopPurchaseQuantity; },
+    [] { return Binding::setShopPurchaseQuantity; },
     0, {}, 0,
     {{
         {0xAC, {0x83, 0x3D, 0x05, 0xCE, 0x49, 0x08, 0xFF, 0x75, 0x1C, 0x49, 0x8B, 0xCD, 0xE8}, {0x48, 0x8D, 0x0D}, 5},
@@ -1541,13 +1537,13 @@ constexpr NamedNativeCall kNamedSetShopPurchaseQuantity{
         {0xD2, {0x00, 0x00, 0x48, 0x8B, 0xCB, 0xE8, 0x96, 0xFB, 0x00, 0x00, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x03}, 7},
     }},
     0x110,
-    steam104::setShopPurchaseQuantity,
+    Binding::setShopPurchaseQuantity,
 };
 
 constexpr NamedNativeCall kNamedShopCheckAffordability{
     "OnLeftMenuSelectedIndexChanged", 0xBF,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::shopCheckAffordability; },
+    [] { return Binding::shopCheckAffordability; },
     0, {}, 0,
     {{
         {0xAC, {0x83, 0x3D, 0x05, 0xCE, 0x49, 0x08, 0xFF, 0x75, 0x1C, 0x49, 0x8B, 0xCD, 0xE8}, {0x48, 0x8D, 0x0D}, 5},
@@ -1557,13 +1553,13 @@ constexpr NamedNativeCall kNamedShopCheckAffordability{
         {0xD2, {0x00, 0x00, 0x48, 0x8B, 0xCB, 0xE8, 0x96, 0xFB, 0x00, 0x00, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x03}, 7},
     }},
     0x118,
-    steam104::shopCheckAffordability,
+    Binding::shopCheckAffordability,
 };
 
 constexpr NamedNativeCall kNamedCommitShopPurchase{
     "OnLeftMenuSelectedIndexChanged", 0xBF,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::commitShopPurchase; },
+    [] { return Binding::commitShopPurchase; },
     0, {}, 0,
     {{
         {0xAC, {0x83, 0x3D, 0x05, 0xCE, 0x49, 0x08, 0xFF, 0x75, 0x1C, 0x49, 0x8B, 0xCD, 0xE8}, {0x48, 0x8D, 0x0D}, 5},
@@ -1573,13 +1569,13 @@ constexpr NamedNativeCall kNamedCommitShopPurchase{
         {0xD2, {0x00, 0x00, 0x48, 0x8B, 0xCB, 0xE8, 0x96, 0xFB, 0x00, 0x00, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x03}, 7},
     }},
     0x120,
-    steam104::commitShopPurchase,
+    Binding::commitShopPurchase,
 };
 
 constexpr NamedNativeCall kNamedAddGil{
     "OnLeftMenuSelectedIndexChanged", 0xBF,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::addGil; },
+    [] { return Binding::addGil; },
     0, {}, 0,
     {{
         {0xAC, {0x83, 0x3D, 0x05, 0xCE, 0x49, 0x08, 0xFF, 0x75, 0x1C, 0x49, 0x8B, 0xCD, 0xE8}, {0x48, 0x8D, 0x0D}, 5, 0},
@@ -1592,13 +1588,13 @@ constexpr NamedNativeCall kNamedAddGil{
         {0x94, {0x44, 0x24, 0x78, 0x48, 0x85, 0xC0, 0x75, 0x0B, 0xF7, 0xDB, 0x8B, 0xCB, 0xE8}, {0xEB, 0x0C, 0x8B}, 5, 0},
     }},
     0,
-    steam104::addGil,
+    Binding::addGil,
 };
 
 constexpr NamedNativeCall kNamedCommitChest{
     "CreateSyncAction", 0x169,
     {0x7C, 0x24, 0x28, 0x48, 0x89, 0x44, 0x24, 0x20, 0x48, 0x8B, 0x49, 0x48, 0xE8}, {0x48, 0x8B, 0x9C},
-    [] { return steam105::commitChest; },
+    [] { return Binding::commitChest; },
     0, {}, 0,
     {{
         {0x104, {0x48, 0x85, 0xC0, 0x0F, 0x84, 0xF9, 0x01, 0x00, 0x00, 0x48, 0x8B, 0xC8, 0xE8}, {0x4C, 0x8B, 0xF0}, 5, 0},
@@ -1612,7 +1608,7 @@ constexpr NamedNativeCall kNamedCommitChest{
 constexpr NamedNativeCall kNamedCommitQuest{
     "OnQuestButtonClicked", 0x1E,
     {0x20, 0x0F, 0x95, 0xC0, 0x48, 0x01, 0x42, 0x20, 0x48, 0x83, 0xC4, 0x28, 0xE9}, {0xCC, 0x48, 0x89},
-    [] { return steam105::commitQuest; },
+    [] { return Binding::commitQuest; },
     0, {}, 0,
     {{
         {0x241, {0x74, 0x1E, 0x48, 0x8B, 0xC8, 0xE8, 0x1B, 0xB2, 0x4B, 0xFD, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x06}, 7, 73},
@@ -1627,7 +1623,7 @@ constexpr NamedNativeCall kNamedCommitQuest{
 constexpr NamedNativeCall kNamedGetShopProductIcon{
     "OnLeftMenuSelectedIndexChanged", 0xBF,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::getShopProductIcon; },
+    [] { return Binding::getShopProductIcon; },
     0, {}, 0,
     {{
         {0xAC, {0x83, 0x3D, 0x05, 0xCE, 0x49, 0x08, 0xFF, 0x75, 0x1C, 0x49, 0x8B, 0xCD, 0xE8}, {0x48, 0x8D, 0x0D}, 5, 0},
@@ -1639,13 +1635,13 @@ constexpr NamedNativeCall kNamedGetShopProductIcon{
         {0x2E6, {0x84, 0xC0, 0x74, 0x18, 0x48, 0x8B, 0x55, 0x6F, 0x4C, 0x8D, 0x45, 0xD7, 0xE8}, {0x0F, 0xB6, 0xD0}, 5, 0},
     }},
     0,
-    steam104::getShopProductIcon,
+    Binding::getShopProductIcon,
 };
 
 constexpr NamedNativeCall kNamedClassifyFieldOutfitChange{
     "FindNearestNavMeshPoint", 0x0,
     {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x70, 0x10, 0x48, 0x89}, {},
-    [] { return kFitNative105.classifyFieldOutfitChange.rva; },
+    [] { return Binding::classifyFieldOutfitChange; },
     0, {}, 0,
     {{
         {0x327, {0x10, 0x45, 0xF7, 0x88, 0x44, 0x24, 0x20, 0xC5, 0xFB, 0x11, 0x45, 0x27, 0xE8}, {0x4C, 0x8D, 0x9C}, 5, 0},
@@ -1662,7 +1658,7 @@ constexpr NamedNativeCall kNamedClassifyFieldOutfitChange{
 constexpr NamedNativeCall kNamedEquipmentKeyDown{
     "OnCategoryListSetupItem", 0x0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam105::equipmentKeyDown; },
+    [] { return Binding::equipmentKeyDown; },
     0, {}, 0,
     {{
         {0x28D, {0x74, 0x16, 0x48, 0x8B, 0xC8, 0xE8, 0x53, 0x7C, 0x23, 0xFD, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x5F}, 7, 1521},
@@ -1674,13 +1670,13 @@ constexpr NamedNativeCall kNamedEquipmentKeyDown{
         {0x10F, {0x28, 0x8B, 0x84, 0x24, 0xE0, 0x00, 0x00, 0x00, 0x89, 0x44, 0x24, 0x20, 0xE8}, {0xFF, 0xC3, 0x48}, 5, 0},
         {0x5F9, {0x48, 0x8D, 0x05, 0x2E, 0x3B, 0x9E, 0x04, 0x48, 0x89, 0x03, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x4B}, 7, 2281},
     }},
-    0, steam104::equipmentKeyDown,
+    0, Binding::equipmentKeyDown,
 };
 
 constexpr NamedNativeCall kNamedShowOutfitMessage{
     "OnEquipCategoryMenuSetupItem", 0x0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C}, {},
-    [] { return steam105::showOutfitMessage; },
+    [] { return Binding::showOutfitMessage; },
     0, {}, 0,
     {{
         {0x173, {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -1699,7 +1695,7 @@ constexpr NamedNativeCall kNamedShowOutfitMessage{
 constexpr NamedNativeCall kNamedSwitchPickerMember{
     "OnCategoryListSetupItem", 0x0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam105::switchPickerMember; },
+    [] { return Binding::switchPickerMember; },
     0, {}, 0,
     {{
         {0x28D, {0x74, 0x16, 0x48, 0x8B, 0xC8, 0xE8, 0x53, 0x7C, 0x23, 0xFD, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x5F}, 7, 1521},
@@ -1712,13 +1708,13 @@ constexpr NamedNativeCall kNamedSwitchPickerMember{
         {0x5F9, {0x48, 0x8D, 0x05, 0x2E, 0x3B, 0x9E, 0x04, 0x48, 0x89, 0x03, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x4B}, 7, 2281},
         {0x355F, {0x80, 0x07, 0xE8, 0x4A, 0x17, 0x98, 0xFF, 0x8B, 0xD3, 0x48, 0x8B, 0xCE, 0xE8}, {0xE9, 0xEA, 0xFD}, 5, 0},
     }},
-    0, steam104::switchPickerMember,
+    0, Binding::switchPickerMember,
 };
 
 constexpr NamedNativeCall kNamedSwitchToNextPickerMember{
     "OnCategoryListSetupItem", 0x0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam105::switchToNextPickerMember; },
+    [] { return Binding::switchToNextPickerMember; },
     0, {}, 0,
     {{
         {0x28D, {0x74, 0x16, 0x48, 0x8B, 0xC8, 0xE8, 0x53, 0x7C, 0x23, 0xFD, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x5F}, 7, 1521},
@@ -1731,13 +1727,13 @@ constexpr NamedNativeCall kNamedSwitchToNextPickerMember{
         {0x5F9, {0x48, 0x8D, 0x05, 0x2E, 0x3B, 0x9E, 0x04, 0x48, 0x89, 0x03, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x4B}, 7, 2281},
         {0x350C, {0x80, 0x07, 0xE8, 0x9D, 0x17, 0x98, 0xFF, 0x8B, 0xD3, 0x48, 0x8B, 0xCE, 0xE8}, {0xE9, 0x98, 0xFD}, 5, 0},
     }},
-    0, steam104::switchToNextPickerMember,
+    0, Binding::switchToNextPickerMember,
 };
 
 constexpr NamedNativeCall kNamedSwitchToPreviousPickerMember{
     "OnCategoryListSetupItem", 0x0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam105::switchToPreviousPickerMember; },
+    [] { return Binding::switchToPreviousPickerMember; },
     0, {}, 0,
     {{
         {0x28D, {0x74, 0x16, 0x48, 0x8B, 0xC8, 0xE8, 0x53, 0x7C, 0x23, 0xFD, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x5F}, 7, 1521},
@@ -1750,13 +1746,13 @@ constexpr NamedNativeCall kNamedSwitchToPreviousPickerMember{
         {0x5F9, {0x48, 0x8D, 0x05, 0x2E, 0x3B, 0x9E, 0x04, 0x48, 0x89, 0x03, 0x48, 0x8D, 0x05}, {0x48, 0x89, 0x4B}, 7, 2281},
         {0x32A9, {0x80, 0x07, 0xE8, 0x00, 0x1A, 0x98, 0xFF, 0x8B, 0xD3, 0x48, 0x8B, 0xCE, 0xE8}, {0x4C, 0x8B, 0x85}, 5, 0},
     }},
-    0, steam104::switchToPreviousPickerMember,
+    0, Binding::switchToPreviousPickerMember,
 };
 
 constexpr NamedNativeCall kNamedTickFieldOutfitJob{
     "FindNearestNavMeshPoint", 0x0,
     {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x70, 0x10, 0x48, 0x89}, {},
-    [] { return kFitNative105.tickFieldOutfitJob.rva; },
+    [] { return Binding::tickFieldOutfitJob; },
     0, {}, 0,
     {{
         {0x327, {0x10, 0x45, 0xF7, 0x88, 0x44, 0x24, 0x20, 0xC5, 0xFB, 0x11, 0x45, 0x27, 0xE8}, {0x4C, 0x8D, 0x9C}, 5, 0},
@@ -1772,7 +1768,7 @@ constexpr NamedNativeCall kNamedTickFieldOutfitJob{
 constexpr NamedNativeCall kNamedPreviewConstruct{
     "OnListCompareItem", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return equipmentRuntime == &kEquipment104 ? steam104::previewConstruct : steam105::previewConstruct; },
+    [] { return Binding::previewConstruct; },
     0, {}, 0,
     {{
         {0x6E, {0x84, 0xC6, 0x0A, 0x00, 0x00, 0x48, 0x8D, 0x8D, 0xD0, 0x00, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x8D}, 5},
@@ -1782,7 +1778,7 @@ constexpr NamedNativeCall kNamedPreviewConstruct{
 constexpr NamedNativeCall kNamedPreviewCopy{
     "OnMateriaEditListSetupItem", 0x20E,
     {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86},
-    [] { return steam105::previewCopy; },
+    [] { return Binding::previewCopy; },
     0, {}, 0,
     {{
         {0x8F, {0x8D, 0x60, 0x0B, 0x00, 0x00, 0x4C, 0x89, 0xA5, 0x60, 0x0B, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x4C}, 5},
@@ -1792,7 +1788,7 @@ constexpr NamedNativeCall kNamedPreviewCopy{
 constexpr NamedNativeCall kNamedPreviewDestroy{
     "OnListCompareItem", 0x173,
     {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::previewDestroy; },
+    [] { return Binding::previewDestroy; },
     0, {}, 0,
     {{
         {0xB1C, {0xE8, 0xB3, 0x67, 0x0C, 0xFD, 0x48, 0x8D, 0x8D, 0xC0, 0x23, 0x00, 0x00, 0xE8}, {0x48, 0x8D, 0x8D}, 5},
@@ -1802,7 +1798,7 @@ constexpr NamedNativeCall kNamedPreviewDestroy{
 constexpr NamedNativeCall kNamedPreviewExportStats{
     "OnArmorMateriaSelectedIndexChanged", 0x137,
     {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C},
-    [] { return steam105::previewExportStats; },
+    [] { return Binding::previewExportStats; },
     0, {}, 0,
     {{
         {0x3A6, {0x24, 0x28, 0x8B, 0x86, 0xB0, 0x07, 0x00, 0x00, 0x89, 0x44, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x06}, 5},
@@ -1814,7 +1810,7 @@ constexpr NamedNativeCall kNamedPreviewExportStats{
 constexpr NamedNativeCall kNamedPlayWidgetAnimation104{
     "PlayAnimationByName", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41}, {},
-    [] { return steam104::playWidgetAnimation; },
+    [] { return Binding::playWidgetAnimation; },
     0, {}, 0,
     {{
         {0x197, {0x55, 0x50, 0xC5, 0xFA, 0x11, 0x44, 0x24, 0x28, 0x89, 0x44, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x9C}, 5, 0},
@@ -1824,7 +1820,7 @@ constexpr NamedNativeCall kNamedPlayWidgetAnimation104{
 constexpr NamedNativeCall kNamedConstructName104{
     "OnTipListSetupItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam104::constructName; },
+    [] { return Binding::constructName; },
     0, {}, 0,
     {{
         {0x1D1, {0x15, 0xF6, 0x1F, 0xDE, 0x01, 0x48, 0x8D, 0x0D, 0x87, 0xC7, 0x52, 0x05, 0xE8}, {0x48, 0x8D, 0x0D}, 5, 0},
@@ -1834,7 +1830,7 @@ constexpr NamedNativeCall kNamedConstructName104{
 constexpr NamedNativeCall kNamedNameToString104{
     "Conv_NameToString", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0xB8, 0x30, 0x00, 0x00, 0x00, 0xE8, 0x44}, {},
-    [] { return steam104::nameToString; },
+    [] { return Binding::nameToString; },
     0, {}, 0,
     {{
         {0x60, {0x43, 0x20, 0x48, 0x8B, 0x44, 0x24, 0x48, 0x48, 0x89, 0x44, 0x24, 0x58, 0xE8}, {0x48, 0x8D, 0x54}, 5, 0},
@@ -1844,7 +1840,7 @@ constexpr NamedNativeCall kNamedNameToString104{
 constexpr NamedNativeCall kNamedDestroyString104{
     "ActivateReverbEffect", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam104::destroyString; },
+    [] { return Binding::destroyString; },
     0, {}, 0,
     {{
         {0x24D, {0x48, 0x8B, 0xCF, 0xE8, 0x1B, 0xB7, 0x1F, 0xFD, 0x48, 0x8D, 0x4D, 0xF7, 0xE8}, {0x48, 0x85, 0xDB}, 5, 0},
@@ -1854,7 +1850,7 @@ constexpr NamedNativeCall kNamedDestroyString104{
 constexpr NamedNativeCall kNamedEquipmentFindWidget104{
     "OnActionTypeListSetupItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam104::equipmentFindWidget; },
+    [] { return Binding::equipmentFindWidget; },
     0, {}, 0,
     {{
         {0xD5, {0x00, 0x00, 0x48, 0x8D, 0x15, 0x86, 0xB2, 0x9D, 0x07, 0x48, 0x8B, 0xCF, 0xE8}, {0x48, 0x8B, 0xF8}, 5, 0},
@@ -1864,7 +1860,7 @@ constexpr NamedNativeCall kNamedEquipmentFindWidget104{
 constexpr NamedNativeCall kNamedConstructMateriaRecord104{
     "GetMateriaParam", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x4C, 0x89, 0x44, 0x24, 0x18, 0x55, 0x56, 0x57}, {},
-    [] { return steam104::constructMateriaRecord; },
+    [] { return Binding::constructMateriaRecord; },
     0, {}, 0,
     {{
         {0x278, {0x85, 0xFF, 0x74, 0x4B, 0x48, 0x8B, 0xCF, 0xEB, 0xE1, 0x41, 0x8B, 0xCF, 0xE8}, {0x41, 0x8B, 0xD7}, 5, 0},
@@ -1875,7 +1871,7 @@ constexpr NamedNativeCall kNamedConstructMateriaRecord104{
 constexpr NamedNativeCall kNamedRefreshCostumeIcon104{
     "OnAutoSettingSetupItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C}, {},
-    [] { return steam104::refreshCostumeIcon; },
+    [] { return Binding::refreshCostumeIcon; },
     0, {}, 0,
     {{
         {0x173, {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -1886,7 +1882,7 @@ constexpr NamedNativeCall kNamedRefreshCostumeIcon104{
 constexpr NamedNativeCall kNamedSelectListItem104{
     "OnCradDeckListPressedItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0xB8, 0x30}, {},
-    [] { return steam104::selectListItem; },
+    [] { return Binding::selectListItem; },
     0, {}, 0,
     {{
         {0x137, {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -1897,7 +1893,7 @@ constexpr NamedNativeCall kNamedSelectListItem104{
 constexpr NamedNativeCall kNamedLoadMateriaRecord104{
     "GetMateriaParam", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x4C, 0x89, 0x44, 0x24, 0x18, 0x55, 0x56, 0x57}, {},
-    [] { return steam104::loadMateriaRecord; },
+    [] { return Binding::loadMateriaRecord; },
     0, {}, 0,
     {{
         {0x278, {0x85, 0xFF, 0x74, 0x4B, 0x48, 0x8B, 0xCF, 0xEB, 0xE1, 0x41, 0x8B, 0xCF, 0xE8}, {0x41, 0x8B, 0xD7}, 5, 0},
@@ -1909,7 +1905,7 @@ constexpr NamedNativeCall kNamedLoadMateriaRecord104{
 constexpr NamedNativeCall kNamedPreviewDestroyRequest104{
     "OnMateriaEditListSetupItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48}, {},
-    [] { return steam104::previewDestroyRequest; },
+    [] { return Binding::previewDestroyRequest; },
     0, {}, 0,
     {{
         {0x20E, {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86}, 5, 0},
@@ -1921,7 +1917,7 @@ constexpr NamedNativeCall kNamedPreviewDestroyRequest104{
 constexpr NamedNativeCall kNamedTickMenuPreview104{
     "UpdateMenu", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0xB8, 0x20, 0x00, 0x00, 0x00, 0xE8, 0xE8}, {},
-    [] { return kFitNative104.tickMenuPreview.rva; },
+    [] { return Binding::tickMenuPreview; },
     0, {}, 0,
     {{
         {0x6E, {0x10, 0x44, 0x24, 0x38, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -1933,7 +1929,7 @@ constexpr NamedNativeCall kNamedTickMenuPreview104{
 constexpr NamedNativeCall kNamedAllocateArmorStat104{
     "IsAIActionStatusRecast", 0,
     {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x70, 0x10, 0x48, 0x89}, {},
-    [] { return steam104::allocateArmorStat; },
+    [] { return Binding::allocateArmorStat; },
     0, {}, 0,
     {{
         {0xD2, {0xE8, 0xC9, 0x66, 0xE7, 0x00, 0x48, 0x8D, 0x55, 0xF0, 0x49, 0x8B, 0xCE, 0xE8}, {0x48, 0x8B, 0x4D}, 5, 0},
@@ -1947,7 +1943,7 @@ constexpr NamedNativeCall kNamedAllocateArmorStat104{
 constexpr NamedNativeCall kNamedCalculateCharacterStats104{
     "OnArmorMateriaPressedItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0xB8, 0x30}, {},
-    [] { return steam104::calculateCharacterStats; },
+    [] { return Binding::calculateCharacterStats; },
     0, {}, 0,
     {{
         {0x137, {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -1959,7 +1955,7 @@ constexpr NamedNativeCall kNamedCalculateCharacterStats104{
 constexpr NamedNativeCall kNamedGetMenuWorld104{
     "OnBeginOverlap", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41}, {},
-    [] { return kFitNative104.getMenuWorld.rva; },
+    [] { return Binding::getMenuWorld; },
     0, {}, 0,
     {{
         {0x345, {0x8B, 0x45, 0x8B, 0x44, 0x88, 0x64, 0x24, 0x28, 0x89, 0x44, 0x24, 0x20, 0xE8}, {0x48, 0x8B, 0x9C}, 5, 0},
@@ -1973,7 +1969,7 @@ constexpr NamedNativeCall kNamedGetMenuWorld104{
 constexpr NamedNativeCall kNamedReadSave104{
     "OnSaveDataClicked", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0xB8, 0x20, 0x00, 0x00, 0x00, 0xE8, 0x78}, {},
-    [] { return kFitNative104.readSave.rva; },
+    [] { return Binding::readSave; },
     0, {}, 0,
     {{
         {0xCD, {0x8B, 0x81, 0x00, 0x01, 0x00, 0x00, 0x89, 0x98, 0x44, 0x03, 0x00, 0x00, 0xE8}, {0xC7, 0x87, 0x00}, 5, 0},
@@ -1989,7 +1985,7 @@ constexpr NamedNativeCall kNamedReadSave104{
 constexpr NamedNativeCall kNamedWriteSave104{
     "OnSaveDataClicked", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0xB8, 0x20, 0x00, 0x00, 0x00, 0xE8, 0x78}, {},
-    [] { return kFitNative104.writeSave.rva; },
+    [] { return Binding::writeSave; },
     0, {}, 0,
     {{
         {0xCD, {0x8B, 0x81, 0x00, 0x01, 0x00, 0x00, 0x89, 0x98, 0x44, 0x03, 0x00, 0x00, 0xE8}, {0xC7, 0x87, 0x00}, 5, 0},
@@ -2005,7 +2001,7 @@ constexpr NamedNativeCall kNamedWriteSave104{
 constexpr NamedNativeCall kNamedAccumulateMateriaEffects104{
     "BPSetPlayerExperience", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam104::accumulateMateriaEffects; },
+    [] { return Binding::accumulateMateriaEffects; },
     0, {}, 0,
     {{
         {0x165, {0xF0, 0x8A, 0x4D, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -2018,7 +2014,7 @@ constexpr NamedNativeCall kNamedAccumulateMateriaEffects104{
 constexpr NamedNativeCall kNamedAccumulateMateriaSecondaryStats104{
     "BPSetPlayerExperience", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam104::accumulateMateriaSecondaryStats; },
+    [] { return Binding::accumulateMateriaSecondaryStats; },
     0, {}, 0,
     {{
         {0x165, {0xF0, 0x8A, 0x4D, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -2031,7 +2027,7 @@ constexpr NamedNativeCall kNamedAccumulateMateriaSecondaryStats104{
 constexpr NamedNativeCall kNamedAccumulateMateriaStats104{
     "BPSetPlayerExperience", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam104::accumulateMateriaStats; },
+    [] { return Binding::accumulateMateriaStats; },
     0, {}, 0,
     {{
         {0x165, {0xF0, 0x8A, 0x4D, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -2044,7 +2040,7 @@ constexpr NamedNativeCall kNamedAccumulateMateriaStats104{
 constexpr NamedNativeCall kNamedInsertArmorStat104{
     "BPSetPlayerExperience", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam104::insertArmorStat; },
+    [] { return Binding::insertArmorStat; },
     0, {}, 0,
     {{
         {0x165, {0xF0, 0x8A, 0x4D, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -2058,7 +2054,7 @@ constexpr NamedNativeCall kNamedInsertArmorStat104{
 constexpr NamedNativeCall kNamedMergeArmorStats104{
     "BPSetPlayerExperience", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return steam104::mergeArmorStats; },
+    [] { return Binding::mergeArmorStats; },
     0, {}, 0,
     {{
         {0x165, {0xF0, 0x8A, 0x4D, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -2071,7 +2067,7 @@ constexpr NamedNativeCall kNamedMergeArmorStats104{
 constexpr NamedNativeCall kNamedMergeDerivedStats104{
     "OnArmorMateriaPressedItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0xB8, 0x30}, {},
-    [] { return steam104::mergeDerivedStats; },
+    [] { return Binding::mergeDerivedStats; },
     0, {}, 0,
     {{
         {0x137, {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -2084,7 +2080,7 @@ constexpr NamedNativeCall kNamedMergeDerivedStats104{
 constexpr NamedNativeCall kNamedClassifyFieldOutfitChange104{
     "OnScrollBoxMemberSetupItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return kFitNative104.classifyFieldOutfitChange.rva; },
+    [] { return Binding::classifyFieldOutfitChange; },
     0, {}, 0,
     {{
         {0x22F, {0xE8, 0x66, 0x74, 0x97, 0xFC, 0x48, 0x85, 0xC0, 0x74, 0x1C, 0x48, 0x8D, 0x0D}, {0xC7, 0x40, 0x08}, 7, 1513},
@@ -2104,7 +2100,7 @@ constexpr NamedNativeCall kNamedClassifyFieldOutfitChange104{
 constexpr NamedNativeCall kNamedTickFieldOutfitJob104{
     "OnScrollBoxMemberSetupItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41}, {},
-    [] { return kFitNative104.tickFieldOutfitJob.rva; },
+    [] { return Binding::tickFieldOutfitJob; },
     0, {}, 0,
     {{
         {0x22F, {0xE8, 0x66, 0x74, 0x97, 0xFC, 0x48, 0x85, 0xC0, 0x74, 0x1C, 0x48, 0x8D, 0x0D}, {0xC7, 0x40, 0x08}, 7, 1513},
@@ -2123,7 +2119,7 @@ constexpr NamedNativeCall kNamedTickFieldOutfitJob104{
 constexpr NamedNativeCall kNamedPreviewCopy104{
     "OnMateriaEditListSetupItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48}, {},
-    [] { return steam104::previewCopy; },
+    [] { return Binding::previewCopy; },
     0, {}, 0,
     {{
         {0x20E, {0x07, 0x00, 0x00, 0x8A, 0x96, 0x91, 0x05, 0x00, 0x00, 0x8A, 0x0C, 0x08, 0xE8}, {0x4C, 0x63, 0x86}, 5, 0},
@@ -2134,7 +2130,7 @@ constexpr NamedNativeCall kNamedPreviewCopy104{
 constexpr NamedNativeCall kNamedPreviewDestroy104{
     "OnListCompareItem", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C}, {},
-    [] { return steam104::previewDestroy; },
+    [] { return Binding::previewDestroy; },
     0, {}, 0,
     {{
         {0x173, {0x48, 0x8B, 0x55, 0x28, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -2145,7 +2141,7 @@ constexpr NamedNativeCall kNamedPreviewDestroy104{
 constexpr NamedNativeCall kNamedPreviewExportStats104{
     "OnArmorMateriaSelectedIndexChanged", 0,
     {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0xB8, 0x30}, {},
-    [] { return steam104::previewExportStats; },
+    [] { return Binding::previewExportStats; },
     0, {}, 0,
     {{
         {0x137, {0x8B, 0x54, 0x24, 0x20, 0x40, 0x0F, 0x95, 0xC7, 0x48, 0x01, 0x7B, 0x20, 0xE8}, {0x48, 0x8B, 0x5C}, 5, 0},
@@ -2193,7 +2189,7 @@ constexpr VersionedNamedCall kNamedOverrides104[] = {
 
 void* ResolveNamedCallAddress(const NamedNativeCall& common) {
     const auto* selected = &common;
-    if (equipmentRuntime == &kEquipment104) {
+    if (legacyRuntime) {
         for (const auto& entry : kNamedOverrides104) {
             if (entry.common == &common) {
                 selected = entry.rebirth104;
@@ -2205,7 +2201,7 @@ void* ResolveNamedCallAddress(const NamedNativeCall& common) {
     constexpr std::size_t branchSize = 5;
     const auto& prefix = binding.argumentBytes;
     const auto& suffix = binding.returnBytes;
-    const auto branchOffset = equipmentRuntime == &kEquipment104 && binding.branchOffset104
+    const auto branchOffset = legacyRuntime && binding.branchOffset104
         ? binding.branchOffset104 : binding.branchOffset;
     const auto next = branchOffset + branchSize;
     const bool tailJump = prefix.back() == 0xE9;
@@ -2257,12 +2253,12 @@ void* ResolveNamedCallAddress(const NamedNativeCall& common) {
             }
             return code.Contains(resolved, 1) ? resolved : 0;
         });
-    const auto verified104 = equipmentRuntime == &kEquipment104 && binding.expectedTarget104
+    const auto verified104 = legacyRuntime && binding.expectedTarget104 != Binding::none
         ? At<std::uintptr_t>(binding.expectedTarget104) : 0;
     const auto accepted = verified104 && target != verified104 ? 0 : target;
     char line[192]{};
     std::snprintf(line, sizeof(line), "retroFITS native %s: %s\r\n", binding.name,
-                  accepted ? "resolved by name" : "using versioned fallback");
+                  accepted ? "resolved by name" : "using runtime address map");
     Log(line);
     return accepted ? reinterpret_cast<void*>(accepted)
                     : verified104 ? reinterpret_cast<void*>(verified104) : At<void*>(binding.fallback());
@@ -2359,8 +2355,8 @@ std::wstring ResolveGameText(const wchar_t* text, void* widget) {
     if (text[0] != L'$') {
         return text;
     }
-    const bool legacy = equipmentRuntime == &kEquipment104;
-    auto* manager = legacy ? Field<void*>(At<void*(*)()>(steam104::localizationManagerStorage)(), 8) : *At<void**>(steam105::localizationManager);
+    const bool legacy = legacyRuntime;
+    auto* manager = legacy ? Field<void*>(At<void*(*)()>(Binding::localizationManagerStorage)(), 8) : *At<void**>(Binding::localizationManager);
     if (!manager) {
         return {};
     }
@@ -2423,7 +2419,7 @@ void SetVisibility(void* widget, std::uint8_t visibility) {
             std::memcpy(&displacement, instructions + slotOffset, sizeof(displacement));
             return displacement == 0x280 || displacement == 0x288 ? displacement : 0;
         });
-        if (!slot && equipmentRuntime != &kEquipment105) return;
+        if (!slot && legacyRuntime) return;
         void** vtable = Field<void**>(widget, 0);
         reinterpret_cast<void(*)(void*, std::uint8_t)>(vtable[(slot ? slot : 0x288) / sizeof(void*)])(
             widget, visibility);
@@ -2565,6 +2561,14 @@ const CostumeLabel* BeachwearCostume(std::uint8_t player, int group) {
 std::vector<dresscode_catalog::Outfit> importedOutfits;
 std::vector<outfit_effects::Effects> importedEffects;
 std::vector<std::string> outfitPurchaseKeys;
+struct RegisteredWeaponSkin : outfit_effects::WeaponSkin {
+    std::string saveKey;
+    std::uint64_t loadedMesh{};
+    bool loadFailed{};
+};
+std::vector<RegisteredWeaponSkin> weaponSkins;
+fits_shop::WeaponSkins equippedWeaponSkins;
+static_assert(std::tuple_size_v<fits_shop::WeaponSkins> == kPlayerCount);
 std::array<std::string, std::size(kCostumeLabels)> vanillaPortraitPaths;
 
 custom_model_import::ImportedContainer PrepareInstalledPack(const std::filesystem::path& cacheRoot,
@@ -2595,6 +2599,20 @@ custom_model_import::ImportedContainer PrepareInstalledPack(const std::filesyste
     if (legacy) {
         key += L"-1.004";
     }
+    std::string rigRecipe;
+    if (!plugin.empty()) {
+        const auto path = cacheRoot.parent_path() / L".rigrules" / (plugin + L".rfrig");
+        std::error_code recipeError;
+        const auto size = fs::file_size(path, recipeError);
+        if (!recipeError && size && size <= 1024 * 1024) {
+            std::ifstream input(path, std::ios::binary);
+            rigRecipe.resize(static_cast<std::size_t>(size));
+            if (!input.read(rigRecipe.data(), rigRecipe.size())) {
+                throw std::runtime_error("Could not read the weapon rig recipe");
+            }
+            key += L"-rig-" + std::to_wstring(std::hash<std::string>{}(rigRecipe));
+        }
+    }
     for (const auto& sidecar : {pak, data, toc}) {
         key += L"." + std::to_wstring(fs::file_size(sidecar)) + L"." +
                std::to_wstring(fs::last_write_time(sidecar).time_since_epoch().count());
@@ -2602,7 +2620,8 @@ custom_model_import::ImportedContainer PrepareInstalledPack(const std::filesyste
     const auto cache = cacheRoot / std::to_wstring(std::hash<std::wstring>{}(key));
     const auto prepared = cache / tocName;
     const auto prepare = [&](const fs::path& source, const fs::path& output) {
-        auto imported = custom_model_import::Prepare(source, output, target);
+        auto imported = custom_model_import::Prepare(source, output, target,
+                                                       output.empty() ? std::string_view{} : rigRecipe);
         if (!plugin.empty()) {
             dresscode_catalog::GroupPluginVariants(imported.outfits, fs::path(plugin).u8string());
         }
@@ -2654,6 +2673,8 @@ struct NativePakPath {
 struct NativeOutfitMount {
     custom_model_import::ImportedContainer pack;
     std::vector<outfit_effects::Effects> previewEffects;
+    std::vector<outfit_effects::WeaponSkin> weaponSkins;
+    std::string plugin;
     bool vanillaCatalog = false;
     bool mounted = false;
 };
@@ -2666,11 +2687,22 @@ std::mutex nativeOutfitMountMutex;
 std::unordered_map<std::wstring, NativeOutfitMount> nativeOutfitMounts;
 HINSTANCE retrofitsModule = nullptr;
 
-struct LooseStockOutfit {
-    unsigned id;
+struct LooseStockAppearance {
+    std::wstring plugin;
     std::filesystem::path profile;
 };
-std::vector<LooseStockOutfit> looseStockOutfits;
+std::vector<LooseStockAppearance> looseStockAppearances;
+
+std::wstring StockDigestName(const mod_containers::Sha256Digest& digest) {
+    constexpr wchar_t hex[] = L"0123456789abcdef";
+    std::wstring name;
+    name.reserve(digest.size() * 2);
+    for (const auto byte : digest) {
+        name += hex[byte >> 4];
+        name += hex[byte & 15];
+    }
+    return name;
+}
 
 std::string_view StockResource(unsigned id) {
     const auto resource = FindResourceW(retrofitsModule, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
@@ -2708,9 +2740,10 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     const auto mount = custom_model_import::MountPakRebirth105;
     if (!pak) return mount(platform, pak, priority, mountPoint, useIoStore);
 
-    unsigned id = 0;
+    std::wstring plugin;
     fs::path author;
     std::wstring preparedPak;
+    bool weaponReplacement = false;
     try {
         std::wstring name(pak);
         std::replace(name.begin(), name.end(), L'\\', L'/');
@@ -2727,20 +2760,39 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                 const auto end = fs::path(executable).parent_path().parent_path().parent_path();
                 auto toc = end / L"Content/Paks/~mods" / relative;
                 toc.replace_extension(L".utoc");
-                if (fs::is_regular_file(toc) &&
-                    fs::is_regular_file(fs::path(toc).replace_extension(L".ucas"))) {
-                    id = FindLooseStockRecipe(toc);
-                    if (id) {
-                        if (std::any_of(looseStockOutfits.begin(), looseStockOutfits.end(),
-                                        [id](const auto& outfit) { return outfit.id == id; })) return true;
+                const auto data = fs::path(toc).replace_extension(L".ucas");
+                if (fs::is_regular_file(toc) && fs::is_regular_file(data)) {
+                    const auto weaponRecipes = end / L"Mods" / L".stockweapons";
+                    fs::path weaponRecipe;
+                    if (fs::is_directory(weaponRecipes)) {
+                        const auto digest = StockDigestName(mod_containers::Sha256(toc));
+                        const auto folder = weaponRecipes / digest;
+                        const auto recipe = folder / L"stockfit.rfmap";
+                        if (fs::is_regular_file(recipe) && fs::is_regular_file(folder / L"retroFITS.json")) {
+                            weaponReplacement = true;
+                            weaponRecipe = recipe;
+                            author = folder / L"retroFITS.json";
+                            plugin = L"RetroFITS_Weapon_" + digest.substr(0, 16);
+                        }
+                    }
+                    const auto id = weaponReplacement ? 0 : FindLooseStockRecipe(toc);
+                    if (id) plugin = L"RetroFITS_" + std::to_wstring(id);
+                    if (!plugin.empty()) {
+                        if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
+                                        [&](const auto& appearance) { return appearance.plugin == plugin; })) return true;
                         const auto cache = end / L"Mods" / L".retrocache";
-                        const auto plugin = L"RetroFITS_" + std::to_wstring(id);
-                        const auto recipeData = StockResource(id);
-                        const auto profileData = StockResource(id + 10000);
-                        const auto resourceKey = std::to_wstring(std::hash<std::string_view>{}(recipeData)) +
-                            L"-" + std::to_wstring(std::hash<std::string_view>{}(profileData));
-                        const auto slot = cache / (L"loose-" + std::to_wstring(id) + L"-" + resourceKey);
-                        author = slot / L"retroFITS.json";
+                        const auto recipeData = id ? StockResource(id) : std::string_view{};
+                        const auto profileData = id ? StockResource(id + 10000) : std::string_view{};
+                        const auto resourceKey = weaponReplacement
+                            ? std::to_wstring(std::hash<std::wstring>{}(
+                                  StockDigestName(mod_containers::Sha256(weaponRecipe)) + L"-" +
+                                  std::to_wstring(fs::file_size(data)) + L"-" +
+                                  std::to_wstring(fs::last_write_time(data).time_since_epoch().count())))
+                            : std::to_wstring(std::hash<std::string_view>{}(recipeData)) +
+                                  L"-" + std::to_wstring(std::hash<std::string_view>{}(profileData));
+                        const auto sourceKey = id ? std::to_wstring(id) : plugin;
+                        const auto slot = cache / (L"loose-" + sourceKey + L"-" + resourceKey);
+                        if (id) author = slot / L"retroFITS.json";
                         // Vortex can rename the original container to apply load order.
                         const auto preparedToc = slot / (plugin + L".utoc");
                         if (!fs::is_regular_file(preparedToc) || !fs::is_regular_file(author)) {
@@ -2749,15 +2801,15 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                                 std::to_wstring(GetTickCount64()));
                             fs::create_directories(staging);
                             try {
-                                const auto recipe = staging / L"stockfit.rfmap";
+                                const auto recipe = weaponReplacement ? weaponRecipe : staging / L"stockfit.rfmap";
                                 const auto output = staging / L"output";
-                                WriteStockResource(recipe, recipeData);
+                                if (id) WriteStockResource(recipe, recipeData);
                                 custom_model_import::PrepareStockFitRebirth105(toc, recipe, output);
                                 for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
                                     auto filename = toc.filename().replace_extension(extension);
                                     fs::rename(output / filename, output / (plugin + extension));
                                 }
-                                WriteStockResource(output / L"retroFITS.json", profileData);
+                                if (id) WriteStockResource(output / L"retroFITS.json", profileData);
                                 fs::rename(output, slot);
                                 fs::remove_all(staging);
                             } catch (...) {
@@ -2779,8 +2831,13 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
         Log("\r\n");
     }
     if (!preparedPak.empty() && mount(platform, preparedPak.c_str(), priority, mountPoint, useIoStore)) {
-        looseStockOutfits.push_back({id, std::move(author)});
-        Log("Mounted a recognized ~mods replacement as a standalone FIT\r\n");
+        looseStockAppearances.push_back({std::move(plugin), std::move(author)});
+        Log(weaponReplacement ? "Mounted a recognized ~mods replacement as a standalone weapon skin\r\n"
+                              : "Mounted a recognized ~mods replacement as a standalone FIT\r\n");
+        return true;
+    }
+    if (weaponReplacement) {
+        Log("Skipped the original weapon replacement to preserve the stock weapon\r\n");
         return true;
     }
     return mount(platform, pak, priority, mountPoint, useIoStore);
@@ -2888,12 +2945,23 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
                                             imported.outfits, Log);
                                         ApplyOutfitFamilyEffects(imported.outfits, effects);
                                     }
+                                    std::vector<outfit_effects::WeaponSkin> skins;
+                                    bool discoverSkins = true;
+                                    if constexpr (target == mesh_compatibility::Target::Rebirth105) {
+                                        discoverSkins = imported.tocPath != toc && imported.outfits.empty();
+                                    }
+                                    if (discoverSkins) {
+                                        skins = outfit_effects::ResolveWeaponSkins(imported.weapons,
+                                            outfit_effects::LoadWeaponSkins(folder / L"retroFITS.json", Log));
+                                    }
                                     it = nativeOutfitMounts.emplace(key,
                                         NativeOutfitMount{std::move(imported), std::move(effects),
+                                                          std::move(skins), fs::path(plugin).u8string(),
                                                           IsVanillaDresscodeCatalog(plugin)}).first;
                                 }
                                 const auto& imported = it->second.pack;
-                                if (imported.tocPath != toc && !imported.outfits.empty()) {
+                                if (imported.tocPath != toc &&
+                                    (!imported.outfits.empty() || !it->second.weaponSkins.empty())) {
                                     auto pak = imported.tocPath;
                                     pak.replace_extension(L".pak");
                                     preparedPath = pak.generic_wstring();
@@ -2972,10 +3040,25 @@ void RegisterOutfits(std::vector<dresscode_catalog::Outfit>& outfits,
     }
 }
 
+void RegisterWeaponSkins(const std::vector<outfit_effects::WeaponSkin>& skins, std::string plugin) {
+    for (auto& ch : plugin) {
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    for (const auto& skin : skins) {
+        const auto key = fits_shop::OutfitKey("weapon:" + plugin + ':' + std::to_string(skin.player) + ':' + skin.id);
+        if (std::none_of(weaponSkins.begin(), weaponSkins.end(), [&](const auto& other) {
+            return other.saveKey == key;
+        })) {
+            weaponSkins.push_back({skin, key});
+        }
+    }
+}
+
 void RegisterMountedOutfits104() {
     std::lock_guard lock(nativeOutfitMountMutex);
     for (const auto& [path, mount] : nativeOutfitMounts) {
         if (!mount.mounted || mount.vanillaCatalog) continue;
+        RegisterWeaponSkins(mount.weaponSkins, mount.plugin);
         std::vector<std::size_t> catalogIndices;
         catalogIndices.reserve(mount.pack.outfits.size());
         for (std::size_t i = 0; i < mount.pack.outfits.size(); ++i) {
@@ -3190,14 +3273,16 @@ void ReadOutfitPacks() {
     }
     std::sort(manifests.begin(), manifests.end());
     std::vector<std::wstring> mounted;
-    for (const auto& loose : looseStockOutfits) {
-        const auto plugin = L"RetroFITS_" + std::to_wstring(loose.id);
+    for (const auto& loose : looseStockAppearances) {
+        const auto& plugin = loose.plugin;
         std::vector<dresscode_catalog::Outfit> outfits;
         auto effects = outfit_effects::Load(loose.profile, profiles / (plugin + L".json"), outfits, Log);
-        if (!outfits.empty()) {
+        const auto skins = outfit_effects::LoadWeaponSkins(loose.profile, Log);
+        if (!outfits.empty() || !skins.empty()) {
             RegisterOutfits(outfits, effects, plugin);
+            RegisterWeaponSkins(skins, fs::path(plugin).u8string());
             mounted.push_back(plugin);
-            Log("Registered a standalone FIT from an original ~mods archive\r\n");
+            Log("Registered an appearance from an original ~mods archive\r\n");
         }
     }
     for (const auto& manifest : manifests) {
@@ -3219,6 +3304,7 @@ void ReadOutfitPacks() {
             }
         }
         const auto author = manifest.parent_path() / L"retroFITS.json";
+        const auto skins = outfit_effects::LoadWeaponSkins(author, Log);
         const auto recipe = manifest.parent_path() / L"stockfit.rfmap";
         const bool stockFit = fs::is_regular_file(recipe, error);
         if (stockFit && !privatePlugin) {
@@ -3292,12 +3378,13 @@ void ReadOutfitPacks() {
                     continue;
                 }
                 hasDresscodeOutfits |= !imported.outfits.empty();
-                if (imported.outfits.empty() && packs.size() != 1) {
+                if (imported.outfits.empty() && imported.weapons.empty() && packs.size() != 1) {
                     continue;
                 }
                 auto effects = outfit_effects::Load(
                     author, profiles / (plugin + L".json"), imported.outfits, Log);
-                if (imported.outfits.empty()) {
+                auto packSkins = outfit_effects::ResolveWeaponSkins(imported.weapons, skins);
+                if (imported.outfits.empty() && packSkins.empty()) {
                     continue;
                 }
                 // Diagnostic: leave native plugin assets unloaded until equip.
@@ -3314,6 +3401,7 @@ void ReadOutfitPacks() {
                 }
                 Log("Startup trace: outfit pack ready\r\n");
                 RegisterOutfits(imported.outfits, effects, plugin);
+                RegisterWeaponSkins(packSkins, fs::path(plugin).u8string());
                 mounted.push_back(plugin);
                 Log(alreadyAvailable ? "Discovered an outfit pack in End/Mods without loading its assets\r\n" :
                                        "Mounted an outfit pack from End/Mods\r\n");
@@ -3658,6 +3746,7 @@ void KeepOutfitPanelVisible();
 void TickChangingRoomInfo();
 void RefreshFitMateria();
 void RefreshOutfitOrbit();
+void TickWeaponSkins();
 
 void UpdateAlphreidWeaponVisibility() {
     static std::uint64_t hiddenWeapons[2]{};
@@ -3714,6 +3803,7 @@ void TickMenuPreview(void* manager) {
     }
     AdvanceMenuPreview(manager);
     ResolveNamedCall<void(*)(void*), kNamedTickMenuPreview>()(manager);
+    TickWeaponSkins();
     UpdateAlphreidWeaponVisibility();
     KeepOutfitPanelVisible();
     TickChangingRoomInfo();
@@ -3729,7 +3819,7 @@ custom_model_import::Appearance LoadOutfitAppearance(const OutfitChoice& choice)
         const auto& path = outfit.actorPath.empty() ? outfit.meshPath : outfit.actorPath;
         const auto trace = "Equip trace: native appearance load begins: " + path + "\r\n";
         Log(trace.c_str());
-        const auto target = equipmentRuntime == &kEquipment104 ? mesh_compatibility::Target::Rebirth104
+        const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
                                                               : mesh_compatibility::Target::Rebirth105;
         const auto appearance = custom_model_import::LoadAppearance(outfit, target);
         Log(appearance.mesh ? "Equip trace: appearance load returned mesh\r\n" :
@@ -3744,7 +3834,7 @@ custom_model_import::Appearance LoadOutfitAppearance(const OutfitChoice& choice)
                 // for Cloud's helmeted mesh uses the SoldierSenior directory.
                 return {LoadMenuObject(L"/Game/Character/Player/PC0000_07_Cloud_SoldierSenior/Model/PC0000_07.PC0000_07"), nullptr};
             }
-            const auto target = equipmentRuntime == &kEquipment104 ? mesh_compatibility::Target::Rebirth104
+            const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
                                                                   : mesh_compatibility::Target::Rebirth105;
             dresscode_catalog::Outfit stock{};
             const std::string spec = costume->spec;
@@ -3841,7 +3931,7 @@ bool HasPendingFieldOutfitRebuild(void* job) {
         !Field<std::uint64_t>(job, 0x2C)) {
         return false;
     }
-    if (equipmentRuntime == &kEquipment104) return TrackedWeakObject(fitActors[player][0].actor) != nullptr;
+    if (legacyRuntime) return TrackedWeakObject(fitActors[player][0].actor) != nullptr;
     const auto find = ResolveNamedCall<void*(*)(std::uint8_t, std::uint8_t), kNamedGetPartyActor>();
     auto* actor = find(0, player);
     return actor && OutfitPlayerForClass(Field<void*>(actor, 0x10)) == player;
@@ -3911,7 +4001,7 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
     }
     const auto player = OutfitPlayerForClass(type);
     const bool menu = worldName == CostumeSpec("MenuRenderingWorld");
-    const bool legacy = equipmentRuntime == &kEquipment104;
+    const bool legacy = legacyRuntime;
     const auto recordActor = [&](void* actor) {
         if (player < kPlayerCount) {
             auto& tracked = fitActors[player][menu ? 1 : 0];
@@ -3965,7 +4055,7 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
         Log("Equip trace: applying material pack\r\n");
         const auto setter = MaterialPackSetter();
         if (setter) setter(actor, appearance.materialPack);
-        else if (!legacy) At<ObjectSetter>(steam105::setMaterialPackFallback)(actor, appearance.materialPack);
+        else if (!legacy) At<ObjectSetter>(Binding::setMaterialPackFallback)(actor, appearance.materialPack);
         Log("Equip trace: material pack applied\r\n");
     }
     if (actor && player < kPlayerCount && modular_outfit::Available()) {
@@ -4008,7 +4098,7 @@ bool StageChangingRoomOutfit(std::uint8_t player, const OutfitChoice* choice) {
         }
         return false;
     }
-    if (equipmentRuntime == &kEquipment104) {
+    if (legacyRuntime) {
         if (auto* actor = TrackedWeakObject(fitActors[player][0].actor)) {
             auto* component = Field<void*>(actor, 0x288);
             auto* mesh = component ? Field<void*>(component, 0x518) : nullptr;
@@ -4069,7 +4159,7 @@ bool fitsEquip104Installed{};
 
 void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& selected) {
     if (!window || player >= kPlayerCount) return;
-    if (equipmentRuntime == &kEquipment104 && !fitsEquip104Installed) return;
+    if (legacyRuntime && !fitsEquip104Installed) return;
     auto& custom = customOutfits[player];
     if (IsMainMenuFitChangeLocked()) {
         return;
@@ -4254,7 +4344,7 @@ bool IsEquipmentStatus(void* status) {
 }
 
 bool IsCanvasSlot(void* slot) {
-    const auto type = equipmentRuntime == &kEquipment104 ? steam104::canvasSlotVtable : steam105::canvasSlotVtable;
+    const auto type = Binding::canvasSlotVtable;
     return slot && Field<void*>(slot, 0) == At<void*>(type);
 }
 
@@ -4287,8 +4377,8 @@ void SetCompactComparisonLabel(void* label, int index) {
     }
     // Use the same localized labels as the stock row. Reserve the rest of
     // the name column for the signed difference, even for wide glyphs.
-    const bool legacy = equipmentRuntime == &kEquipment104;
-    const auto& stock = At<const GameArray<wchar_t>*>(legacy ? steam104::statusLabelKeys : steam105::statusLabelKeys)[index];
+    const bool legacy = legacyRuntime;
+    const auto& stock = At<const GameArray<wchar_t>*>(Binding::statusLabelKeys)[index];
     if (!stock.data || stock.count <= 1 || stock.count > 128) {
         return;
     }
@@ -4318,7 +4408,7 @@ void SetCompactComparisonLabel(void* label, int index) {
 
 void SetupStatusRow(void* status, void* row, int index) {
     const bool equipment = row && IsEquipmentStatus(status);
-    const bool legacy = equipmentRuntime == &kEquipment104;
+    const bool legacy = legacyRuntime;
     const auto stock = ResolveNamedCall<void(*)(void*, void*, int), kNamedSetupStatusRow>();
     if (!equipment || index < 0 || index >= 2 * kStatsPerColumn) {
         stock(status, row, index);
@@ -4454,8 +4544,7 @@ void ConfigureEquipmentLayout(void* window) {
 
 void RefreshCharacterSelectorAttributes(void* window) {
     ConfigureCompactAttributes(window);
-    const auto refresh = equipmentRuntime == &kEquipment104
-        ? steam104::refreshCharacterSelector : steam105::refreshCharacterSelector;
+    const auto refresh = Binding::refreshCharacterSelector;
     At<void(*)(void*)>(refresh)(window);
 }
 
@@ -4955,7 +5044,7 @@ void* Component(void* actor, const OutfitChoice& choice, bool menu) {
     auto& tracked = fitActors[player][menu ? 1 : 0];
     if (tracked.custom != choice.custom || TrackedWeakObject(tracked.actor) != actor) return nullptr;
     auto* component = Field<void*>(actor, 0x288);
-    const auto offset = equipmentRuntime == &kEquipment104 ? 0x518 : 0x508;
+    const auto offset = legacyRuntime ? 0x518 : 0x508;
     auto* mesh = TrackedWeakObject(tracked.mesh);
     return mesh && component && Field<void*>(component, offset) == mesh ? component : nullptr;
 }
@@ -5111,6 +5200,29 @@ void SetOutfitVisibility(void* widget, std::uint8_t value) {
     SetPickerVisibility(outfitList.visibility, widget, value);
 }
 
+constexpr char kSettingsIconLayer[] = "Icon_PageCategory";
+constexpr int kSettingsIcon = 20; // U_Icon_Options
+constexpr char kWeaponIconLayer[] = "Icon_WeaponIcon";
+
+void SetPickerItemIcon(std::vector<VisibilityChange>& changes, void* icon, const char* layer, int index) {
+    auto* active = icon ? FindWidget(icon, layer) : nullptr;
+    if (!active) {
+        SetPickerVisibility(changes, icon, kCollapsed);
+        return;
+    }
+
+    // The equipment picker reuses each row's icon across gear categories.
+    constexpr const char* layers[] = {
+        kSettingsIconLayer, kWeaponIconLayer, "Icon_ArmorIcon", "Icon_AccessoryIcon", "Icon_ItemList",
+    };
+    for (const auto* name : layers) {
+        auto* child = FindWidget(icon, name);
+        SetPickerVisibility(changes, child, child == active ? kHitTestInvisible : kCollapsed);
+    }
+    SetPickerVisibility(changes, icon, kHitTestInvisible);
+    ResolveNamedCall<void(*)(void*, int), kNamedSelectIcon>()(active, index);
+}
+
 void SetPickerOpacity(std::vector<OutfitList::OpacityChange>& changes, void* widget, float value) {
     if (!widget) {
         return;
@@ -5131,6 +5243,656 @@ void SetOutfitOpacity(void* widget, float value) {
 void FocusListRow(void* list, int index) {
     ResolveNamedCall<void(*)(void*, int, int, std::uint8_t, bool, bool, void*), kNamedSelectListItem>()(
         list, 0, index, 5, false, true, nullptr);
+}
+
+namespace weapon_appearance {
+
+constexpr wchar_t title[] = L"Weapon Appearance";
+constexpr wchar_t stockLabel[] = L"Match Equipped Weapon";
+constexpr std::size_t stock = static_cast<std::size_t>(-1);
+constexpr std::uint8_t weaponPickerReady = 0x17;
+constexpr std::uint8_t appearancePickerReady = 0x23;
+
+struct AppliedMesh {
+    std::uint64_t component{};
+    std::uint64_t original{};
+    std::uint64_t replacement{};
+};
+
+struct PreviewEmissive {
+    std::uint64_t actor{};
+    std::uint64_t addedComponent{};
+    std::uint64_t meshComponent{};
+    std::uint64_t settings{};
+    std::uint64_t overrideSettings{};
+    std::vector<std::uint64_t> materials;
+};
+
+struct StaticPreview {
+    std::uint64_t actor{};
+    std::uint64_t component{};
+    std::uint64_t stockComponent{};
+    std::size_t selection = stock;
+    bool stockVisible{};
+};
+
+struct Picker {
+    std::uint64_t window{};
+    std::uint8_t player = kNoPlayer;
+    bool nested{};
+    bool refreshing{};
+    std::vector<std::size_t> choices;
+    std::size_t draft = stock;
+    AppliedMesh preview;
+    StaticPreview staticPreview;
+    PreviewEmissive emissive;
+    std::vector<VisibilityChange> visibility;
+    struct Row {
+        std::uint64_t widget{};
+        std::vector<VisibilityChange> visibility;
+    };
+    std::vector<Row> rows;
+};
+
+Picker picker;
+std::array<AppliedMesh, kPlayerCount> menuMeshes, fieldMeshes;
+
+bool IsType(void* object, const char* name) {
+    if (!object) return false;
+    const auto expected = CostumeSpec(name);
+    for (auto* type = Field<void*>(object, 0x10); type; type = Field<void*>(type, 0x40)) {
+        if (Field<std::uint64_t>(type, 0x18) == expected) return true;
+    }
+    return false;
+}
+
+void** ObjectPropertySlot(void* object, const char* name) {
+    if (!object) return nullptr;
+    auto* property = modular_outfit::FindProperty(Field<void*>(object, 0x10), name, "ObjectProperty");
+    return property && Field<int>(property, 0x3C) == sizeof(void*)
+        ? reinterpret_cast<void**>(static_cast<std::byte*>(object) + Field<int>(property, 0x4C)) : nullptr;
+}
+
+void* ObjectProperty(void* object, const char* name) {
+    const auto slot = ObjectPropertySlot(object, name);
+    return slot ? *slot : nullptr;
+}
+
+void* WeaponActor(std::uint8_t player, void* world, bool menu) {
+    if (!world) return nullptr;
+    static const auto aliases = [] {
+        std::array<std::array<std::uint64_t, 2>, kPlayerCount> result{};
+        for (std::size_t i = 0; i < result.size(); ++i) {
+            const auto name = std::string(kMenuCharacterNames[i]) + "_Weapon";
+            result[i] = {CostumeSpec(name.c_str()), CostumeSpec((name + "_MainMenu").c_str())};
+        }
+        return result;
+    }();
+    auto* actor = FindPreviewActor(aliases[player][menu], world);
+    return IsType(actor, "EndWeaponSkeletalMeshActor") ? actor : nullptr;
+}
+
+void* MeshComponent(void* actor) {
+    auto* component = ObjectProperty(actor, "SkeletalMeshComponent");
+    if (!component) component = ObjectProperty(actor, "RootComponent");
+    return IsType(component, "SkeletalMeshComponent") ? component : nullptr;
+}
+
+void* WeaponComponent(std::uint8_t player, void* world, bool menu) {
+    return MeshComponent(WeaponActor(player, world, menu));
+}
+
+void* MenuWorld() {
+    return ResolveGetMenuWorld()(1);
+}
+
+std::size_t EquippedSkin(std::uint8_t player) {
+    const auto& key = equippedWeaponSkins[player];
+    if (key.empty()) return stock;
+    const auto found = std::find_if(weaponSkins.begin(), weaponSkins.end(), [&](const auto& skin) {
+        return skin.player == player && skin.saveKey == key;
+    });
+    return found == weaponSkins.end() ? stock : static_cast<std::size_t>(found - weaponSkins.begin());
+}
+
+void* BaseMesh(void* component, AppliedMesh& applied) {
+    auto* mesh = ObjectProperty(component, "SkeletalMesh");
+    if (mesh && TrackedWeakObject(applied.component) == component &&
+        TrackedWeakObject(applied.replacement) == mesh) return TrackedWeakObject(applied.original);
+    return mesh;
+}
+
+bool CompatibleBase(const RegisteredWeaponSkin& skin, void* mesh) {
+    if (!mesh) return false;
+    const auto name = Field<std::uint64_t>(mesh, 0x18);
+    return skin.baseMeshes.empty() || std::any_of(skin.baseMeshes.begin(), skin.baseMeshes.end(),
+        [&](const auto& entry) { return CostumeSpec(entry.c_str()) == name; });
+}
+
+void* SkinMesh(RegisteredWeaponSkin& skin) {
+    if (auto* mesh = TrackedWeakObject(skin.loadedMesh)) return mesh;
+    if (skin.loadFailed) return nullptr;
+    const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
+                                                          : mesh_compatibility::Target::Rebirth105;
+    auto* mesh = custom_model_import::LoadMesh(skin.mesh, target);
+    if (!mesh) {
+        skin.loadFailed = true;
+        Log(("Could not load weapon skin " + skin.mesh + "\r\n").c_str());
+        return nullptr;
+    }
+    SetTrackedWeakObject(skin.loadedMesh, mesh);
+    return mesh;
+}
+
+bool SetWeaponMesh(void* component, void* mesh) {
+    const auto slot = SkeletalMeshSetterSlot();
+    if (!component || !mesh || !slot) return false;
+    using Setter = void(*)(void*, void*, bool);
+    Field<Setter>(Field<void*>(component, 0), slot)(component, mesh, true);
+    return ObjectProperty(component, "SkeletalMesh") == mesh;
+}
+
+bool ReplaceMesh(void* component, AppliedMesh& applied, void* original, void* desired) {
+    if (ObjectProperty(component, "SkeletalMesh") == desired) {
+        if (desired == original) applied = {};
+        return true;
+    }
+    if (!SetWeaponMesh(component, desired)) return false;
+    if (desired == original) {
+        applied = {};
+    } else {
+        SetTrackedWeakObject(applied.component, component);
+        SetTrackedWeakObject(applied.original, original);
+        SetTrackedWeakObject(applied.replacement, desired);
+    }
+    return true;
+}
+
+bool Apply(void* component, AppliedMesh& applied, std::size_t selection) {
+    auto* original = BaseMesh(component, applied);
+    if (!original) return false;
+    auto* desired = original;
+    bool accepted = selection == stock;
+    if (selection != stock) {
+        auto& skin = weaponSkins[selection];
+        if (CompatibleBase(skin, original)) {
+            auto* mesh = SkinMesh(skin);
+            // The component rebuilds its pose for the new mesh. Dresscode weapons
+            // may ship their own skeleton, even when the mesh uses a stock rig.
+            if (ObjectProperty(mesh, "Skeleton")) {
+                desired = mesh;
+                accepted = true;
+            }
+        }
+    }
+    return ReplaceMesh(component, applied, original, desired) && accepted;
+}
+
+bool UpdateMesh(void* component, AppliedMesh& applied, std::size_t selection) {
+    auto* previous = applied.component ? TrackedWeakObject(applied.component) : nullptr;
+    if (previous && previous != component) Apply(previous, applied, stock);
+    if (!previous) applied = {};
+    return Apply(component, applied, selection);
+}
+
+bool UpdateMenu(std::uint8_t player, std::size_t selection) {
+    return UpdateMesh(WeaponComponent(player, MenuWorld(), true), menuMeshes[player], selection);
+}
+
+void* NativeWeaponPreview(void* window, void* world) {
+    if (!world || !IsType(window, "EndEquipWindow")) return nullptr;
+    // The equipment window keeps the current preview item key and a sparse
+    // map of item keys to its own actors. Steam 1.004 and 1.005 use this
+    // layout when switching the model in the native weapon list.
+    const auto key = Field<std::uint64_t>(window, 0x420);
+    auto* entries = Field<std::byte*>(window, 0x450);
+    const auto count = Field<int>(window, 0x458);
+    if (!key || !entries || count <= 0 || count > 512) return nullptr;
+    for (int i = 0; i < count; ++i) {
+        auto* entry = entries + i * 0x58;
+        if (Field<std::uint64_t>(entry, 0) != key) continue;
+        auto handle = Field<std::uint64_t>(entry, 0x38);
+        auto* actor = handle ? TrackedWeakObject(handle) : nullptr;
+        if (IsType(actor, "EndWeaponSkeletalMeshActor") ||
+            IsType(ObjectProperty(actor, "RootComponent"), "StaticMeshComponent")) {
+            auto* level = Field<void*>(actor, 0x20);
+            if (level && Field<void*>(level, 0x20) == world) return actor;
+        }
+    }
+    return nullptr;
+}
+
+void* MeshEmissiveSettings(void* mesh) {
+    auto* property = modular_outfit::FindProperty(Field<void*>(mesh, 0x10), "AssetUserData", "ArrayProperty");
+    if (!property) return nullptr;
+    const auto entries = Field<GameArray<void*>>(mesh, Field<int>(property, 0x4C));
+    if (!entries.data || entries.count < 0 || entries.count > 64) return nullptr;
+    for (int i = 0; i < entries.count; ++i) {
+        if (IsType(entries.data[i], "EndEmissiveColorUserData")) {
+            return ObjectProperty(entries.data[i], "EmissiveColorSettings");
+        }
+    }
+    return nullptr;
+}
+
+struct alignas(16) PreviewTransform {
+    float rotation[4]{0, 0, 0, 1};
+    float translation[4]{};
+    float scale[4]{1, 1, 1, 0};
+};
+
+void* AddPreviewComponent(void* actor, void* type, const PreviewTransform& transform, bool deferred) {
+    auto* add = modular_outfit::FindNativeFunction(actor, "AddComponentByClass", 80);
+    if (!type || !add || !modular_outfit::FindNativeFunction(actor, "K2_DestroyComponent", 8)) return nullptr;
+    struct AddComponent {
+        void* type;
+        bool manualAttachment{};
+        std::byte padding0[7]{};
+        PreviewTransform transform;
+        bool deferred;
+        std::byte padding1[7]{};
+        void* result{};
+    } params{type, false, {}, transform, deferred};
+    static_assert(sizeof(AddComponent) == 80 && offsetof(AddComponent, result) == 72);
+    modular_outfit::ProcessEvent(actor, add, &params);
+    return params.result;
+}
+
+void DestroyPreviewComponent(void* actor, void* component) {
+    if (component) {
+        if (auto* destroy = modular_outfit::FindNativeFunction(actor, "K2_DestroyComponent", 8)) {
+            modular_outfit::ProcessEvent(actor, destroy, &component);
+        }
+    }
+}
+
+auto PreviewObjectArray(void* object, const char* name) -> GameArray<void*>* {
+    if (!object) return nullptr;
+    auto* property = modular_outfit::FindProperty(Field<void*>(object, 0x10), name, "ArrayProperty");
+    return property ? reinterpret_cast<GameArray<void*>*>(static_cast<std::byte*>(object) +
+        Field<int>(property, 0x4C)) : nullptr;
+}
+
+void* AddPreviewEmissive(void* actor, void* meshComponent, void* settings, void** actorComponent) {
+    auto* finish = modular_outfit::FindNativeFunction(actor, "FinishAddComponent", 64);
+    auto* getMeshes = modular_outfit::FindNativeFunction(actor, "K2_GetComponentsByClass", 24);
+    if (!finish || !getMeshes) return nullptr;
+    const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
+                                      : mesh_compatibility::Target::Rebirth105;
+    static auto* type = custom_model_import::LoadNativeClass(L"/Script/EndGame.EndEmissiveColorComponent", target);
+    auto* component = AddPreviewComponent(actor, type, {}, true);
+    if (!component) return nullptr;
+    auto** componentSettings = ObjectPropertySlot(component, "EmissiveColorSettings");
+    auto* meshes = PreviewObjectArray(component, "Meshes");
+    if (!componentSettings || !meshes || meshes->data) {
+        DestroyPreviewComponent(actor, component);
+        return nullptr;
+    }
+    struct { void* type; GameArray<void*> result{}; } params{Field<void*>(meshComponent, 0x10)};
+    modular_outfit::ProcessEvent(actor, getMeshes, &params);
+    // Transfer the engine-allocated array to the new component. That component
+    // owns the storage and releases it when the preview is removed.
+    *meshes = params.result;
+    if (!meshes->data || meshes->count != 1 || meshes->data[0] != meshComponent) {
+        DestroyPreviewComponent(actor, component);
+        return nullptr;
+    }
+    *componentSettings = settings;
+    *actorComponent = component;
+    struct Finish {
+        void* component;
+        bool manualAttachment{};
+        std::byte padding[7]{};
+        PreviewTransform transform;
+    } registration{component, false, {}, {}};
+    static_assert(sizeof(Finish) == 64);
+    modular_outfit::ProcessEvent(actor, finish, &registration);
+    return component;
+}
+
+void RestorePreviewMaterials(void* component, std::vector<std::uint64_t>& original) {
+    auto* materials = PreviewObjectArray(component, "OverrideMaterials");
+    auto* set = modular_outfit::FindNativeFunction(component, "SetMaterial", 16);
+    if (!materials || !set || !materials->data || materials->count < 0 || materials->count > 64) return;
+    const auto count = std::max(materials->count, static_cast<int>(original.size()));
+    for (int i = 0; i < count; ++i) {
+        auto* material = static_cast<std::size_t>(i) < original.size() ? TrackedWeakObject(original[i]) : nullptr;
+        auto* current = materials->data && i < materials->count ? materials->data[i] : nullptr;
+        if (current == material) continue;
+        struct { int slot; int layer; void* material; } params{i, 0, material};
+        modular_outfit::ProcessEvent(component, set, &params);
+    }
+}
+
+void RestorePreviewEmissive() {
+    if (!picker.emissive.actor) return;
+    auto* actor = TrackedWeakObject(picker.emissive.actor);
+    if (actor) {
+        auto request = CostumeSpec("RetroFITSWeaponPreview");
+        if (auto* reset = modular_outfit::FindNativeFunction(actor, "ResetDirectEmissiveColor", 8)) {
+            modular_outfit::ProcessEvent(actor, reset, &request);
+        }
+        if (auto* added = TrackedWeakObject(picker.emissive.addedComponent)) {
+            DestroyPreviewComponent(actor, added);
+            if (auto** slot = ObjectPropertySlot(actor, "EmissiveColorComponent")) *slot = nullptr;
+        } else if (auto* component = ObjectProperty(actor, "EmissiveColorComponent")) {
+            if (auto** slot = ObjectPropertySlot(component, "EmissiveColorSettings")) {
+                *slot = TrackedWeakObject(picker.emissive.settings);
+            }
+        }
+        if (auto** slot = ObjectPropertySlot(actor, "OverrideEmissiveColorSettings")) {
+            *slot = TrackedWeakObject(picker.emissive.overrideSettings);
+        }
+        if (auto* component = TrackedWeakObject(picker.emissive.meshComponent)) {
+            RestorePreviewMaterials(component, picker.emissive.materials);
+        }
+    }
+    picker.emissive = {};
+}
+
+void PreviewEmissiveSettings(void* actor, void* mesh) {
+    auto* settings = MeshEmissiveSettings(mesh);
+    if (!settings) return;
+    auto** actorComponent = ObjectPropertySlot(actor, "EmissiveColorComponent");
+    auto** overrideSettings = ObjectPropertySlot(actor, "OverrideEmissiveColorSettings");
+    auto* apply = modular_outfit::FindNativeFunction(actor, "SetDirectEmissiveColor", 20);
+    if (!actorComponent || !overrideSettings || !apply ||
+        !modular_outfit::FindNativeFunction(actor, "ResetDirectEmissiveColor", 8)) return;
+    auto* meshComponent = MeshComponent(actor);
+    const auto* materials = PreviewObjectArray(meshComponent, "OverrideMaterials");
+    if (!materials || materials->count < 0 || materials->count > 64 ||
+        (materials->count && !materials->data)) return;
+    picker.emissive.materials.resize(materials->count);
+    for (int i = 0; i < materials->count; ++i) {
+        SetTrackedWeakObject(picker.emissive.materials[i], materials->data[i]);
+    }
+    SetTrackedWeakObject(picker.emissive.overrideSettings, *overrideSettings);
+    *overrideSettings = settings;
+    if (!*actorComponent) {
+        auto* added = AddPreviewEmissive(actor, meshComponent, settings, actorComponent);
+        if (!added) {
+            *overrideSettings = TrackedWeakObject(picker.emissive.overrideSettings);
+            picker.emissive = {};
+            return;
+        }
+        SetTrackedWeakObject(picker.emissive.addedComponent, added);
+    } else {
+        auto** componentSettings = ObjectPropertySlot(*actorComponent, "EmissiveColorSettings");
+        if (!componentSettings) {
+            *overrideSettings = TrackedWeakObject(picker.emissive.overrideSettings);
+            picker.emissive = {};
+            return;
+        }
+        SetTrackedWeakObject(picker.emissive.settings, *componentSettings);
+        *componentSettings = settings;
+    }
+    SetTrackedWeakObject(picker.emissive.actor, actor);
+    SetTrackedWeakObject(picker.emissive.meshComponent, meshComponent);
+    struct { std::uint64_t request, settingsId; float intensity; } params{
+        CostumeSpec("RetroFITSWeaponPreview"), 0, 1.0f,
+    };
+    modular_outfit::ProcessEvent(actor, apply, &params);
+}
+
+struct PreviewBounds {
+    float center[3]{};
+    float extent[3]{};
+    float radius{};
+};
+
+void ReadPreviewBounds(void* mesh, const char* method, PreviewBounds& bounds) {
+    if (mesh) {
+        if (auto* get = modular_outfit::FindNativeFunction(mesh, method, sizeof(bounds))) {
+            modular_outfit::ProcessEvent(mesh, get, &bounds);
+        }
+    }
+}
+
+void SetPreviewVisibility(void* component, bool visible) {
+    if (auto* set = modular_outfit::FindNativeFunction(component, "SetVisibility", 2)) {
+        bool params[]{visible, false};
+        modular_outfit::ProcessEvent(component, set, &params);
+    }
+}
+
+bool UseStockPreviewBounds(void* component, void* root) {
+    auto* property = modular_outfit::FindProperty(Field<void*>(component, 0x10),
+        "bUseAttachParentBound", "BoolProperty");
+    auto* refresh = modular_outfit::FindNativeFunction(component, "SetBoundsScale", sizeof(float));
+    if (!property || !refresh || ObjectProperty(component, "AttachParent") != root) return false;
+
+    // FBoolProperty describes the bit within the reflected component member.
+    const auto size = Field<std::uint8_t>(property, 0x78);
+    const auto byte = Field<std::uint8_t>(property, 0x79);
+    const auto mask = Field<std::uint8_t>(property, 0x7A);
+    if (size != Field<int>(property, 0x3C) || byte >= size || !mask ||
+        (mask & (mask - 1)) || mask != Field<std::uint8_t>(property, 0x7B)) return false;
+    auto* value = static_cast<std::uint8_t*>(component) + Field<int>(property, 0x4C) + byte;
+    *value |= mask;
+
+    // The asset's imported bounds still describe the gloves on Tifa's arms.
+    // Recompute the render bounds from the colocated, posed stock prop.
+    float scale = 1.f;
+    modular_outfit::ProcessEvent(component, refresh, &scale);
+    return true;
+}
+
+void RestoreStaticPreview() {
+    auto& state = picker.staticPreview;
+    if (auto* component = TrackedWeakObject(state.stockComponent)) {
+        SetPreviewVisibility(component, state.stockVisible);
+    }
+    if (auto* actor = TrackedWeakObject(state.actor)) {
+        DestroyPreviewComponent(actor, TrackedWeakObject(state.component));
+    }
+    state = {};
+}
+
+using PreviewVector = std::array<float, 3>;
+
+PreviewVector CrossProduct(const PreviewVector& a, const PreviewVector& b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+
+bool ApplyStockGlovePose(void* component) {
+    // The stock previews are baked static meshes. These component-space
+    // transforms come from matching UVs between the stock Leather Gloves and
+    // Crystal Gloves render meshes (WE0002_00 and WE0002_15) and their UI props.
+    constexpr struct {
+        const char* forearm;
+        const char* hand;
+        PreviewVector bindOrigin;
+        PreviewVector axis;
+        float w;
+        PreviewVector offset;
+    } poses[] = {
+        {"R_Forearm_a", "R_Hand_a", {0.09951f, 27.98214f, 123.10185f},
+         {0.63934190f, 0.57000506f, 0.48758250f}, 0.16911378f, {-106.184316f, -22.440371f, 17.732993f}},
+        {"L_Forearm_a", "L_Hand_a", {0.09951f, -27.98214f, 123.10184f},
+         {-0.47500453f, -0.58336369f, -0.05578729f}, 0.65646422f, {97.903564f, -50.926906f, -13.754041f}},
+    };
+    auto* find = modular_outfit::FindNativeFunction(component, "GetBoneIndex", 12);
+    auto* get = modular_outfit::FindNativeFunction(component, "GetBoneTransformByName", 64);
+    auto* set = modular_outfit::FindNativeFunction(component, "SetBoneTransformByName", 65);
+    if (!find || !get || !set) return false;
+
+    struct ReadPose {
+        std::uint64_t bone;
+        std::uint8_t space{1}; // EBoneSpaces::ComponentSpace
+        std::byte padding[7]{};
+        PreviewTransform transform;
+    };
+    struct WritePose {
+        std::uint64_t bone;
+        std::byte padding0[8]{};
+        PreviewTransform transform;
+        std::uint8_t space{1};
+        std::byte padding1[15]{};
+    };
+    static_assert(sizeof(ReadPose) == 64 && offsetof(WritePose, space) == 64);
+    std::array<WritePose, std::size(poses)> commands{};
+    for (std::size_t i = 0; i < std::size(poses); ++i) {
+        const auto& pose = poses[i];
+        for (const auto name : {pose.forearm, pose.hand}) {
+            struct { std::uint64_t bone; int index{-1}; } lookup{CostumeSpec(name)};
+            modular_outfit::ProcessEvent(component, find, &lookup);
+            if (lookup.index < 0) return false;
+        }
+        ReadPose current{CostumeSpec(pose.forearm), 1, {}, {}};
+        modular_outfit::ProcessEvent(component, get, &current);
+        const auto& rest = current.transform;
+        const PreviewVector point{rest.translation[0], rest.translation[1], rest.translation[2]};
+        const auto& bind = pose.bindOrigin;
+        if (!(std::hypot(point[0] - bind[0], point[1] - bind[1], point[2] - bind[2]) < 10.f)) return false;
+
+        auto& command = commands[i];
+        command.bone = current.bone;
+        command.transform = rest;
+        const auto& delta = pose.axis;
+        const auto uv = CrossProduct(delta, point);
+        const auto uuv = CrossProduct(delta, uv);
+        const PreviewVector restAxis{rest.rotation[0], rest.rotation[1], rest.rotation[2]};
+        const auto uvRotation = CrossProduct(delta, restAxis);
+        const float w = rest.rotation[3];
+        for (int j = 0; j < 3; ++j) {
+            command.transform.translation[j] = point[j] + 2 * (pose.w * uv[j] + uuv[j]) + pose.offset[j];
+            command.transform.rotation[j] = pose.w * restAxis[j] + w * delta[j] + uvRotation[j];
+        }
+        command.transform.rotation[3] = pose.w * w -
+            delta[0] * restAxis[0] - delta[1] * restAxis[1] - delta[2] * restAxis[2];
+    }
+    for (auto& command : commands) modular_outfit::ProcessEvent(component, set, &command);
+    return true;
+}
+
+void ShowSkinOnStaticPreview(void* actor, void* root, void* mesh) {
+    auto& state = picker.staticPreview;
+    SetTrackedWeakObject(state.actor, actor);
+    state.selection = picker.draft;
+    if (!mesh) return;
+    auto* visible = modular_outfit::FindNativeFunction(root, "IsVisible", 1);
+    if (!visible || !modular_outfit::FindNativeFunction(root, "SetVisibility", 2)) return;
+    const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
+                                      : mesh_compatibility::Target::Rebirth105;
+    void* component = nullptr;
+    if (std::string_view(kMenuCharacterNames[picker.player]) == "Tifa") {
+        static auto* poseable = custom_model_import::LoadNativeClass(L"/Script/Engine.PoseableMeshComponent", target);
+        component = AddPreviewComponent(actor, poseable, {}, false);
+        if (component && (!UseStockPreviewBounds(component, root) ||
+            !SetWeaponMesh(component, mesh) || !ApplyStockGlovePose(component))) {
+            DestroyPreviewComponent(actor, component);
+            component = nullptr;
+        }
+    }
+    if (!component) {
+        static auto* skeletal = custom_model_import::LoadNativeClass(L"/Script/Engine.SkeletalMeshComponent", target);
+        PreviewTransform transform;
+        PreviewBounds stockBounds, skinBounds;
+        ReadPreviewBounds(ObjectProperty(root, "StaticMesh"), "GetBounds", stockBounds);
+        ReadPreviewBounds(mesh, "GetImportedBounds", skinBounds);
+        if (std::isfinite(stockBounds.radius) && std::isfinite(skinBounds.radius) &&
+            stockBounds.radius > 0 && skinBounds.radius > 0) {
+            const auto scale = std::clamp(stockBounds.radius / skinBounds.radius, 0.25f, 4.f);
+            for (int i = 0; i < 3; ++i) {
+                transform.scale[i] = scale;
+                transform.translation[i] = stockBounds.center[i] - skinBounds.center[i] * scale;
+            }
+        }
+        component = AddPreviewComponent(actor, skeletal, transform, false);
+        if (!component) return;
+        if (!SetWeaponMesh(component, mesh)) {
+            DestroyPreviewComponent(actor, component);
+            return;
+        }
+    }
+    if (auto* collision = modular_outfit::FindNativeFunction(component, "SetCollisionEnabled", 1)) {
+        std::uint8_t disabled{};
+        modular_outfit::ProcessEvent(component, collision, &disabled);
+    }
+    modular_outfit::ProcessEvent(root, visible, &state.stockVisible);
+    SetTrackedWeakObject(state.component, component);
+    SetTrackedWeakObject(state.stockComponent, root);
+    SetPreviewVisibility(root, false);
+}
+
+void RestorePreview() {
+    RestorePreviewEmissive();
+    if (picker.staticPreview.actor) RestoreStaticPreview();
+    UpdateMesh(nullptr, picker.preview, stock);
+}
+
+void TickPreview(void* window, void* world) {
+    auto* actor = NativeWeaponPreview(window, world);
+    auto* component = MeshComponent(actor);
+    if (!component) {
+        auto* root = ObjectProperty(actor, "RootComponent");
+        if (IsType(root, "StaticMeshComponent") && picker.draft != stock) {
+            auto& state = picker.staticPreview;
+            if (TrackedWeakObject(state.actor) == actor && state.selection == picker.draft) return;
+            RestorePreview();
+            ShowSkinOnStaticPreview(actor, root, SkinMesh(weaponSkins[picker.draft]));
+        } else {
+            RestorePreview();
+        }
+        return;
+    }
+    if (picker.staticPreview.actor) RestoreStaticPreview();
+    auto& preview = picker.preview;
+    if (preview.component && TrackedWeakObject(preview.component) != component) RestorePreview();
+    auto* original = BaseMesh(component, preview);
+    if (!original) return;
+
+    auto* desired = picker.draft == stock
+        ? BaseMesh(WeaponComponent(picker.player, world, true), menuMeshes[picker.player])
+        : SkinMesh(weaponSkins[picker.draft]);
+    if (!desired) desired = original;
+    if (ObjectProperty(component, "SkeletalMesh") == desired) return;
+    RestorePreviewEmissive();
+    if (ReplaceMesh(component, preview, original, desired) && picker.draft != stock && desired != original) {
+        PreviewEmissiveSettings(actor, desired);
+    }
+}
+
+void* List(void* window) {
+    auto* panel = Field<void*>(window, 0x540);
+    return panel ? Field<void*>(panel, 0x3D0) : nullptr;
+}
+
+bool IsOpen(void* window) {
+    if (!window || !picker.window || TrackedWeakObject(picker.window) != window ||
+        Field<int>(window, 0x7B4) != kWeapon) return false;
+    const auto state = Field<std::uint8_t>(window, 0x590);
+    return picker.nested ? state == appearancePickerReady : state >= 0x14 && state <= 0x19;
+}
+
+void ResetPicker();
+void MaintainPicker(void* window);
+void BackToWeapons(void* window);
+
+}
+
+void TickWeaponSkins() {
+    using namespace weapon_appearance;
+    if (weaponSkins.empty()) return;
+    auto* window = picker.window ? TrackedWeakObject(picker.window) : nullptr;
+    if (picker.window && (!window || !IsOpen(window))) {
+        ResetPicker();
+        window = nullptr;
+    }
+    if (window) MaintainPicker(window);
+    const bool preview = window && IsOpen(window) && picker.nested;
+    auto* menu = MenuWorld();
+    auto* field = ResolveNamedCall<void*(*)(), kNamedGetFieldWorld>()();
+    for (std::uint8_t player = 0; player < kPlayerCount; ++player) {
+        const auto equipped = EquippedSkin(player);
+        if (equipped != stock || menuMeshes[player].component) {
+            UpdateMesh(WeaponComponent(player, menu, true), menuMeshes[player], equipped);
+        }
+        if (equipped != stock || fieldMeshes[player].component) {
+            UpdateMesh(WeaponComponent(player, field, false), fieldMeshes[player], equipped);
+        }
+    }
+    if (preview) TickPreview(window, menu);
 }
 
 void AddOutfit(OutfitDialog& options, std::uint64_t spec, int variant, const wchar_t* label,
@@ -5463,7 +6225,7 @@ void BuildShopProducts(void* model, std::uint64_t shop, std::uint8_t category,
     const auto currency = ShopCurrency(shop);
     const bool gilShop = currency && !*currency;
     const bool cardShop = currency && *currency && IsCompanionCardShop(shop);
-    if ((gilShop || cardShop) && equipmentRuntime == &kEquipment104) RegisterMountedOutfits104();
+    if ((gilShop || cardShop) && legacyRuntime) RegisterMountedOutfits104();
     const char* goldSaucerShop = "other";
     for (const auto* id : {"GOLDS_ITEM_000", "GOLDS_ITEM_001", "GOLDS_ITEM_002", "GOLDS_ITEM_003"}) {
         if (shop == CostumeSpec(id)) {
@@ -5727,6 +6489,7 @@ void ResetLoadedOutfits() {
     std::fill(std::begin(pendingOutfits), std::end(pendingOutfits), OutfitChoice{});
     fieldOutfitRebuildPending.fill(false);
     boothOutfitRebuildPending.fill(false);
+    equippedWeaponSkins = {};
 }
 
 void SaveWithShopOwnership(void* work) {
@@ -5747,7 +6510,7 @@ void SaveWithShopOwnership(void* work) {
                 }
             }
             if (data.data && data.count > 0 && data.count <= data.capacity) {
-                fits_shop::Save(data.data, data.count, NativeSaveName(work, 0x140), equipped);
+                fits_shop::Save(data.data, data.count, NativeSaveName(work, 0x140), equipped, equippedWeaponSkins);
             }
         } catch (const std::exception& failure) {
             Log(failure.what());
@@ -5767,8 +6530,8 @@ void LoadWithShopOwnership(void* work) {
     ResetLoadedOutfits();
     try {
         // The native reader copies the string at +0x130 for the same service.
-        if (equipmentRuntime == &kEquipment104) RegisterMountedOutfits104();
-        const auto equipped = fits_shop::Load(data.data, data.count, NativeSaveName(work, 0x130));
+        if (legacyRuntime) RegisterMountedOutfits104();
+        const auto equipped = fits_shop::Load(data.data, data.count, NativeSaveName(work, 0x130), equippedWeaponSkins);
         for (std::size_t i = 0; i < outfitPurchaseKeys.size(); ++i) {
             if (!equipped.count(outfitPurchaseKeys[i])) continue;
             auto restored = i;
@@ -5894,7 +6657,7 @@ int OutfitSortRank(const OutfitChoice& choice) {
 }
 
 OutfitDialog GetOutfitOptions(void* window) {
-    if (equipmentRuntime == &kEquipment104) RegisterMountedOutfits104();
+    if (legacyRuntime) RegisterMountedOutfits104();
     OutfitDialog options{};
     options.player = SelectedPlayer(window);
     if (options.player >= kPlayerCount) {
@@ -5963,10 +6726,9 @@ std::array<int, std::size(outfit_effects::stats)> PreviewFitStatDeltas(
 OutfitChoice ActiveFit(std::uint8_t player);
 
 void* FitPlayerManager() {
-    const bool legacy = equipmentRuntime == &kEquipment104;
-    const auto mode = legacy ? steam104::playerGameMode : steam105::playerGameMode;
+    const auto mode = Binding::playerGameMode;
     if (*At<int*>(mode) != 0xE) return nullptr;
-    auto* gameState = *At<void**>(legacy ? steam104::playerGameState : steam105::playerGameState);
+    auto* gameState = *At<void**>(Binding::playerGameState);
     auto* manager = gameState ? Field<void*>(gameState, 0x490) : nullptr;
     return manager && Field<void*>(manager, 0x58) ? manager : nullptr;
 }
@@ -5981,7 +6743,7 @@ std::byte* FitPreviewPlayerState(std::uint8_t player) {
 void RenderOutfitComparison(void* window, const outfit_effects::Effects* effects,
                             const decltype(highlightedStatDeltas)& deltas,
                             const std::array<int, 2>& resourceBase, bool hasResourceBase) {
-    const bool legacy = equipmentRuntime == &kEquipment104;
+    const bool legacy = legacyRuntime;
     static std::array<int, 2> displayedResourceDeltas{};
     std::array<int, 2> resourceDeltas{};
     std::array<int, 2> resourceTotals{};
@@ -6030,7 +6792,7 @@ void SetOutfitComparison(void* window, const outfit_effects::Effects* effects,
                          const OutfitChoice* choice) {
     const auto player = SelectedPlayer(window);
     const auto worn = effects && !choice && player < kPlayerCount ? ActiveFit(player) : OutfitChoice{};
-    const bool legacy = equipmentRuntime == &kEquipment104;
+    const bool legacy = legacyRuntime;
     static std::array<int, 2> previewBase{};
     auto* base = legacy ? &previewBase : nullptr;
     const auto deltas = choice ? PreviewFitStatDeltas(player, *choice, base) :
@@ -6173,8 +6935,7 @@ void RefreshEquippedOutfitRow(void* window, int index) {
 }
 
 void PlayEquipmentPickerAnimation(void* window, bool reverse) {
-    const auto name = equipmentRuntime == &kEquipment104 ? steam104::accessorySelectAnimationName
-                                                        : steam105::accessorySelectAnimationName;
+    const auto name = Binding::accessorySelectAnimationName;
     const auto animation = *At<const std::uint64_t*>(name); // AccessorySelect_In
     ResolveNamedCall<void(*)(void*, std::uint64_t, float, int, int, float), kNamedPlayWidgetAnimation>()(
         window, animation, 0.0f, 1, reverse ? 1 : 0, 1.0f);
@@ -6245,6 +7006,10 @@ void CloseOutfitList(void* window) {
 }
 
 void BackOutfitList(void* window) {
+    if (weapon_appearance::IsOpen(window) && weapon_appearance::picker.nested) {
+        weapon_appearance::BackToWeapons(window);
+        return;
+    }
     if (IsOutfitList(window) && outfitList.openFamily >= 0) {
         auto* picker = Field<void*>(window, 0x540);
         auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr;
@@ -6280,7 +7045,184 @@ constexpr const char* kStockGearDetailWidgets[] = {
     "EquipInfo", "EquipInfoDetail_Ability", "EquipInfoDetail_Accessory", "EquipInfoDetail_Core",
 };
 
+namespace weapon_appearance {
+
+void RestoreVisibility(std::vector<VisibilityChange>& changes) {
+    for (auto it = changes.rbegin(); it != changes.rend(); ++it) {
+        SetVisibility(TrackedWeakObject(it->widget), it->value);
+    }
+    changes.clear();
+}
+
+void RestoreRows() {
+    for (auto& row : picker.rows) RestoreVisibility(row.visibility);
+    picker.rows.clear();
+}
+
+void ResetPicker() {
+    RestorePreview();
+    if (auto* window = picker.nested ? TrackedWeakObject(picker.window) : nullptr;
+        window && Field<std::uint8_t>(window, 0x590) == appearancePickerReady) {
+        *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) = weaponPickerReady;
+    }
+    RestoreRows();
+    RestoreVisibility(picker.visibility);
+    picker = {};
+}
+
+int AppearanceRow(void* window) {
+    // Keep the native inventory ordinals so preview, equip and mouse focus all
+    // use the same indices Rebirth stores in the equipment window.
+    return Field<int>(window, 0x5D8);
+}
+
+void Refresh(void* window, int count, int focus = -1) {
+    auto* list = List(window);
+    if (!list) return;
+    picker.refreshing = true;
+    RestoreRows();
+    ResolveNamedCall<void(*)(void*, int), kNamedSetItemCount>()(list, count);
+    ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(list);
+    if (focus >= 0) FocusListRow(list, focus);
+    picker.refreshing = false;
+}
+
+void Attach(void* window) {
+    const auto state = Field<std::uint8_t>(window, 0x590);
+    if (weaponSkins.empty() || (legacyRuntime && !fitsEquip104Installed) ||
+        !SkeletalMeshSetterSlot() || !List(window) || Field<int>(window, 0x7B4) != kWeapon ||
+        state < 0x14 || state > weaponPickerReady) return;
+    const auto player = SelectedPlayer(window);
+    if (player >= kPlayerCount || std::none_of(weaponSkins.begin(), weaponSkins.end(), [&](const auto& skin) {
+        return skin.player == player;
+    })) return;
+    SetTrackedWeakObject(picker.window, window);
+    picker.player = player;
+    Refresh(window, AppearanceRow(window) + 1);
+}
+
+void MaintainPicker(void* window) {
+    if (picker.player != SelectedPlayer(window)) {
+        ResetPicker();
+        Attach(window);
+        return;
+    }
+    if (!picker.nested && Field<std::uint8_t>(window, 0x590) == weaponPickerReady) {
+        auto* list = List(window);
+        const auto count = AppearanceRow(window) + 1;
+        if (list && Field<int>(list, 0x838) != count) Refresh(window, count);
+    }
+}
+
+void HideGearDetails(void* window) {
+    for (const auto* name : kStockGearDetailWidgets) {
+        SetPickerVisibility(picker.visibility, FindWidget(window, name), kCollapsed);
+    }
+}
+
+void BackToWeapons(void* window) {
+    RestorePreview();
+    picker.nested = false;
+    *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) = weaponPickerReady;
+    picker.draft = stock;
+    picker.choices.clear();
+    UpdateMenu(picker.player, EquippedSkin(picker.player));
+    const auto row = AppearanceRow(window);
+    Refresh(window, row + 1, row);
+    HideGearDetails(window);
+}
+
+void Open(void* window) {
+    auto* component = WeaponComponent(picker.player, MenuWorld(), true);
+    auto* base = BaseMesh(component, menuMeshes[picker.player]);
+    picker.choices = {stock};
+    for (std::size_t i = 0; i < weaponSkins.size(); ++i) {
+        const auto& skin = weaponSkins[i];
+        if (skin.player == picker.player && !skin.loadFailed &&
+            (!base || CompatibleBase(skin, base))) picker.choices.push_back(i);
+    }
+    const auto equipped = EquippedSkin(picker.player);
+    const auto match = std::find(picker.choices.begin(), picker.choices.end(), equipped);
+    const auto selected = match == picker.choices.end() ? 0 : static_cast<int>(match - picker.choices.begin());
+    picker.nested = true;
+    // Reuse the same native picker input state as FITS. Its Back callback
+    // leaves the weapon scene open while we return to the inventory rows.
+    *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) = appearancePickerReady;
+    picker.draft = picker.choices[selected];
+    HideGearDetails(window);
+    Refresh(window, static_cast<int>(picker.choices.size()), selected);
+}
+
+bool SetupRow(void* window, void* row, int index) {
+    if (!IsOpen(window) || !row) return false;
+    picker.rows.erase(std::remove_if(picker.rows.begin(), picker.rows.end(), [&](auto& entry) {
+        auto* previous = TrackedWeakObject(entry.widget);
+        if (previous == row) RestoreVisibility(entry.visibility);
+        return !previous || previous == row;
+    }), picker.rows.end());
+    if (!picker.nested && index != AppearanceRow(window)) return false;
+    if (picker.nested && (index < 0 || static_cast<std::size_t>(index) >= picker.choices.size())) return true;
+
+    auto& state = picker.rows.emplace_back();
+    SetTrackedWeakObject(state.widget, row);
+    for (const auto* name : kStockGearRowWidgets) {
+        SetPickerVisibility(state.visibility, FindWidget(row, name), kCollapsed);
+    }
+    auto* icon = FindWidget(row, "Icon_Item");
+    if (picker.nested) {
+        // The native weapon list indexes these icons by party member.
+        SetPickerItemIcon(state.visibility, icon, kWeaponIconLayer, picker.player);
+    } else {
+        SetPickerItemIcon(state.visibility, icon, kSettingsIconLayer, kSettingsIcon);
+    }
+    SetPickerVisibility(state.visibility, Field<void*>(row, 0x3F0), kCollapsed);
+    const auto selection = picker.nested ? picker.choices[index] : EquippedSkin(picker.player);
+    const auto* label = selection == stock ? stockLabel : weaponSkins[selection].name.c_str();
+    std::wstring text = picker.nested ? label : std::wstring(title) + L"  \u203A  " + label;
+    const auto length = static_cast<int>(text.size() + 1);
+    SetText(FindWidget(row, "Txt_Title"), {text.c_str(), length, length});
+    return true;
+}
+
+bool SelectRow(void* window, int index) {
+    if (!IsOpen(window)) return false;
+    if (picker.refreshing) return true;
+    if (picker.nested) {
+        if (index >= 0 && static_cast<std::size_t>(index) < picker.choices.size()) {
+            picker.draft = picker.choices[index];
+        }
+        return true;
+    }
+    if (index == AppearanceRow(window)) {
+        HideGearDetails(window);
+        return true;
+    }
+    RestoreVisibility(picker.visibility);
+    return false;
+}
+
+bool PressRow(void* window, int index) {
+    if (!IsOpen(window)) return false;
+    if (picker.refreshing) return true;
+    if (!picker.nested) {
+        if (index != AppearanceRow(window)) return false;
+        if (Field<std::uint8_t>(window, 0x590) == weaponPickerReady) Open(window);
+        return true;
+    }
+    if (index >= 0 && static_cast<std::size_t>(index) < picker.choices.size()) {
+        const auto selection = picker.choices[index];
+        if (selection == stock || UpdateMenu(picker.player, selection)) {
+            equippedWeaponSkins[picker.player] = selection == stock ? std::string{} : weaponSkins[selection].saveKey;
+            BackToWeapons(window);
+        }
+    }
+    return true;
+}
+
+}
+
 void SetupEquipmentPickerRow(void* window, void* row, int index) {
+    if (weapon_appearance::SetupRow(window, row, index)) return;
     if (!IsOutfitList(window)) {
         ResolveNamedCall<void(*)(void*, void*, int), kNamedSetupPicker>()(window, row, index);
         return;
@@ -6295,27 +7237,21 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
 
     auto* label = FindWidget(row, "Txt_Title");
     auto* icon = FindWidget(row, "Icon_Item");
-    auto* pageIcons = icon ? FindWidget(icon, "Icon_PageCategory") : nullptr;
     if (choosing >= 0 || setting >= 0) {
         const auto text = choosing >= 0
             ? std::wstring(modular_outfit::ValueLabel(choosing, index))
             : modular_outfit::MenuOptions()[setting].label + L": " +
                 modular_outfit::ValueLabel(setting, modular_outfit::MenuValue(setting)) + L"  \u203A";
         SetText(label, {text.c_str(), static_cast<int>(text.size() + 1), static_cast<int>(text.size() + 1)});
-        if (setting >= 0 && pageIcons) {
-            // The cooked Icon_PageCategory list uses U_Icon_Options at index 20.
-            constexpr int optionsIcon = 20;
-            SetOutfitVisibility(icon, kHitTestInvisible);
-            SetOutfitVisibility(FindWidget(icon, "Icon_ItemList"), kCollapsed);
-            SetOutfitVisibility(pageIcons, kHitTestInvisible);
-            ResolveNamedCall<void(*)(void*, int), kNamedSelectIcon>()(pageIcons, optionsIcon);
+        if (setting >= 0) {
+            SetPickerItemIcon(outfitList.visibility, icon, kSettingsIconLayer, kSettingsIcon);
         } else {
             SetOutfitVisibility(icon, kCollapsed);
         }
     } else {
         SetText(label, PickerOutfitText(index));
         SetCostumeIcon(icon);
-        SetOutfitVisibility(pageIcons, kCollapsed);
+        SetOutfitVisibility(icon ? FindWidget(icon, kSettingsIconLayer) : nullptr, kCollapsed);
     }
     for (const auto* name : kStockGearRowWidgets) {
         SetOutfitVisibility(FindWidget(row, name), kCollapsed);
@@ -6326,8 +7262,7 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
     // Both stock row callbacks populate this badge directly.
     if (auto* badge = Field<void*>(row, 0x3F0)) {
         if (equippedRow) {
-            const auto setBadge = equipmentRuntime == &kEquipment104
-                ? steam104::setPickerMemberBadge : steam105::setPickerMemberBadge;
+            const auto setBadge = Binding::setPickerMemberBadge;
             At<void(*)(void*, std::uint8_t, bool, bool)>(setBadge)(badge, player, false, false);
         }
         SetOutfitVisibility(badge, equippedRow ? kChildrenHitTestVisible : kCollapsed);
@@ -6335,6 +7270,7 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
 }
 
 void SelectEquipmentPickerRow(void* window, int index) {
+    if (weapon_appearance::SelectRow(window, index)) return;
     if (!IsOutfitList(window)) {
         ResolveNamedCall<void(*)(void*, int), kNamedSelectPicker>()(window, index);
         return;
@@ -6676,8 +7612,7 @@ std::wstring OutfitEffectText(const OutfitChoice& choice, std::uint8_t player, v
 }
 
 void* LoadMenuObject(const wchar_t* name) {
-    const auto classPointer = equipmentRuntime == &kEquipment104
-        ? steam104::skeletalMeshClassPointer : steam105::skeletalMeshClassPointer;
+    const auto classPointer = Binding::skeletalMeshClassPointer;
     auto* type = *At<void**>(classPointer);
     if (!type) {
         return nullptr;
@@ -6689,7 +7624,7 @@ void* LoadMenuObject(const wchar_t* name) {
     return load(type, nullptr, name, nullptr, 0x20, nullptr, true, nullptr);
 }
 
-void* LoadInfoWidgetClass(void* canvas, const wchar_t* path, const char* name, std::size_t fallback) {
+void* LoadInfoWidgetClass(void* canvas, const wchar_t* path, const char* name, Binding fallback) {
     auto* canvasClass = Field<void*>(canvas, 0x10);
     auto* classType = canvasClass ? Field<void*>(canvasClass, 0x10) : nullptr;
     if (classType) {
@@ -6882,7 +7817,7 @@ void SetPickupArtwork(void* billboard, const SoftObjectPath* stock, bool load, b
 
 void DeletePanelChild(void* widget) {
     const auto* vtable = Field<void**>(widget, 0);
-    const auto slot = equipmentRuntime == &kEquipment104
+    const auto slot = legacyRuntime
         ? steam104::widgetRemoveFromParentSlot : steam105::widgetRemoveFromParentSlot;
     reinterpret_cast<void(*)(void*)>(vtable[slot / sizeof(void*)])(widget);
 }
@@ -6903,7 +7838,7 @@ void* AddPanelChild(void* parent, void* child) {
 void SynchronizeCanvasSlot(void* slot) {
     if (!IsCanvasSlot(slot)) return;
     const auto* vtable = Field<void**>(slot, 0);
-    const auto offset = equipmentRuntime == &kEquipment104
+    const auto offset = legacyRuntime
         ? steam104::canvasSlotSynchronizePropertiesSlot : steam105::canvasSlotSynchronizePropertiesSlot;
     reinterpret_cast<void(*)(void*)>(vtable[offset / sizeof(void*)])(slot);
 }
@@ -7283,8 +8218,7 @@ void TickOutfitInfoScroll(FitInfoScroll& info) {
 
 void* AttachInfoScroll(void* canvas, void* referenceSlot, const CanvasOffsets& viewport,
                        FitInfoScroll& info) {
-    const auto getClass = equipmentRuntime == &kEquipment104
-        ? steam104::getScrollBoxClass : steam105::getScrollBoxClass;
+    const auto getClass = Binding::getScrollBoxClass;
     auto* scrollClass = LoadInfoWidgetClass(canvas, L"/Script/UMG.ScrollBox", "ScrollBox",
                                           getClass);
     auto* scroll = scrollClass ? ResolveNamedCall<void*(*)(void*, void*, std::uint64_t, unsigned), kNamedCreateWidgetObject>()(
@@ -7301,8 +8235,7 @@ void* AttachInfoScroll(void* canvas, void* referenceSlot, const CanvasOffsets& v
 
 void AttachInfoScrollIndicator(void* canvas, void* referenceSlot, const CanvasOffsets& bounds,
                                FitInfoScroll& info) {
-    const auto getClass = equipmentRuntime == &kEquipment104
-        ? steam104::getImageWidgetClass : steam105::getImageWidgetClass;
+    const auto getClass = Binding::getImageWidgetClass;
     if (auto* imageClass = LoadInfoWidgetClass(canvas, L"/Script/UMG.Image", "Image",
                                                getClass)) {
         for (auto* handle : {&info.infoScrollTrack, &info.infoScrollThumb}) {
@@ -7535,6 +8468,7 @@ bool ShowOutfitDetails(void* window, std::uint8_t player, const OutfitChoice& ch
 }
 
 void PressEquipmentPickerRow(void* window, int index) {
+    if (weapon_appearance::PressRow(window, index)) return;
     if (!IsOutfitList(window)) {
         ResolveNamedCall<void(*)(void*, int), kNamedPressPicker>()(window, index);
         return;
@@ -7607,7 +8541,10 @@ void ShowOutfitPicker(void* window, void* panel, void* picker, void* list);
 template<const NamedNativeCall& StockSwitch>
 void SwitchOutfitMember(void* window, int member) {
     if (!IsOutfitList(window)) {
+        const bool weaponPicker = weapon_appearance::IsOpen(window);
+        if (weaponPicker) weapon_appearance::ResetPicker();
         ResolveNamedCall<void(*)(void*, int), StockSwitch>()(window, member);
+        if (weaponPicker) weapon_appearance::Attach(window);
         return;
     }
 
@@ -7628,8 +8565,8 @@ void SwitchOutfitMember(void* window, int member) {
 
 void* EquipmentKeyDown(void* window, void* reply, void* geometry, void* event) {
     const auto key = Field<std::uint64_t>(event, 0x18);
-    constexpr std::size_t removeKey = steam105::removeInputKey;
-    if ((equipmentRuntime != &kEquipment104 && key == *At<const std::uint64_t*>(removeKey)) || key == CostumeSpec("G") ||
+    constexpr auto removeKey = Binding::removeInputKey;
+    if ((!legacyRuntime && key == *At<const std::uint64_t*>(removeKey)) || key == CostumeSpec("G") ||
         key == CostumeSpec("Gamepad_FaceButton_Left")) {
         const bool inList = IsOutfitList(window);
         const bool onCategory = Field<std::uint8_t>(window, 0x590) == 4 &&
@@ -7745,7 +8682,9 @@ void PressCategory(void* window, int index) {
         return;
     }
     if (index != kOutfits) {
+        if (weapon_appearance::IsOpen(window)) return;
         ResolveNamedCall<void(*)(void*, int), kNamedPressCategory>()(window, index);
+        if (index == kWeapon) weapon_appearance::Attach(window);
         return;
     }
     if (IsMainMenuFitChangeLocked()) {
@@ -7756,7 +8695,7 @@ void PressCategory(void* window, int index) {
     const auto state = Field<std::uint8_t>(window, 0x590);
     constexpr std::uint64_t blockedStates = 0x71C700180;
     const int member = Field<int>(window, 0x7A0);
-    const bool busy = equipmentRuntime == &kEquipment104 ? state != 4
+    const bool busy = legacyRuntime ? state != 4
         : state == 6 || (state <= 0x22 && ((blockedStates >> state) & 1));
     if (busy ||
         Field<std::uint8_t>(window, 0x7D7) || member < 0 ||
@@ -7945,8 +8884,7 @@ void* CreateChangingRoomInfoScroll(void* menu, void* body) {
             auto* sibling = slots.data[i];
             auto* image = IsCanvasSlot(sibling)
                 ? Field<void*>(sibling, 0x30) : nullptr;
-            const auto sizeSlot = equipmentRuntime == &kEquipment104
-                ? steam104::sizeBoxSlotVtable : steam105::sizeBoxSlotVtable;
+            const auto sizeSlot = Binding::sizeBoxSlotVtable;
             if (!image || Field<void*>(image, 0) != At<void*>(sizeSlot)) {
                 continue;
             }
@@ -8010,7 +8948,7 @@ void BuildChangingRoom(void* menu, int characterIndex) {
         ResolveNamedCall<void(*)(void*, int), kNamedBuildChangingRoom>()(menu, characterIndex);
         return;
     }
-    if (equipmentRuntime == &kEquipment104) RegisterMountedOutfits104();
+    if (legacyRuntime) RegisterMountedOutfits104();
     changingRoom = {};
     const int previous = changingRoomBuildPlayer;
     changingRoomBuildPlayer = characterIndex;
@@ -8118,8 +9056,8 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
         const int index = items.count++;
         if (items.count > items.capacity) {
             using GrowItems = void(*)(void*, int);
-            const auto grow = equipmentRuntime == &kEquipment104
-                ? At<GrowItems>(steam104::growChangingRoomItems)
+            const auto grow = legacyRuntime
+                ? At<GrowItems>(Binding::growChangingRoomItems)
                 : ResolveNamedCall<GrowItems, kNamedGrowNativeArray>();
             grow(&items, index);
         }
@@ -8595,7 +9533,7 @@ void CollectFitAccessoryEffects(void* combined, const outfit_effects::Effects* f
 void CollectStatsWithFitMateria(void* combined, void* armorStats) {
     auto* character = static_cast<std::byte*>(combined) - 0x2040;
     const auto player = Field<std::uint8_t>(character, 0xC);
-    const bool legacy = equipmentRuntime == &kEquipment104;
+    const bool legacy = legacyRuntime;
     const bool preview = fitStatComparison.character == character;
     if ((preview || (Field<std::uint8_t>(character, 0) == 0 &&
                     (!legacy || FitPreviewPlayerState(player) == character))) && player < kPlayerCount) {
@@ -8973,22 +9911,19 @@ void ApplyBattleApWithFits(void* context, std::uint8_t player, int amount) {
 }
 
 struct Patch {
-    std::size_t rva;
+    Binding site;
     std::uint8_t expected[5];
     std::uint8_t replacement[5];
     const void* handler;
 };
 
-constexpr std::uint32_t CallDisplacement(EquipmentCall call) {
-    return static_cast<std::uint32_t>(call.target) - static_cast<std::uint32_t>(call.site + 5);
-}
-
 Patch EquipmentPatch(EquipmentCall call, const void* handler) {
-    const auto displacement = CallDisplacement(call);
-    return {call.site, {0xE8, static_cast<std::uint8_t>(displacement),
-                       static_cast<std::uint8_t>(displacement >> 8),
-                       static_cast<std::uint8_t>(displacement >> 16),
-                       static_cast<std::uint8_t>(displacement >> 24)}, {}, handler};
+    // Compare against the call to the resolved callee in this executable.
+    const auto displacement = static_cast<std::int32_t>(
+        At<std::intptr_t>(call.target) - (At<std::intptr_t>(call.site) + 5));
+    Patch patch{call.site, {0xE8}, {}, handler};
+    std::memcpy(patch.expected + 1, &displacement, sizeof(displacement));
+    return patch;
 }
 
 bool VerifyEquipmentCalls(const EquipmentRuntime& runtime) {
@@ -9003,8 +9938,8 @@ bool VerifyEquipmentCalls(const EquipmentRuntime& runtime) {
     return true;
 }
 
-bool WriteBytes(std::size_t rva, const void* bytes, std::size_t length) {
-    auto* address = At<void*>(rva);
+bool WriteBytes(Binding binding, const void* bytes, std::size_t length) {
+    auto* address = At<void*>(binding);
     DWORD protection;
     if (!VirtualProtect(address, length, PAGE_EXECUTE_READWRITE, &protection)) {
         return false;
@@ -9033,7 +9968,7 @@ std::byte* AllocateNearGame() {
 
 template<mesh_compatibility::Target target>
 bool InstallNativeOutfitMount() {
-    constexpr auto site = target == mesh_compatibility::Target::Rebirth104 ? steam104::nativeOutfitMountSite : steam105::nativeOutfitMountSite;
+    constexpr auto site = Binding::nativeOutfitMountSite;
     constexpr std::uint8_t expected[] = {0x48, 0x8B, 0x01, 0xFF, 0x50, 0x48};
     if (std::memcmp(At<const void*>(site), expected, sizeof(expected)) != 0) {
         return false;
@@ -9069,21 +10004,24 @@ void SetPickerText104(void* label, const GameArray<wchar_t>& text) {
     using CopyString = GameArray<wchar_t>*(*)(GameArray<wchar_t>*, const GameArray<wchar_t>*);
     using SetOwnedText = void(*)(void*, GameArray<wchar_t>*);
     // The native setter consumes its FString.
-    auto* copy = At<CopyString>(steam104::copyGameString)(&owned, &text);
-    At<SetOwnedText>(steam104::setOwnedPickerText)(label, copy);
+    auto* copy = At<CopyString>(Binding::copyGameString)(&owned, &text);
+    At<SetOwnedText>(Binding::setOwnedPickerText)(label, copy);
 }
 
 template<std::size_t count>
 bool InstallCheckedCalls(Patch (&patches)[count]);
 
 struct CallbackPatch {
-    std::size_t slot;
+    Binding slot;
     const void* expected;
     const void* replacement;
 };
 
 template<std::size_t callCount, std::size_t callbackCount>
 bool InstallCheckedCalls(Patch (&patches)[callCount], const CallbackPatch (&callbacks)[callbackCount]) {
+    for (const auto& patch : patches) {
+        if (std::memcmp(At<const void*>(patch.site), patch.expected, sizeof(patch.expected))) return false;
+    }
     for (const auto& callback : callbacks) {
         if (*At<const void**>(callback.slot) != callback.expected) return false;
     }
@@ -9101,70 +10039,68 @@ bool InstallCheckedCalls(Patch (&patches)[callCount], const CallbackPatch (&call
 }
 
 bool InstallShopHooks104() {
-    using namespace steam104;
     Patch patches[] = {
-        EquipmentPatch({shopBuildSite, buildShopProducts}, reinterpret_cast<const void*>(BuildShopProducts)),
-        EquipmentPatch({shopReserveNamesSite, reserveShopProductNames}, reinterpret_cast<const void*>(AppendFitsToShopProducts)),
-        EquipmentPatch({shopSortSite, equipmentSetItemCount}, reinterpret_cast<const void*>(SortShopProductsForDisplay)),
-        EquipmentPatch({shopIconSite, getShopProductIcon}, reinterpret_cast<const void*>(ShopProductIcon)),
-        EquipmentPatch({shopIconRepeatSite, getShopProductIcon}, reinterpret_cast<const void*>(ShopProductIcon)),
-        EquipmentPatch({shopDetailsSite, showShopProductDetails}, reinterpret_cast<const void*>(RenderShopProductDetails)),
-        EquipmentPatch({shopConfirmationSite, formatShopBuyConfirmation}, reinterpret_cast<const void*>(FormatShopBuyConfirmation)),
-        EquipmentPatch({shopStockSite, checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
-        EquipmentPatch({shopStockRepeatSite, checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
-        EquipmentPatch({shopStockCheckoutSite, checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
+        EquipmentPatch({Binding::shopBuildSite, Binding::buildShopProducts}, reinterpret_cast<const void*>(BuildShopProducts)),
+        EquipmentPatch({Binding::shopReserveNamesSite, Binding::reserveShopProductNames}, reinterpret_cast<const void*>(AppendFitsToShopProducts)),
+        EquipmentPatch({Binding::shopSortSite, Binding::equipmentSetItemCount}, reinterpret_cast<const void*>(SortShopProductsForDisplay)),
+        EquipmentPatch({Binding::shopIconSite, Binding::getShopProductIcon}, reinterpret_cast<const void*>(ShopProductIcon)),
+        EquipmentPatch({Binding::shopIconRepeatSite, Binding::getShopProductIcon}, reinterpret_cast<const void*>(ShopProductIcon)),
+        EquipmentPatch({Binding::shopDetailsSite, Binding::showShopProductDetails}, reinterpret_cast<const void*>(RenderShopProductDetails)),
+        EquipmentPatch({Binding::shopConfirmationSite, Binding::formatShopBuyConfirmation}, reinterpret_cast<const void*>(FormatShopBuyConfirmation)),
+        EquipmentPatch({Binding::shopStockSite, Binding::checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
+        EquipmentPatch({Binding::shopStockRepeatSite, Binding::checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
+        EquipmentPatch({Binding::shopStockCheckoutSite, Binding::checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
     };
     const CallbackPatch callbacks[] = {
-        {shopQuantitySlot, At<void*>(setShopPurchaseQuantity), reinterpret_cast<const void*>(SetShopPurchaseQuantity)},
-        {shopAffordabilitySlot, At<void*>(shopCheckAffordability), reinterpret_cast<const void*>(ShopCanAffordProduct)},
-        {shopPurchaseSlot, At<void*>(commitShopPurchase), reinterpret_cast<const void*>(CommitShopPurchase)},
+        {Binding::shopQuantitySlot, At<void*>(Binding::setShopPurchaseQuantity), reinterpret_cast<const void*>(SetShopPurchaseQuantity)},
+        {Binding::shopAffordabilitySlot, At<void*>(Binding::shopCheckAffordability), reinterpret_cast<const void*>(ShopCanAffordProduct)},
+        {Binding::shopPurchaseSlot, At<void*>(Binding::commitShopPurchase), reinterpret_cast<const void*>(CommitShopPurchase)},
     };
     return InstallCheckedCalls(patches, callbacks);
 }
 
 bool InstallChangingRoomHooks104() {
-    using namespace steam104;
     Patch patches[] = {
-        EquipmentPatch({roomBuildSite, buildChangingRoom}, reinterpret_cast<const void*>(BuildChangingRoom)),
-        EquipmentPatch({roomSetupSite, setupChangingRoomRow}, reinterpret_cast<const void*>(SetupChangingRoomOutfit)),
-        EquipmentPatch({roomHighlightSite, highlightChangingRoomRow}, reinterpret_cast<const void*>(HighlightChangingRoomOutfit)),
-        EquipmentPatch({roomPressSite, pressChangingRoomOutfit}, reinterpret_cast<const void*>(PressChangingRoomOutfit)),
-        EquipmentPatch({roomAppendSite, findNamedPanel}, reinterpret_cast<const void*>(AppendChangingRoomOutfits)),
-        EquipmentPatch({roomFocusSite, selectListItem}, reinterpret_cast<const void*>(FocusChangingRoomOutfit)),
-        EquipmentPatch({roomCanPressSite, testChangingRoomOutfit}, reinterpret_cast<const void*>(CanPressChangingRoomOutfit)),
-        EquipmentPatch({roomCommitSite, setCostumeVariant}, reinterpret_cast<const void*>(CommitChangingRoomVariant)),
-        EquipmentPatch({roomFieldUpdateSite, kFitNative104.requestFieldUpdate.rva}, reinterpret_cast<const void*>(UpdateFieldAfterChangingRoom)),
-        EquipmentPatch({closeConfirmedMessageSite, closeMessagePanel}, reinterpret_cast<const void*>(CloseConfirmedMessage)),
+        EquipmentPatch({Binding::roomBuildSite, Binding::buildChangingRoom}, reinterpret_cast<const void*>(BuildChangingRoom)),
+        EquipmentPatch({Binding::roomSetupSite, Binding::setupChangingRoomRow}, reinterpret_cast<const void*>(SetupChangingRoomOutfit)),
+        EquipmentPatch({Binding::roomHighlightSite, Binding::highlightChangingRoomRow}, reinterpret_cast<const void*>(HighlightChangingRoomOutfit)),
+        EquipmentPatch({Binding::roomPressSite, Binding::pressChangingRoomOutfit}, reinterpret_cast<const void*>(PressChangingRoomOutfit)),
+        EquipmentPatch({Binding::roomAppendSite, Binding::findNamedPanel}, reinterpret_cast<const void*>(AppendChangingRoomOutfits)),
+        EquipmentPatch({Binding::roomFocusSite, Binding::selectListItem}, reinterpret_cast<const void*>(FocusChangingRoomOutfit)),
+        EquipmentPatch({Binding::roomCanPressSite, Binding::testChangingRoomOutfit}, reinterpret_cast<const void*>(CanPressChangingRoomOutfit)),
+        EquipmentPatch({Binding::roomCommitSite, Binding::setCostumeVariant}, reinterpret_cast<const void*>(CommitChangingRoomVariant)),
+        EquipmentPatch({Binding::roomFieldUpdateSite, Binding::requestFieldUpdate}, reinterpret_cast<const void*>(UpdateFieldAfterChangingRoom)),
+        EquipmentPatch({Binding::closeConfirmedMessageSite, Binding::closeMessagePanel}, reinterpret_cast<const void*>(CloseConfirmedMessage)),
     };
     return InstallCheckedCalls(patches);
 }
 
 bool InstallFitsEquip104() {
     Patch patches[] = {
-        EquipmentPatch({steam104::menuTickSite, kFitNative104.tickMenuPreview.rva},
+        EquipmentPatch({Binding::menuTickSite, Binding::tickMenuPreview},
                        reinterpret_cast<const void*>(TickMenuPreview)),
-        EquipmentPatch({steam104::activeFieldJobTickSite, kFitNative104.tickFieldOutfitJob.rva}, reinterpret_cast<const void*>(TickFieldOutfitJob)),
-        EquipmentPatch({steam104::queuedFieldJobTickSite, kFitNative104.tickFieldOutfitJob.rva}, reinterpret_cast<const void*>(TickFieldOutfitJob)),
-        EquipmentPatch({steam104::classifyFieldChangeSite, kFitNative104.classifyFieldOutfitChange.rva}, reinterpret_cast<const void*>(ClassifyFieldOutfitChange)),
-        EquipmentPatch({steam104::fieldPlayerComparisonSite, kFitNative104.getFieldPlayer.rva}, reinterpret_cast<const void*>(FieldOutfitRebuildComparison)),
-        EquipmentPatch({steam104::partyActorSpawnSite, kFitNative104.spawnPartyActor.rva}, reinterpret_cast<const void*>(SpawnPartyActor)),
-        EquipmentPatch({steam104::readSaveSite, kFitNative104.readSave.rva}, reinterpret_cast<const void*>(LoadWithShopOwnership)),
-        EquipmentPatch({steam104::writeSaveSite, kFitNative104.writeSave.rva}, reinterpret_cast<const void*>(SaveWithShopOwnership)),
-        EquipmentPatch({steam104::newGameOptionsSite, kFitNative104.openNewGameOptions.rva}, reinterpret_cast<const void*>(OpenNewGameOptions)),
+        EquipmentPatch({Binding::activeFieldJobTickSite, Binding::tickFieldOutfitJob}, reinterpret_cast<const void*>(TickFieldOutfitJob)),
+        EquipmentPatch({Binding::queuedFieldJobTickSite, Binding::tickFieldOutfitJob}, reinterpret_cast<const void*>(TickFieldOutfitJob)),
+        EquipmentPatch({Binding::classifyFieldChangeSite, Binding::classifyFieldOutfitChange}, reinterpret_cast<const void*>(ClassifyFieldOutfitChange)),
+        EquipmentPatch({Binding::fieldPlayerComparisonSite, Binding::getFieldPlayer}, reinterpret_cast<const void*>(FieldOutfitRebuildComparison)),
+        EquipmentPatch({Binding::partyActorSpawnSite, Binding::spawnPartyActor}, reinterpret_cast<const void*>(SpawnPartyActor)),
+        EquipmentPatch({Binding::readSaveSite, Binding::readSave}, reinterpret_cast<const void*>(LoadWithShopOwnership)),
+        EquipmentPatch({Binding::writeSaveSite, Binding::writeSave}, reinterpret_cast<const void*>(SaveWithShopOwnership)),
+        EquipmentPatch({Binding::newGameOptionsSite, Binding::openNewGameOptions}, reinterpret_cast<const void*>(OpenNewGameOptions)),
     };
     return MaterialPackSetter() && InstallCheckedCalls(patches);
 }
 
 bool InstallSharedBattleHooks104() {
-    originalBattleAp = At<BattleApFunction>(steam104::battleApTarget);
+    originalBattleAp = At<BattleApFunction>(Binding::battleApTarget);
     Patch patches[] = {
-        EquipmentPatch({steam104::battleApSite, steam104::battleApTarget},
+        EquipmentPatch({Binding::battleApSite, Binding::battleApTarget},
                        reinterpret_cast<const void*>(ApplyBattleApWithFits)),
-        EquipmentPatch({steam104::battleStartEffectsSite, steam104::battleStartEffectsTarget},
+        EquipmentPatch({Binding::battleStartEffectsSite, Binding::battleStartEffectsTarget},
                        reinterpret_cast<const void*>(CollectBattleStartEffectsWithFits)),
-        EquipmentPatch({steam104::mainMenuSpellsSite, steam104::mainMenuSpellsTarget},
+        EquipmentPatch({Binding::mainMenuSpellsSite, Binding::mainMenuSpellsTarget},
                        reinterpret_cast<const void*>(BuildMainMenuSpellsWithFits)),
-        EquipmentPatch({steam104::collectAbilitiesWithFitMateriaSite, steam104::collectNativeAbilities},
+        EquipmentPatch({Binding::collectAbilitiesWithFitMateriaSite, Binding::collectNativeAbilities},
                        reinterpret_cast<const void*>(CollectAbilitiesWithFitMateria)),
     };
     return InstallCheckedCalls(patches);
@@ -9173,32 +10109,32 @@ bool InstallSharedBattleHooks104() {
 bool InstallFitsPreview104() {
     constexpr std::uint8_t setterPrefix[] = {0x48,0x89,0x5c,0x24,0x10,0x57,0xb8,0x50,0,0,0};
     constexpr std::uint8_t copyPrefix[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57};
-    if (equipmentRuntime != &kEquipment104 ||
-        std::memcmp(At<const void*>(steam104::copyGameString), copyPrefix, sizeof(copyPrefix)) ||
-        std::memcmp(At<const void*>(steam104::setOwnedPickerText), setterPrefix, sizeof(setterPrefix))) return false;
+    if (!legacyRuntime ||
+        std::memcmp(At<const void*>(Binding::copyGameString), copyPrefix, sizeof(copyPrefix)) ||
+        std::memcmp(At<const void*>(Binding::setOwnedPickerText), setterPrefix, sizeof(setterPrefix))) return false;
     Patch patches[] = {
-        EquipmentPatch({steam104::collectMateriaStatsSite, steam104::mergeArmorStats}, reinterpret_cast<const void*>(CollectStatsWithFitMateria)),
-        EquipmentPatch({steam104::calculateStatsSite, steam104::calculateCharacterStats}, reinterpret_cast<const void*>(CalculateCharacterStatsWithFits)),
-        EquipmentPatch({steam104::mergeDerivedStatsSite, steam104::mergeDerivedStats}, reinterpret_cast<const void*>(MergeFitDerivedStats)),
-        EquipmentPatch(kEquipment104.setupCategory, reinterpret_cast<const void*>(SetupCategory)),
-        EquipmentPatch(kEquipment104.selectCategory, reinterpret_cast<const void*>(SelectCategory)),
-        EquipmentPatch(kEquipment104.pressCategory, reinterpret_cast<const void*>(PressCategory)),
-        EquipmentPatch(kEquipment104.refreshCategories, reinterpret_cast<const void*>(RefreshCategories)),
-        EquipmentPatch(kEquipment104.setupPicker, reinterpret_cast<const void*>(SetupEquipmentPickerRow)),
-        EquipmentPatch(kEquipment104.selectPicker, reinterpret_cast<const void*>(SelectEquipmentPickerRow)),
-        EquipmentPatch(kEquipment104.pressPicker, reinterpret_cast<const void*>(PressEquipmentPickerRow)),
-        EquipmentPatch({steam104::backEquipmentPickerSite, steam104::backEquipmentPicker}, reinterpret_cast<const void*>(BackOutfitList)),
-        EquipmentPatch({steam104::switchOutfitMemberPreviousSite, steam104::switchToPreviousPickerMember},
+        EquipmentPatch({Binding::collectMateriaStatsSite, Binding::mergeArmorStats}, reinterpret_cast<const void*>(CollectStatsWithFitMateria)),
+        EquipmentPatch({Binding::calculateStatsSite, Binding::calculateCharacterStats}, reinterpret_cast<const void*>(CalculateCharacterStatsWithFits)),
+        EquipmentPatch({Binding::mergeDerivedStatsSite, Binding::mergeDerivedStats}, reinterpret_cast<const void*>(MergeFitDerivedStats)),
+        EquipmentPatch(kEquipment.setupCategory, reinterpret_cast<const void*>(SetupCategory)),
+        EquipmentPatch(kEquipment.selectCategory, reinterpret_cast<const void*>(SelectCategory)),
+        EquipmentPatch(kEquipment.pressCategory, reinterpret_cast<const void*>(PressCategory)),
+        EquipmentPatch(kEquipment.refreshCategories, reinterpret_cast<const void*>(RefreshCategories)),
+        EquipmentPatch(kEquipment.setupPicker, reinterpret_cast<const void*>(SetupEquipmentPickerRow)),
+        EquipmentPatch(kEquipment.selectPicker, reinterpret_cast<const void*>(SelectEquipmentPickerRow)),
+        EquipmentPatch(kEquipment.pressPicker, reinterpret_cast<const void*>(PressEquipmentPickerRow)),
+        EquipmentPatch({Binding::backEquipmentPickerSite, Binding::backEquipmentPicker}, reinterpret_cast<const void*>(BackOutfitList)),
+        EquipmentPatch({Binding::switchOutfitMemberPreviousSite, Binding::switchToPreviousPickerMember},
                        reinterpret_cast<const void*>(SwitchOutfitMember<kNamedSwitchToPreviousPickerMember>)),
-        EquipmentPatch({steam104::switchOutfitMemberNextSite, steam104::switchToNextPickerMember},
+        EquipmentPatch({Binding::switchOutfitMemberNextSite, Binding::switchToNextPickerMember},
                        reinterpret_cast<const void*>(SwitchOutfitMember<kNamedSwitchToNextPickerMember>)),
-        EquipmentPatch({steam104::setupStatusRowSite, steam104::setupStatusRow}, reinterpret_cast<const void*>(SetupStatusRow)),
-        EquipmentPatch({steam104::setupExpandedStatusRowSite, steam104::setupExpandedStatusRow}, reinterpret_cast<const void*>(SetupExpandedStatusRow)),
-        EquipmentPatch({steam104::refreshCharacterSelectorSite, steam104::refreshCharacterSelector},
+        EquipmentPatch({Binding::setupStatusRowSite, Binding::setupStatusRow}, reinterpret_cast<const void*>(SetupStatusRow)),
+        EquipmentPatch({Binding::setupExpandedStatusRowSite, Binding::setupExpandedStatusRow}, reinterpret_cast<const void*>(SetupExpandedStatusRow)),
+        EquipmentPatch({Binding::refreshCharacterSelectorSite, Binding::refreshCharacterSelector},
                        reinterpret_cast<const void*>(RefreshCharacterSelectorAttributes)),
     };
     const CallbackPatch callbacks[] = {
-        {steam104::equipmentKeyDownSlot, At<void*>(steam104::equipmentKeyDown),
+        {Binding::equipmentKeyDownSlot, At<void*>(Binding::equipmentKeyDown),
          reinterpret_cast<const void*>(EquipmentKeyDown)},
     };
     return InstallCheckedCalls(patches, callbacks);
@@ -9207,7 +10143,7 @@ bool InstallFitsPreview104() {
 template<std::size_t count>
 bool InstallCheckedCalls(Patch (&patches)[count]) {
     for (const auto& patch : patches) {
-        if (std::memcmp(At<const void*>(patch.rva), patch.expected, sizeof(patch.expected))) return false;
+        if (std::memcmp(At<const void*>(patch.site), patch.expected, sizeof(patch.expected))) return false;
     }
     auto* stubs = AllocateNearGame();
     if (!stubs) return false;
@@ -9218,7 +10154,7 @@ bool InstallCheckedCalls(Patch (&patches)[count]) {
         std::memcpy(stub, jump, sizeof(jump));
         std::memcpy(stub + sizeof(jump), &patch.handler, sizeof(patch.handler));
         const auto relative = static_cast<std::int32_t>(
-            reinterpret_cast<std::intptr_t>(stub) - (At<std::intptr_t>(patch.rva) + 5));
+            reinterpret_cast<std::intptr_t>(stub) - (At<std::intptr_t>(patch.site) + 5));
         patch.replacement[0] = 0xe8;
         std::memcpy(patch.replacement + 1, &relative, sizeof(relative));
     }
@@ -9230,10 +10166,10 @@ bool InstallCheckedCalls(Patch (&patches)[count]) {
     FlushInstructionCache(GetCurrentProcess(), stubs, 16 * std::size(patches));
     for (std::size_t i = 0; i < std::size(patches); ++i) {
         const auto& patch = patches[i];
-        if (WriteBytes(patch.rva, patch.replacement, sizeof(patch.replacement))) continue;
+        if (WriteBytes(patch.site, patch.replacement, sizeof(patch.replacement))) continue;
         while (i) {
             const auto& previous = patches[--i];
-            WriteBytes(previous.rva, previous.expected, sizeof(previous.expected));
+            WriteBytes(previous.site, previous.expected, sizeof(previous.expected));
         }
         VirtualFree(stubs, 0, MEM_RELEASE);
         return false;
@@ -9249,7 +10185,7 @@ RebirthBuild DetectRebirthBuild() {
     case rebirth_addr::Build::Epic_1_005: return RebirthBuild::Epic105;
     default: break;
     }
-        const auto* dos = ImageAt<const IMAGE_DOS_HEADER*>(0);
+    const auto* dos = ImageAt<const IMAGE_DOS_HEADER*>(0);
     if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0) {
         return RebirthBuild::Unsupported;
     }
@@ -9263,6 +10199,7 @@ RebirthBuild DetectRebirthBuild() {
     return RebirthBuild::Unsupported;
 }
 
+bool InstallRebirth104();
 bool InstallRebirth105();
 
 bool Install() {
@@ -9281,62 +10218,66 @@ bool Install() {
     }
 
     game = reinterpret_cast<std::byte*>(GetModuleHandleW(nullptr));
-    switch (DetectRebirthBuild()) {
-    case RebirthBuild::Steam105:
-        modular_outfit::Available();
-        return InstallRebirth105();
-    case RebirthBuild::Epic105:
-        Log("Rebirth Epic Games Store 1.005 detected.\r\n");
-        modular_outfit::Available();
-        try {
-            if (BindAddressMap(Log)) return InstallRebirth105();
-        } catch (const MissingEpicBinding&) {
-            // MapRva already identified the missing binding in the log.
-        }
-        Log("Address map check failed. retroFITS is inactive.\r\n");
-        return false;
-    case RebirthBuild::Steam104: {
-        modular_outfit::Available();
-        if (VerifyEquipmentCalls(kEquipment104)) {
-            equipmentRuntime = &kEquipment104;
-            Log("Rebirth 1.004 equipment category and picker calls verified.\r\n");
-        } else {
-            Log("Rebirth 1.004 equipment call verification failed.\r\n");
-        }
-        if (*At<const void**>(kEquipment104.measureCategorySlot) ==
-            At<const void*>(kEquipment104.measureCategory)) {
-            Log("Rebirth 1.004 category measurement callback verified.\r\n");
-        } else {
-            Log("Rebirth 1.004 category measurement callback verification failed.\r\n");
-        }
-        if (!InstallNativeOutfitMount<mesh_compatibility::Target::Rebirth104>()) {
-            Log("Rebirth Steam 1.004 detected. End/Mods mount hook unavailable.\r\n");
-            return false;
-        }
-        Log("Rebirth Steam 1.004 detected. End/Mods outfit mount hook installed.\r\n");
-        if (equipmentRuntime == &kEquipment104) {
-            ResolveEquipmentCallbacksBeforePatching();
-            ResolveVerifiedCalls104BeforePatching();
-        }
-        const bool picker = InstallFitsPreview104();
-        fitsEquip104Installed = picker && InstallFitsEquip104();
-        if (fitsEquip104Installed) {
-            Log(InstallSharedBattleHooks104() ? "Rebirth 1.004 battle and spell hooks installed.\r\n"
-                                              : "Rebirth 1.004 battle and spell hook verification failed.\r\n");
-            Log(InstallShopHooks104() ? "Rebirth 1.004 FIT shop hooks installed.\r\n"
-                                     : "Rebirth 1.004 FIT shop hook verification failed.\r\n");
-            Log(InstallChangingRoomHooks104() ? "Rebirth 1.004 changing-room hooks installed.\r\n"
-                                             : "Rebirth 1.004 changing-room hook verification failed.\r\n");
-        }
-        Log(fitsEquip104Installed ? "Rebirth 1.004 FITS equip and save hooks enabled.\r\n" :
-            picker ? "Rebirth 1.004 FITS preview enabled.\r\n" : "Rebirth 1.004 FITS picker unavailable.\r\n");
-        return true;
-    }
-    default:
+    const auto build = DetectRebirthBuild();
+    if (build == RebirthBuild::Unsupported) {
         Log("Unsupported Rebirth executable. Outfits is inactive.\r\n");
         return false;
     }
+    if (build == RebirthBuild::Epic105) {
+        Log("Rebirth Epic Games Store 1.005 detected.\r\n");
+    }
+
+    const bool legacy = build == RebirthBuild::Steam104;
+    const auto layout = legacy ? RuntimeLayout::Rebirth104 : RuntimeLayout::Rebirth105;
+    try {
+        if (BindAddressMap(layout, Log)) {
+            modular_outfit::Available();
+            return legacy ? InstallRebirth104() : InstallRebirth105();
+        }
+    } catch (const MissingBinding&) {
+        // The resolver logged the missing binding.
+    }
+    Log("Address map check failed. retroFITS is inactive.\r\n");
+    return false;
 }
+
+bool InstallRebirth104() {
+    if (VerifyEquipmentCalls(kEquipment)) {
+        legacyRuntime = true;
+        Log("Rebirth 1.004 equipment category and picker calls verified.\r\n");
+    } else {
+        Log("Rebirth 1.004 equipment call verification failed.\r\n");
+    }
+    if (*At<const void**>(kEquipment.measureCategorySlot) ==
+        At<const void*>(kEquipment.measureCategory)) {
+        Log("Rebirth 1.004 category measurement callback verified.\r\n");
+    } else {
+        Log("Rebirth 1.004 category measurement callback verification failed.\r\n");
+    }
+    if (legacyRuntime) {
+        ResolveEquipmentCallbacksBeforePatching();
+        ResolveVerifiedCalls104BeforePatching();
+    }
+    if (!InstallNativeOutfitMount<mesh_compatibility::Target::Rebirth104>()) {
+        Log("Rebirth Steam 1.004 detected. End/Mods mount hook unavailable.\r\n");
+        return false;
+    }
+    Log("Rebirth Steam 1.004 detected. End/Mods outfit mount hook installed.\r\n");
+    const bool picker = InstallFitsPreview104();
+    fitsEquip104Installed = picker && InstallFitsEquip104();
+    if (fitsEquip104Installed) {
+        Log(InstallSharedBattleHooks104() ? "Rebirth 1.004 battle and spell hooks installed.\r\n"
+                                          : "Rebirth 1.004 battle and spell hook verification failed.\r\n");
+        Log(InstallShopHooks104() ? "Rebirth 1.004 FIT shop hooks installed.\r\n"
+                                 : "Rebirth 1.004 FIT shop hook verification failed.\r\n");
+        Log(InstallChangingRoomHooks104() ? "Rebirth 1.004 changing-room hooks installed.\r\n"
+                                         : "Rebirth 1.004 changing-room hook verification failed.\r\n");
+    }
+    Log(fitsEquip104Installed ? "Rebirth 1.004 FITS equip and save hooks enabled.\r\n" :
+        picker ? "Rebirth 1.004 FITS preview enabled.\r\n" : "Rebirth 1.004 FITS picker unavailable.\r\n");
+    return true;
+}
+
 
 bool InstallRebirth105() {
     // Resolve the original call paths before installing any equipment hooks.
@@ -9424,157 +10365,79 @@ bool InstallRebirth105() {
     ResolveEquipmentCallbacksBeforePatching();
     ResolveChangingRoomCallbacksBeforePatching();
     Patch patches[] = {
-        {steam105::mountLooseStockOutfitSite, {0xE8,0xAA,0xF2,0xFF,0xFF}, {}, reinterpret_cast<const void*>(MountLooseStockOutfit)},
-        {steam105::setEquipmentManualTextSite, {0xE8,0x71,0xDB,0x89,0xFD}, {}, reinterpret_cast<const void*>(SetEquipmentManualText)},
-        {steam105::identifyPickupArtworkSite, {0xE8,0x8E,0x46,0x68,0xFF}, {}, reinterpret_cast<const void*>(IdentifyPickupArtwork)},
-        {steam105::setPickupArtworkSite, {0xE8,0xE9,0x49,0x68,0xFF}, {}, reinterpret_cast<const void*>(SetPickupArtwork)},
-        {steam105::commitChestWithOutfitNotificationSite, {0xE8,0xAB,0x04,0x2E,0x00}, {}, reinterpret_cast<const void*>(CommitChestWithOutfitNotification)},
-        {steam105::commitQuestWithOutfitNotificationSite, {0xE8,0x46,0xC1,0xFF,0xFF}, {}, reinterpret_cast<const void*>(CommitQuestWithOutfitNotification)},
-        {steam105::buildShopProductsSite, {0xE8,0xEC,0xA1,0xFF,0xFF}, {}, reinterpret_cast<const void*>(BuildShopProducts)},
-        {steam105::appendFitsToShopProductsSite, {0xE8,0x6A,0x2F,0x1F,0xFD}, {}, reinterpret_cast<const void*>(AppendFitsToShopProducts)},
-        {steam105::sortShopProductsForDisplaySite, {0xE8,0x2D,0xEE,0x1D,0xFD}, {}, reinterpret_cast<const void*>(SortShopProductsForDisplay)},
-        {steam105::shopProductIconSite, {0xE8,0x85,0x0A,0x00,0x00}, {}, reinterpret_cast<const void*>(ShopProductIcon)},
-        {steam105::shopProductIconSite2, {0xE8,0x08,0x04,0x00,0x00}, {}, reinterpret_cast<const void*>(ShopProductIcon)},
-        {steam105::renderShopProductDetailsSite, {0xE8,0x0D,0x89,0x01,0x00}, {}, reinterpret_cast<const void*>(RenderShopProductDetails)},
-        {steam105::formatShopBuyConfirmationSite, {0xE8,0xE4,0x2B,0x63,0x00}, {}, reinterpret_cast<const void*>(FormatShopBuyConfirmation)},
-        {steam105::shopCanAffordProductSite, {0xE8,0x9E,0x53,0xFF,0xFF}, {}, reinterpret_cast<const void*>(ShopCanAffordProduct)},
-        {steam105::shopCanAffordProductSite2, {0xE8,0xD4,0x4D,0xFF,0xFF}, {}, reinterpret_cast<const void*>(ShopCanAffordProduct)},
-        {steam105::shopCanAffordProductSite3, {0xE8,0x07,0x20,0xFF,0xFF}, {}, reinterpret_cast<const void*>(ShopCanAffordProduct)},
-        {steam105::saveWithShopOwnershipSite, {0xE8,0x53,0x04,0x00,0x00}, {}, reinterpret_cast<const void*>(SaveWithShopOwnership)},
-        {steam105::loadWithShopOwnershipSite, {0xE8,0xEE,0x08,0x00,0x00}, {}, reinterpret_cast<const void*>(LoadWithShopOwnership)},
-        {steam105::applyBattleApWithFitsSite, {0xE8,0xA3,0x02,0x00,0x00}, {}, reinterpret_cast<const void*>(ApplyBattleApWithFits)},
-        {steam105::collectBattleStartEffectsWithFitsSite, {0xE8,0x0E,0xD4,0x81,0x00}, {}, reinterpret_cast<const void*>(CollectBattleStartEffectsWithFits)},
-        {steam105::buildMainMenuSpellsWithFitsSite, {0xE8,0x68,0x28,0x7C,0x00}, {}, reinterpret_cast<const void*>(BuildMainMenuSpellsWithFits)},
-        {steam105::collectAbilitiesWithFitMateriaSite, {0xE8,0x72,0xBD,0x06,0x00}, {}, reinterpret_cast<const void*>(CollectAbilitiesWithFitMateria)},
-        {steam105::collectStatsWithFitMateriaSite, {0xE8,0xBB,0x94,0xAA,0x00}, {}, reinterpret_cast<const void*>(CollectStatsWithFitMateria)},
-        {steam105::calculateCharacterStatsWithFitsSite, {0xE8,0x23,0x56,0xBD,0xFF}, {}, reinterpret_cast<const void*>(CalculateCharacterStatsWithFits)},
-        {steam105::mergeFitDerivedStatsSite, {0xE8,0xED,0x0A,0x00,0x00}, {}, reinterpret_cast<const void*>(MergeFitDerivedStats)},
-        {steam105::openNewGameOptionsSite, {0xE8,0x3A,0x1F,0x00,0x00}, {}, reinterpret_cast<const void*>(OpenNewGameOptions)},
-        EquipmentPatch({steam105::refreshCharacterSelectorSite, steam105::refreshCharacterSelector},
+        EquipmentPatch({Binding::mountLooseStockOutfitSite, Binding::mountLooseStockOutfit}, reinterpret_cast<const void*>(MountLooseStockOutfit)),
+        EquipmentPatch({Binding::setEquipmentManualTextSite, Binding::setEquipmentManualLabel}, reinterpret_cast<const void*>(SetEquipmentManualText)),
+        EquipmentPatch({Binding::identifyPickupArtworkSite, Binding::makeSoftObjectPath}, reinterpret_cast<const void*>(IdentifyPickupArtwork)),
+        EquipmentPatch({Binding::setPickupArtworkSite, Binding::setBillboardSoftImage}, reinterpret_cast<const void*>(SetPickupArtwork)),
+        EquipmentPatch({Binding::commitChestWithOutfitNotificationSite, Binding::commitChest}, reinterpret_cast<const void*>(CommitChestWithOutfitNotification)),
+        EquipmentPatch({Binding::commitQuestWithOutfitNotificationSite, Binding::commitQuest}, reinterpret_cast<const void*>(CommitQuestWithOutfitNotification)),
+        EquipmentPatch({Binding::buildShopProductsSite, Binding::buildShopProducts}, reinterpret_cast<const void*>(BuildShopProducts)),
+        EquipmentPatch({Binding::appendFitsToShopProductsSite, Binding::reserveShopProductNames}, reinterpret_cast<const void*>(AppendFitsToShopProducts)),
+        EquipmentPatch({Binding::sortShopProductsForDisplaySite, Binding::equipmentSetItemCount}, reinterpret_cast<const void*>(SortShopProductsForDisplay)),
+        EquipmentPatch({Binding::shopProductIconSite, Binding::getShopProductIcon}, reinterpret_cast<const void*>(ShopProductIcon)),
+        EquipmentPatch({Binding::shopProductIconSite2, Binding::getShopProductIcon}, reinterpret_cast<const void*>(ShopProductIcon)),
+        EquipmentPatch({Binding::renderShopProductDetailsSite, Binding::showShopProductDetails}, reinterpret_cast<const void*>(RenderShopProductDetails)),
+        EquipmentPatch({Binding::formatShopBuyConfirmationSite, Binding::formatShopBuyConfirmation}, reinterpret_cast<const void*>(FormatShopBuyConfirmation)),
+        EquipmentPatch({Binding::shopCanAffordProductSite, Binding::checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
+        EquipmentPatch({Binding::shopCanAffordProductSite2, Binding::checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
+        EquipmentPatch({Binding::shopCanAffordProductSite3, Binding::checkShopProductStock}, reinterpret_cast<const void*>(ShopCanAffordProduct)),
+        EquipmentPatch({Binding::saveWithShopOwnershipSite, Binding::writeSave}, reinterpret_cast<const void*>(SaveWithShopOwnership)),
+        EquipmentPatch({Binding::loadWithShopOwnershipSite, Binding::readSave}, reinterpret_cast<const void*>(LoadWithShopOwnership)),
+        EquipmentPatch({Binding::applyBattleApWithFitsSite, Binding::applyBattleAp}, reinterpret_cast<const void*>(ApplyBattleApWithFits)),
+        EquipmentPatch({Binding::collectBattleStartEffectsWithFitsSite, Binding::collectBattleStartEffects}, reinterpret_cast<const void*>(CollectBattleStartEffectsWithFits)),
+        EquipmentPatch({Binding::buildMainMenuSpellsWithFitsSite, Binding::buildMainMenuSpells}, reinterpret_cast<const void*>(BuildMainMenuSpellsWithFits)),
+        EquipmentPatch({Binding::collectAbilitiesWithFitMateriaSite, Binding::collectNativeAbilities}, reinterpret_cast<const void*>(CollectAbilitiesWithFitMateria)),
+        EquipmentPatch({Binding::collectStatsWithFitMateriaSite, Binding::mergeArmorStats}, reinterpret_cast<const void*>(CollectStatsWithFitMateria)),
+        EquipmentPatch({Binding::calculateCharacterStatsWithFitsSite, Binding::calculateCharacterStats}, reinterpret_cast<const void*>(CalculateCharacterStatsWithFits)),
+        EquipmentPatch({Binding::mergeFitDerivedStatsSite, Binding::mergeDerivedStats}, reinterpret_cast<const void*>(MergeFitDerivedStats)),
+        EquipmentPatch({Binding::openNewGameOptionsSite, Binding::openNewGameOptions}, reinterpret_cast<const void*>(OpenNewGameOptions)),
+        EquipmentPatch({Binding::refreshCharacterSelectorSite, Binding::refreshCharacterSelector},
                         reinterpret_cast<const void*>(RefreshCharacterSelectorAttributes)),
-        EquipmentPatch(kEquipment105.setupCategory, reinterpret_cast<const void*>(SetupCategory)),
-        EquipmentPatch(kEquipment105.selectCategory, reinterpret_cast<const void*>(SelectCategory)),
-        EquipmentPatch(kEquipment105.pressCategory, reinterpret_cast<const void*>(PressCategory)),
-        EquipmentPatch(kEquipment105.refreshCategories, reinterpret_cast<const void*>(RefreshCategories)),
-        {steam105::closeConfirmedMessageSite, {0xE8,0x82,0xFC,0xFF,0xFF}, {}, reinterpret_cast<const void*>(CloseConfirmedMessage)},
-        {steam105::setupStatusRowSite, {0xE8,0xB7,0x00,0x00,0x00}, {}, reinterpret_cast<const void*>(SetupStatusRow)},
-        {steam105::setupExpandedStatusRowSite, {0xE8,0x5C,0x9F,0x99,0xFF}, {}, reinterpret_cast<const void*>(SetupExpandedStatusRow)},
-        EquipmentPatch(kEquipment105.setupPicker, reinterpret_cast<const void*>(SetupEquipmentPickerRow)),
-        EquipmentPatch(kEquipment105.selectPicker, reinterpret_cast<const void*>(SelectEquipmentPickerRow)),
-        EquipmentPatch(kEquipment105.pressPicker, reinterpret_cast<const void*>(PressEquipmentPickerRow)),
-        {steam105::backOutfitListSite, {0xE8,0x04,0x72,0xDB,0x01}, {}, reinterpret_cast<const void*>(BackOutfitList)},
-        {steam105::switchOutfitMemberSite, {0xE8,0x5E,0xF6,0xDA,0x01}, {}, reinterpret_cast<const void*>(SwitchOutfitMember<kNamedSwitchToPreviousPickerMember>)},
-        {steam105::switchOutfitMemberSite2, {0xE8,0xEB,0xF5,0xDA,0x01}, {}, reinterpret_cast<const void*>(SwitchOutfitMember<kNamedSwitchToNextPickerMember>)},
-        {steam105::tickMenuPreviewSite, {0xE8,0xF2,0xA8,0x39,0x00}, {}, reinterpret_cast<const void*>(TickMenuPreview)},
-        {steam105::spawnPartyActorSite, {0xE8,0x38,0xB8,0x37,0x00}, {}, reinterpret_cast<const void*>(SpawnPartyActor)},
-        {steam105::tickFieldOutfitJobSite, {0xE8,0xB5,0x00,0x00,0x00}, {}, reinterpret_cast<const void*>(TickFieldOutfitJob)},
-        {steam105::tickFieldOutfitJobSite2, {0xE8,0x19,0x00,0x00,0x00}, {}, reinterpret_cast<const void*>(TickFieldOutfitJob)},
-        {steam105::classifyFieldOutfitChangeSite, {0xE8,0xDE,0x0B,0x00,0x00}, {}, reinterpret_cast<const void*>(ClassifyFieldOutfitChange)},
-        {steam105::fieldOutfitRebuildComparisonSite, {0xE8,0x45,0xF1,0x81,0xFF}, {}, reinterpret_cast<const void*>(FieldOutfitRebuildComparison)},
-        {steam105::buildChangingRoomSite, {0xE8,0x78,0x92,0x95,0xFF}, {}, reinterpret_cast<const void*>(BuildChangingRoom)},
-        {steam105::appendChangingRoomOutfitsSite, {0xE8,0x0E,0xE1,0x2F,0xFD}, {}, reinterpret_cast<const void*>(AppendChangingRoomOutfits)},
-        {steam105::focusChangingRoomOutfitSite, {0xE8,0xF5,0x45,0xA5,0xFD}, {}, reinterpret_cast<const void*>(FocusChangingRoomOutfit)},
-        {steam105::setupChangingRoomOutfitSite, {0xE8,0x7C,0x90,0x95,0xFF}, {}, reinterpret_cast<const void*>(SetupChangingRoomOutfit)},
-        {steam105::highlightChangingRoomOutfitSite, {0xE8,0x84,0x8D,0x95,0xFF}, {}, reinterpret_cast<const void*>(HighlightChangingRoomOutfit)},
-        {steam105::pressChangingRoomOutfitSite, {0xE8,0x34,0x8B,0x95,0xFF}, {}, reinterpret_cast<const void*>(PressChangingRoomOutfit)},
-        {steam105::commitChangingRoomVariantSite, {0xE8,0x4C,0x59,0x7D,0x00}, {}, reinterpret_cast<const void*>(CommitChangingRoomVariant)},
-        {steam105::canPressChangingRoomOutfitSite, {0xE8,0x6E,0x70,0xFF,0xFF}, {}, reinterpret_cast<const void*>(CanPressChangingRoomOutfit)},
-        {steam105::updateFieldAfterChangingRoomSite, {0xE8,0x72,0x06,0x65,0xFE}, {}, reinterpret_cast<const void*>(UpdateFieldAfterChangingRoom)},
-        {steam105::pumpGameMessagesSite, {0xE8,0xE6,0x0D,0x8E,0x00}, {}, reinterpret_cast<const void*>(PumpGameMessages)},
+        EquipmentPatch(kEquipment.setupCategory, reinterpret_cast<const void*>(SetupCategory)),
+        EquipmentPatch(kEquipment.selectCategory, reinterpret_cast<const void*>(SelectCategory)),
+        EquipmentPatch(kEquipment.pressCategory, reinterpret_cast<const void*>(PressCategory)),
+        EquipmentPatch(kEquipment.refreshCategories, reinterpret_cast<const void*>(RefreshCategories)),
+        EquipmentPatch({Binding::closeConfirmedMessageSite, Binding::closeMessagePanel}, reinterpret_cast<const void*>(CloseConfirmedMessage)),
+        EquipmentPatch({Binding::setupStatusRowSite, Binding::setupStatusRow}, reinterpret_cast<const void*>(SetupStatusRow)),
+        EquipmentPatch({Binding::setupExpandedStatusRowSite, Binding::setupExpandedStatusRow}, reinterpret_cast<const void*>(SetupExpandedStatusRow)),
+        EquipmentPatch(kEquipment.setupPicker, reinterpret_cast<const void*>(SetupEquipmentPickerRow)),
+        EquipmentPatch(kEquipment.selectPicker, reinterpret_cast<const void*>(SelectEquipmentPickerRow)),
+        EquipmentPatch(kEquipment.pressPicker, reinterpret_cast<const void*>(PressEquipmentPickerRow)),
+        EquipmentPatch({Binding::backOutfitListSite, Binding::closeEquipmentPicker}, reinterpret_cast<const void*>(BackOutfitList)),
+        EquipmentPatch({Binding::switchOutfitMemberSite, Binding::switchToPreviousPickerMember}, reinterpret_cast<const void*>(SwitchOutfitMember<kNamedSwitchToPreviousPickerMember>)),
+        EquipmentPatch({Binding::switchOutfitMemberSite2, Binding::switchToNextPickerMember}, reinterpret_cast<const void*>(SwitchOutfitMember<kNamedSwitchToNextPickerMember>)),
+        EquipmentPatch({Binding::tickMenuPreviewSite, Binding::tickMenuPreview}, reinterpret_cast<const void*>(TickMenuPreview)),
+        EquipmentPatch({Binding::spawnPartyActorSite, Binding::spawnPartyActor}, reinterpret_cast<const void*>(SpawnPartyActor)),
+        EquipmentPatch({Binding::tickFieldOutfitJobSite, Binding::tickFieldOutfitJob}, reinterpret_cast<const void*>(TickFieldOutfitJob)),
+        EquipmentPatch({Binding::tickFieldOutfitJobSite2, Binding::tickFieldOutfitJob}, reinterpret_cast<const void*>(TickFieldOutfitJob)),
+        EquipmentPatch({Binding::classifyFieldOutfitChangeSite, Binding::classifyFieldOutfitChange}, reinterpret_cast<const void*>(ClassifyFieldOutfitChange)),
+        EquipmentPatch({Binding::fieldOutfitRebuildComparisonSite, Binding::getFieldPlayer}, reinterpret_cast<const void*>(FieldOutfitRebuildComparison)),
+        EquipmentPatch({Binding::buildChangingRoomSite, Binding::buildChangingRoom}, reinterpret_cast<const void*>(BuildChangingRoom)),
+        EquipmentPatch({Binding::appendChangingRoomOutfitsSite, Binding::findNamedPanel}, reinterpret_cast<const void*>(AppendChangingRoomOutfits)),
+        EquipmentPatch({Binding::focusChangingRoomOutfitSite, Binding::selectListItem}, reinterpret_cast<const void*>(FocusChangingRoomOutfit)),
+        EquipmentPatch({Binding::setupChangingRoomOutfitSite, Binding::setupChangingRoomRow}, reinterpret_cast<const void*>(SetupChangingRoomOutfit)),
+        EquipmentPatch({Binding::highlightChangingRoomOutfitSite, Binding::highlightChangingRoomRow}, reinterpret_cast<const void*>(HighlightChangingRoomOutfit)),
+        EquipmentPatch({Binding::pressChangingRoomOutfitSite, Binding::pressChangingRoomOutfit}, reinterpret_cast<const void*>(PressChangingRoomOutfit)),
+        EquipmentPatch({Binding::commitChangingRoomVariantSite, Binding::setCostumeVariant}, reinterpret_cast<const void*>(CommitChangingRoomVariant)),
+        EquipmentPatch({Binding::canPressChangingRoomOutfitSite, Binding::testChangingRoomOutfit}, reinterpret_cast<const void*>(CanPressChangingRoomOutfit)),
+        EquipmentPatch({Binding::updateFieldAfterChangingRoomSite, Binding::requestFieldUpdate}, reinterpret_cast<const void*>(UpdateFieldAfterChangingRoom)),
+        EquipmentPatch({Binding::pumpGameMessagesSite, Binding::flushOutfitPackageLoads}, reinterpret_cast<const void*>(PumpGameMessages)),
     };
     const CallbackPatch callbacks[] = {
-        {steam105::equipmentKeyDownSlot, reinterpret_cast<void*>(ResolveNamedCall<void*(*)(void*, void*, void*, void*), kNamedEquipmentKeyDown>()), reinterpret_cast<const void*>(EquipmentKeyDown)},
-        {kEquipment105.measureCategorySlot, At<void*>(kEquipment105.measureCategory),
+        {Binding::equipmentKeyDownSlot, reinterpret_cast<void*>(ResolveNamedCall<void*(*)(void*, void*, void*, void*), kNamedEquipmentKeyDown>()), reinterpret_cast<const void*>(EquipmentKeyDown)},
+        {kEquipment.measureCategorySlot, At<void*>(kEquipment.measureCategory),
          reinterpret_cast<const void*>(MeasureCategory)},
-        {steam105::shopSetQuantitySlot, reinterpret_cast<void*>(ResolveNamedCall<int(*)(void*, int, int, int, bool), kNamedSetShopPurchaseQuantity>()), reinterpret_cast<const void*>(SetShopPurchaseQuantity)},
-        {steam105::shopCheckAffordabilitySlot, reinterpret_cast<void*>(ResolveNamedCall<bool(*)(void*, int), kNamedShopCheckAffordability>()), reinterpret_cast<const void*>(ShopCanAffordProduct)},
-        {steam105::shopCommitPurchaseSlot, reinterpret_cast<void*>(ResolveNamedCall<void(*)(void*, int, int), kNamedCommitShopPurchase>()), reinterpret_cast<const void*>(CommitShopPurchase)},
-    };
-    for (const auto& callback : callbacks) {
-        if (*At<const void**>(callback.slot) != callback.expected) {
-            Log("Native menu callback differs. retroFITS is inactive.\r\n");
-            return false;
-        }
-    }
-
-    for (auto& patch : patches) {
-        // Compare call targets, not rel32 bytes: on Epic a call and its target can move apart.
-        // On Steam this is the same check as the bytes. Keep the running bytes for rollback.
-        std::int32_t expected;
-        std::int32_t running;
-        std::memcpy(&expected, patch.expected + 1, sizeof(expected));
-        std::memcpy(&running, At<const std::uint8_t*>(patch.rva) + 1, sizeof(running));
-        const auto steamTarget = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(patch.rva + 5) + expected);
-        if (*At<const std::uint8_t*>(patch.rva) != patch.expected[0] ||
-            At<std::uintptr_t>(patch.rva) + 5 + running != At<std::uintptr_t>(steamTarget)) {
-            Log("Equipment instructions differ. Outfits is inactive.\r\n");
-            return false;
-        }
-        std::memcpy(patch.expected, At<const void*>(patch.rva), sizeof(patch.expected));
-    }
-
-    auto* stubs = AllocateNearGame();
-    if (!stubs) {
-        Log("Could not allocate equipment call stubs. Outfits is inactive.\r\n");
-        return false;
-    }
-
-    const auto originalTarget = [](std::size_t site) {
-        std::int32_t displacement;
-        std::memcpy(&displacement, At<const std::uint8_t*>(site) + 1, sizeof(displacement));
-        return At<std::uintptr_t>(site) + 5 + displacement;
+        {Binding::shopSetQuantitySlot, reinterpret_cast<void*>(ResolveNamedCall<int(*)(void*, int, int, int, bool), kNamedSetShopPurchaseQuantity>()), reinterpret_cast<const void*>(SetShopPurchaseQuantity)},
+        {Binding::shopCheckAffordabilitySlot, reinterpret_cast<void*>(ResolveNamedCall<bool(*)(void*, int), kNamedShopCheckAffordability>()), reinterpret_cast<const void*>(ShopCanAffordProduct)},
+        {Binding::shopCommitPurchaseSlot, reinterpret_cast<void*>(ResolveNamedCall<void(*)(void*, int, int), kNamedCommitShopPurchase>()), reinterpret_cast<const void*>(CommitShopPurchase)},
     };
     custom_model_import::BindNativePackageFunctionsRebirth105(
-        reinterpret_cast<custom_model_import::MountPakFunction>(originalTarget(steam105::mountLooseStockOutfitSite)),
+        At<custom_model_import::MountPakFunction>(Binding::mountLooseStockOutfit),
         ResolveNamedCall<custom_model_import::LoadObjectFunction, kNamedLoadGameObject>());
-    originalBattleAp = reinterpret_cast<BattleApFunction>(originalTarget(steam105::applyBattleApWithFitsSite));
-
-    std::size_t offset = 0;
-    for (auto& patch : patches) {
-        // jmp [rip+0] keeps arguments and the game's return address intact.
-        constexpr std::uint8_t jump[] = {0xFF, 0x25, 0, 0, 0, 0};
-        auto* stub = stubs + offset;
-        std::memcpy(stub, jump, sizeof(jump));
-        std::memcpy(stub + sizeof(jump), &patch.handler, sizeof(patch.handler));
-        const auto delta = static_cast<std::int32_t>(
-            reinterpret_cast<std::intptr_t>(stub) -
-            (At<std::intptr_t>(patch.rva) + 5));
-        patch.replacement[0] = 0xE8;
-        std::memcpy(patch.replacement + 1, &delta, sizeof(delta));
-        offset += 16;
-    }
-
-    DWORD protection;
-    if (!VirtualProtect(stubs, 4096, PAGE_EXECUTE_READ, &protection)) {
-        VirtualFree(stubs, 0, MEM_RELEASE);
+    originalBattleAp = At<BattleApFunction>(Binding::applyBattleAp);
+    if (!InstallCheckedCalls(patches, callbacks)) {
+        Log("Could not install verified game hooks. retroFITS is inactive.\r\n");
         return false;
-    }
-    FlushInstructionCache(GetCurrentProcess(), stubs, offset);
-
-    for (std::size_t i = 0; i < ARRAYSIZE(callbacks); ++i) {
-        const auto& callback = callbacks[i];
-        if (!WriteBytes(callback.slot, &callback.replacement, sizeof(callback.replacement))) {
-            while (i > 0) {
-                const auto& previous = callbacks[--i];
-                WriteBytes(previous.slot, &previous.expected, sizeof(previous.expected));
-            }
-            VirtualFree(stubs, 0, MEM_RELEASE);
-            return false;
-        }
-    }
-
-    for (std::size_t i = 0; i < ARRAYSIZE(patches); ++i) {
-        if (!WriteBytes(patches[i].rva, patches[i].replacement, sizeof(patches[i].replacement))) {
-            while (i > 0) {
-                --i;
-                WriteBytes(patches[i].rva, patches[i].expected, sizeof(patches[i].expected));
-            }
-            for (const auto& callback : callbacks) {
-                WriteBytes(callback.slot, &callback.expected, sizeof(callback.expected));
-            }
-            Log("Could not install native menu changes. retroFITS is inactive.\r\n");
-            return false;
-        }
     }
     if (!InstallNativeOutfitMount<mesh_compatibility::Target::Rebirth105>()) {
         Log("Native End/Mods mount hook unavailable; legacy outfits there will be skipped\r\n");

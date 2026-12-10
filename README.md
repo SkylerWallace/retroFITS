@@ -25,6 +25,8 @@ See the [installation and troubleshooting guide](docs/Install.txt) for updates, 
 
 ## Features
 
+With a compatible weapon skin pack installed, open a character's **Weapon** list in **Materia & Equipment** and choose **Weapon Appearance**. Highlight a skin to see the weapon rotate in the 3D menu scene. Confirm to use it or choose **Match Equipped Weapon** to follow the equipped weapon again. [Weapon skin pack format](docs/OutfitMetadata.md#weapon-skins)
+
 Highlight a FIT to see its description, AP progression, and any stat changes, Materia, or passives in **FITS Info**. Scroll longer descriptions with the right stick, Page Up and Page Down, or the mouse wheel over the panel. The Attributes panel previews stat changes in the game's comparison colors. Use the **Enable Modifiers** or **Disable Modifiers** prompt while FITS is focused to control outfit effects for that character. Saving the game records each character's setting with that save.
 
 <img src="docs/screenshots/fits-menu.png" alt="The FITS outfit list and FITS Info panel" width="560">

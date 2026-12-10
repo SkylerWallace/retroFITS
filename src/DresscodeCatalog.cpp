@@ -424,11 +424,16 @@ void FindVariantFamilies(std::vector<Outfit>& outfits, std::size_t first) {
     }
 }
 
-void ReadEntries(Tagged& payload, std::vector<Outfit>& outfits) {
+void ReadEntries(Tagged& payload, Registrations& registrations) {
     bool auxiliary = false;
+    bool weapon = false;
+    std::vector<Outfit> entries;
     Properties(payload, [&](Tag tag, Tagged& value) {
         if (tag.name == "Mod Type") {
             auxiliary = true;
+            // Dresscode serializes its Weapon enum entry under this cooked name.
+            weapon = (tag.type == "ByteProperty" || tag.type == "EnumProperty") &&
+                tag.inner == "E_ModType" && value.Name() == "E_ModType::NewEnumerator2";
         }
         if (tag.name != "Character Data" || tag.type != "ArrayProperty" ||
             tag.inner != "StructProperty") {
@@ -438,17 +443,26 @@ void ReadEntries(Tagged& payload, std::vector<Outfit>& outfits) {
         Require(count <= 4096);
         const auto innerTag = ReadTag(value);
         Require(innerTag.type == "StructProperty");
-        const auto first = outfits.size();
+        const auto first = entries.size();
         for (std::uint32_t i = 0; i < count; ++i) {
             auto outfit = Entry(value);
             if (outfit.player != 0xff && (!outfit.meshPath.empty() || !outfit.actorPath.empty())) {
-                outfits.push_back(std::move(outfit));
+                entries.push_back(std::move(outfit));
             }
         }
-        FindVariantFamilies(outfits, first);
+        FindVariantFamilies(entries, first);
     });
-    if (auxiliary) {
-        outfits.clear();
+    if (weapon) {
+        for (auto& entry : entries) {
+            const auto name = TrimVariantName(entry.name);
+            if (!entry.meshPath.empty() && !name.empty()) {
+                registrations.weapons.push_back({entry.player, std::string(name), std::move(entry.meshPath),
+                                                  std::move(entry.description)});
+            }
+        }
+    } else if (!auxiliary) {
+        registrations.outfits.insert(registrations.outfits.end(), std::make_move_iterator(entries.begin()),
+                                     std::make_move_iterator(entries.end()));
     }
 }
 
@@ -479,7 +493,7 @@ void GroupPluginVariants(std::vector<Outfit>& outfits, std::string_view plugin) 
     }
 }
 
-std::vector<Outfit> Read(const std::vector<std::uint8_t>& package) {
+Registrations Read(const std::vector<std::uint8_t>& package) {
     constexpr std::uint64_t registrationClass = 0xbc84a4240bbde881;
     Cursor header{package, 24, package.size()};
     const auto namesOffset = header.Take<std::uint32_t>();
@@ -498,7 +512,7 @@ std::vector<Outfit> Read(const std::vector<std::uint8_t>& package) {
     const auto names = Names({package, namesOffset, std::size_t{namesOffset} + namesSize},
                              hashSize / 8 - 1);
     std::size_t offset = std::size_t{graph} + graphSize;
-    std::vector<Outfit> outfits;
+    Registrations registrations;
     for (std::size_t entry = exports; entry < bundles; entry += 72) {
         Cursor table{package, entry + 8, bundles};
         const auto length = table.Take<std::uint64_t>();
@@ -508,14 +522,11 @@ std::vector<Outfit> Read(const std::vector<std::uint8_t>& package) {
         const auto end = offset + static_cast<std::size_t>(length);
         if (type == registrationClass) {
             Tagged payload{{package, offset, end}, names};
-            std::vector<Outfit> entries;
-            ReadEntries(payload, entries);
-            outfits.insert(outfits.end(), std::make_move_iterator(entries.begin()),
-                           std::make_move_iterator(entries.end()));
+            ReadEntries(payload, registrations);
         }
         offset = end;
     }
-    return outfits;
+    return registrations;
 }
 
 void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe) {

@@ -30,6 +30,7 @@ constexpr unsigned modifierCharacterCount = 7;
 constexpr char modifierPrefix[] = "modifiers=";
 constexpr char apPrefix[] = "ap=";
 constexpr char equippedPrefix[] = "equipped=";
+constexpr char weaponPrefix[] = "weapon=";
 
 std::string Digest(const void* data, ULONG size) {
     std::array<unsigned char, 32> digest{};
@@ -162,7 +163,8 @@ void Reset() {
     readable = true;
 }
 
-std::set<std::string> Load(const std::byte* data, int size, std::wstring_view slot) {
+std::set<std::string> Load(const std::byte* data, int size, std::wstring_view slot,
+                           WeaponSkins& weaponSkins) {
     const std::lock_guard lock(ownershipMutex);
     owned.clear();
     outfitAp.clear();
@@ -177,6 +179,7 @@ std::set<std::string> Load(const std::byte* data, int size, std::wstring_view sl
         path = legacy;
     }
     std::set<std::string> equipped;
+    WeaponSkins weapons;
     if (fs::exists(path)) {
         if (fs::file_size(path) > 1024 * 1024) {
             throw std::runtime_error("FITS ownership file exceeds its maximum size");
@@ -188,6 +191,19 @@ std::set<std::string> Load(const std::byte* data, int size, std::wstring_view sl
         bool hasModifiers = false;
         std::string key;
         while (std::getline(input, key)) {
+            if (key.compare(0, sizeof(weaponPrefix) - 1, weaponPrefix) == 0) {
+                constexpr auto start = sizeof(weaponPrefix) - 1;
+                if (key.size() != start + 2 + 64 || key[start] < '0' ||
+                    key[start] >= '0' + static_cast<int>(weapons.size()) || key[start + 1] != '=') {
+                    throw std::runtime_error("Invalid equipped weapon skin character");
+                }
+                auto& skin = weapons[key[start] - '0'];
+                if (!skin.empty() || !IsKey(key.substr(start + 2))) {
+                    throw std::runtime_error("Invalid equipped weapon skin record");
+                }
+                skin = key.substr(start + 2);
+                continue;
+            }
             if (key.compare(0, sizeof(equippedPrefix) - 1, equippedPrefix) == 0) {
                 auto outfit = key.substr(sizeof(equippedPrefix) - 1);
                 if (!IsKey(outfit) || !equipped.insert(std::move(outfit)).second ||
@@ -234,11 +250,12 @@ std::set<std::string> Load(const std::byte* data, int size, std::wstring_view sl
         disabledModifiers = modifiers;
     }
     readable = true;
+    weaponSkins = std::move(weapons);
     return equipped;
 }
 
 void Save(const std::byte* data, int size, std::wstring_view slot,
-          const std::set<std::string>& equipped) {
+          const std::set<std::string>& equipped, const WeaponSkins& weaponSkins) {
     const std::lock_guard lock(ownershipMutex);
     if (!readable) {
         return;
@@ -248,7 +265,8 @@ void Save(const std::byte* data, int size, std::wstring_view slot,
         throw std::runtime_error("Unrecognized save format for FITS ownership");
     }
     const auto path = SlotSnapshot(legacy, slot);
-    if (owned.empty() && outfitAp.empty() && equipped.empty() && !disabledModifiers && !fs::exists(path) &&
+    const bool hasWeaponSkin = std::any_of(weaponSkins.begin(), weaponSkins.end(), IsKey);
+    if (owned.empty() && outfitAp.empty() && equipped.empty() && !disabledModifiers && !hasWeaponSkin && !fs::exists(path) &&
         (path == legacy || !fs::exists(legacy))) {
         return;
     }
@@ -261,6 +279,9 @@ void Save(const std::byte* data, int size, std::wstring_view slot,
     }
     for (const auto& key : equipped) {
         output << equippedPrefix << key << '\n';
+    }
+    for (std::size_t player = 0; player < weaponSkins.size(); ++player) {
+        if (IsKey(weaponSkins[player])) output << weaponPrefix << player << '=' << weaponSkins[player] << '\n';
     }
     if (disabledModifiers) {
         output << modifierPrefix << disabledModifiers << '\n';

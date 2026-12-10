@@ -49,9 +49,20 @@ struct Outfit {
     }
 };
 
-// Reads the cooked registration directly and never instantiates its
-// FF7RML-dependent Blueprint class. Weapon registrations yield no outfits.
-std::vector<Outfit> Read(const std::vector<std::uint8_t>& package);
+struct Weapon {
+    std::uint8_t player;
+    std::string name;
+    std::string meshPath;
+    std::string description;
+};
+
+struct Registrations {
+    std::vector<Outfit> outfits;
+    std::vector<Weapon> weapons;
+};
+
+// Read the cooked metadata without loading its FF7RML Blueprint class.
+Registrations Read(const std::vector<std::uint8_t>& package);
 // Group cooked registrations collected from one plugin before applying profile overrides.
 void GroupPluginVariants(std::vector<Outfit>& outfits, std::string_view plugin);
 void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe);

@@ -5,6 +5,7 @@
 
 #include "CustomModelImport.h"
 #include "ModContainers.h"
+#include "third_party/rebirth_addr/rebirth_addr.h"
 
 #include <algorithm>
 #include <array>
@@ -28,12 +29,12 @@ using OodleDecompress = std::int64_t(*)(const void*, std::int64_t, void*, std::i
 using mesh_compatibility::Target;
 
 template<class Function, std::size_t N>
-Function ResolveDecoder(std::size_t rva, const std::array<std::uint8_t, N>& signature) {
+Function CheckedFunction(std::uintptr_t entry, const std::array<std::uint8_t, N>& signature) {
     const auto* image = RebirthImage();
-    if (!image) {
+    if (!image || !entry) {
         return nullptr;
     }
-    const auto* address = image + rva;
+    const auto* address = reinterpret_cast<const std::uint8_t*>(entry);
     MEMORY_BASIC_INFORMATION region{};
     if (!VirtualQuery(address, &region, sizeof(region)) || region.AllocationBase != image ||
         region.State != MEM_COMMIT || region.Protect != PAGE_EXECUTE_READ ||
@@ -51,7 +52,7 @@ constexpr std::array<std::uint8_t, 32> kOodlePrologue = {
         0x24, 0x60, 0x48, 0xc7, 0x45, 0x40, 0xfe, 0xff,
 };
 
-OodleDecompress FindNamedOodleDecoder105() {
+OodleDecompress FindNamedOodleDecoder() {
     const auto* image = RebirthImage();
     if (!image) return nullptr;
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
@@ -88,7 +89,8 @@ OodleDecompress FindNamedOodleDecoder105() {
         const auto label = rva + nextInstruction + displacement;
         if (label < readOnly->VirtualAddress || label >= dataEnd || dataEnd - label < sizeof(name) ||
             std::memcmp(image + label, name, sizeof(name)) != 0) continue;
-        const auto candidate = ResolveDecoder<OodleDecompress>(rva, kOodlePrologue);
+        const auto candidate = CheckedFunction<OodleDecompress>(
+            reinterpret_cast<std::uintptr_t>(image + rva), kOodlePrologue);
         if (!candidate) continue;
         if (resolved && resolved != candidate) return nullptr;
         resolved = candidate;
@@ -96,28 +98,29 @@ OodleDecompress FindNamedOodleDecoder105() {
     return resolved;
 }
 
-template<Target target>
 OodleDecompress ResolveOodleDecoder() {
-    if constexpr (target == Target::Rebirth105) {
-        static const auto named = FindNamedOodleDecoder105();
-        if (named) return named;
-    }
-    constexpr auto rva = target == Target::Rebirth104 ? steam104::oodleDecompress : steam105::oodleDecompress;
-    return ResolveDecoder<OodleDecompress>(MapRva(rva), kOodlePrologue);
+    static const auto decoder = [] {
+        if (const auto named = FindNamedOodleDecoder()) return named;
+        return CheckedFunction<OodleDecompress>(FindBinding(Binding::oodleDecompress), kOodlePrologue);
+    }();
+    return decoder;
 }
 
-template<Target target>
 bool Decode(const std::string& method, const mod_containers::Bytes& source,
             mod_containers::Bytes& destination) {
     if (method == "zlib") {
         using Uncompress = int(*)(void*, std::uint32_t*, const void*, std::uint32_t);
-        constexpr std::array<std::uint8_t, 21> signature = {
-            0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0x80, 0x00,
-            0x00, 0x00, 0x48, 0x89, 0xd6, 0x48, 0x8b, 0x05,
-            0x7c, target == Target::Rebirth104 ? 0xe2 : 0x12,
-            target == Target::Rebirth104 ? 0xca : 0xae, 0x06, 0x48,
-        };
-        static const auto uncompress = ResolveDecoder<Uncompress>(steam104::zlibUncompress, signature);
+        static const auto uncompress = [] {
+            auto entry = FindBinding(Binding::zlibUncompress);
+            if (!entry) {
+                entry = rebirth_addr::scan(
+                    "56 57 53 48 81 EC 80 00 00 00 48 89 D6 48 8B 05 ?? ?? ?? ??"
+                    " 48 31 E0 48 89 44 24 78 4C 89 44 24 20 44 89 4C 24 28"
+                    " 48 89 4C 24 30 8B 02 89 44 24 38 0F 57 C0 0F 11 44 24 50 48 8D 15"
+                ).address;
+            }
+            return reinterpret_cast<Uncompress>(entry);
+        }();
         if (!uncompress) {
             return false;
         }
@@ -126,7 +129,7 @@ bool Decode(const std::string& method, const mod_containers::Bytes& source,
                           static_cast<std::uint32_t>(source.size())) == 0 &&
                size == destination.size();
     }
-    static const auto decompress = ResolveOodleDecoder<target>();
+    const auto decompress = ResolveOodleDecoder();
     if (!decompress || method != "oodle") {
         return false;
     }
@@ -147,8 +150,8 @@ struct BorrowedString {
 };
 
 template<class T>
-T Native(std::size_t offset) {
-    return reinterpret_cast<T>(RebirthImage() + MapRva(offset));
+T Native(Binding binding) {
+    return reinterpret_cast<T>(RequireBinding(binding));
 }
 
 template<class T>
@@ -164,7 +167,7 @@ bool ValidPluginName(const std::wstring& plugin) {
 }
 
 void* FindPakPlatformFile() {
-    auto* platform = *Native<void**>(steam105::platformFileManager);
+    auto* platform = *Native<void**>(Binding::platformFileManager);
     while (platform) {
         const auto* vtable = Field<void**>(platform, 0);
         constexpr auto nameIndex = steam105::platformFileGetNameSlot / sizeof(void*);
@@ -203,23 +206,22 @@ std::wstring Wide(const std::string& text) {
 } // namespace
 
 ImportedContainer Prepare(const std::filesystem::path& tocPath,
-                          const std::filesystem::path& outputDirectory, Target target) {
-    const bool legacy = target == Target::Rebirth104;
-    const auto oodle = legacy ? ResolveOodleDecoder<Target::Rebirth104>()
-                              : ResolveOodleDecoder<Target::Rebirth105>();
-    if (!oodle) {
+                          const std::filesystem::path& outputDirectory, Target target,
+                          std::string_view rigRecipe) {
+    if (!ResolveOodleDecoder()) {
         throw std::runtime_error("Rebirth's built-in Oodle decoder is unavailable for this version");
     }
-    const auto decode = legacy ? Decode<Target::Rebirth104> : Decode<Target::Rebirth105>;
-    const auto report = mod_containers::Prepare(tocPath, outputDirectory, decode, target);
+    const auto report = mod_containers::Prepare(tocPath, outputDirectory, Decode, target, rigRecipe);
     ImportedContainer imported{
         report.convertedMeshes ? outputDirectory / tocPath.filename() : tocPath,
-        report.convertedMeshes, {},
+        report.convertedMeshes, {}, {},
     };
     for (const auto& package : report.characterRegistrations) {
-        auto outfits = dresscode_catalog::Read(package);
-        imported.outfits.insert(imported.outfits.end(), std::make_move_iterator(outfits.begin()),
-                                std::make_move_iterator(outfits.end()));
+        auto registrations = dresscode_catalog::Read(package);
+        imported.outfits.insert(imported.outfits.end(), std::make_move_iterator(registrations.outfits.begin()),
+                                std::make_move_iterator(registrations.outfits.end()));
+        imported.weapons.insert(imported.weapons.end(), std::make_move_iterator(registrations.weapons.begin()),
+                                std::make_move_iterator(registrations.weapons.end()));
     }
     if (!imported.outfits.empty() && !report.wardrobePackages.empty()) {
         auto wardrobe = std::make_shared<dresscode_catalog::Wardrobe>();
@@ -247,20 +249,17 @@ ImportedContainer Prepare(const std::filesystem::path& tocPath,
 void PrepareStockFitRebirth105(const std::filesystem::path& tocPath,
                               const std::filesystem::path& recipe,
                               const std::filesystem::path& outputDirectory) {
-    mod_containers::PrepareStockFit(tocPath, recipe, outputDirectory, Decode<Target::Rebirth105>);
+    mod_containers::PrepareStockFit(tocPath, recipe, outputDirectory, Decode);
 }
 
 bool PackageSystemReadyRebirth105() {
-    return originalMountPak105 && ResolveOodleDecoder<Target::Rebirth105>() && *Native<void**>(steam105::skeletalMeshClassPointer) &&
-           *Native<void**>(steam105::pluginManagerReady) && FindPakPlatformFile();
+    return originalMountPak105 && ResolveOodleDecoder() && *Native<void**>(Binding::skeletalMeshClassPointer) &&
+           *Native<void**>(Binding::pluginManagerReady) && FindPakPlatformFile();
 }
 
 void BindNativePackageFunctionsRebirth105(MountPakFunction mount, LoadObjectFunction load) {
     originalMountPak105 = mount;
-    const auto image = reinterpret_cast<std::uintptr_t>(RebirthImage());
-    const auto address = reinterpret_cast<std::uintptr_t>(load);
-    loadObject105 = image && address >= image
-        ? ResolveDecoder<LoadObjectFunction>(address - image, kLoaderPrologue) : nullptr;
+    loadObject105 = CheckedFunction<LoadObjectFunction>(reinterpret_cast<std::uintptr_t>(load), kLoaderPrologue);
 }
 
 bool MountPakRebirth105(void* platform, const wchar_t* pak, unsigned priority,
@@ -269,10 +268,10 @@ bool MountPakRebirth105(void* platform, const wchar_t* pak, unsigned priority,
 }
 
 bool MountRebirth105(const ImportedContainer& imported, const std::wstring& plugin) {
-    if (!ResolveOodleDecoder<Target::Rebirth105>() || !ValidPluginName(plugin)) {
+    if (!ResolveOodleDecoder() || !ValidPluginName(plugin)) {
         return false;
     }
-    const auto* manager = Native<const void*>(steam105::contentMountManager);
+    const auto* manager = Native<const void*>(Binding::contentMountManager);
     auto* registerRoot = Field<void*>(manager, 0xb8);
     if (!plugin.empty() && (!registerRoot || !Field<int>(manager, 0xc0))) {
         return false;
@@ -297,16 +296,25 @@ bool MountRebirth105(const ImportedContainer& imported, const std::wstring& plug
     return true;
 }
 
-static void* LoadAppearanceAsset(const std::string& assetPath, bool actor, Target target) {
-    const bool legacy = target == Target::Rebirth104;
-    const auto load = legacy
-        ? ResolveDecoder<LoadObjectFunction>(steam104::loadGameObject, kLoaderPrologue)
+static LoadObjectFunction ObjectLoader(Target target) {
+    return target == Target::Rebirth104
+        ? CheckedFunction<LoadObjectFunction>(FindBinding(Binding::loadGameObject), kLoaderPrologue)
         : loadObject105;
-    if (!load || !(legacy ? ResolveOodleDecoder<Target::Rebirth104>()
-                          : ResolveOodleDecoder<Target::Rebirth105>())) {
+}
+
+void* LoadNativeClass(const wchar_t* path, Target target) {
+    const auto load = ObjectLoader(target);
+    auto* meshClass = *Native<void**>(Binding::skeletalMeshClassPointer);
+    auto* type = meshClass ? Field<void*>(meshClass, 0x10) : nullptr;
+    return load && type ? load(type, nullptr, path, nullptr, 0, nullptr, true, nullptr) : nullptr;
+}
+
+static void* LoadAppearanceAsset(const std::string& assetPath, bool actor, Target target) {
+    const auto load = ObjectLoader(target);
+    if (!load || !ResolveOodleDecoder()) {
         return nullptr;
     }
-    auto* meshClass = *Native<void**>(legacy ? steam104::skeletalMeshClassPointer : steam105::skeletalMeshClassPointer);
+    auto* meshClass = *Native<void**>(Binding::skeletalMeshClassPointer);
     if (!meshClass) {
         return nullptr;
     }
@@ -325,6 +333,10 @@ void* LoadRebirth105(const dresscode_catalog::Outfit& outfit) {
     return LoadAppearanceAsset(outfit.AppearanceAsset(), !outfit.actorPath.empty(), Target::Rebirth105);
 }
 
+void* LoadMesh(const std::string& path, Target target) {
+    return LoadAppearanceAsset(path, false, target);
+}
+
 Appearance LoadAppearanceRebirth105(const dresscode_catalog::Outfit& outfit) {
     return LoadAppearance(outfit, Target::Rebirth105);
 }
@@ -338,9 +350,7 @@ Appearance LoadAppearance(const dresscode_catalog::Outfit& outfit, Target target
     // container for their body and EndMaterialPack. Read its default object
     // and keep the game character's own actor class and animation Blueprint.
     std::uint64_t playerClassName = 0;
-    Native<void(*)(std::uint64_t*, const char*, int)>(
-        target == Target::Rebirth104 ? steam104::constructName : steam105::constructName)(
-        &playerClassName, "EndPlayerCharacter", 1);
+    Native<void(*)(std::uint64_t*, const char*, int)>(Binding::constructName)(&playerClassName, "EndPlayerCharacter", 1);
     auto* base = asset;
     while (base && Field<std::uint64_t>(base, 0x18) != playerClassName) {
         base = Field<void*>(base, 0x40);

@@ -11,6 +11,19 @@
 
 namespace outfit_effects {
 
+struct WeaponSkin {
+    std::uint8_t player;
+    std::string id;
+    std::wstring name;
+    std::string mesh;
+    std::vector<std::string> baseMeshes;
+};
+
+std::vector<WeaponSkin> LoadWeaponSkins(const std::filesystem::path& author,
+                                        void (*log)(const char*));
+std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::Weapon>& weapons,
+                                         std::vector<WeaponSkin> overrides);
+
 struct Stat {
     const char* key;
     const wchar_t* label;
