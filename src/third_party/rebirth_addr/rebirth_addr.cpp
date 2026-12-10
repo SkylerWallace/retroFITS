@@ -1846,6 +1846,48 @@ int32_t live_object_count() {
     return object_count();
 }
 
+uintptr_t live_find_instance(const char* class_name, const char* object_name, int32_t& cursor) {
+    if (!class_name || cursor < 0) return 0;
+    LiveCall lc;
+    const auto cls = find_class(class_name);
+    const auto count = object_count();
+    uintptr_t objects{};
+    if (!cls || !rd(g_array + kArrObjects, objects) || !objects) return 0;
+    const auto len = object_name ? std::strlen(object_name) : 0;
+    while (cursor < count) {
+        const auto index = cursor++;
+        const auto object = object_at(objects, index);
+        uintptr_t type{};
+        int32_t actualIndex{};
+        uint32_t flags{};
+        if (!object || !rd(object + kObjClass, type) || type != cls ||
+            !rd(object + kObjIndex, actualIndex) || actualIndex != index ||
+            !rd(object + kObjFlags, flags)) continue;
+        if (!object_name) {
+            if (!(flags & kClassDefaultObject)) return object;
+        } else {
+            Name name{};
+            if (rd(object + kObjName, name) && name_eq(name, object_name, len)) return object;
+        }
+    }
+    return 0;
+}
+
+bool live_object_valid(uintptr_t object) {
+    LiveCall lc;
+    std::int32_t index = -1;
+    std::uintptr_t objects{}, chunk{}, stored{};
+    std::uint32_t flags{};
+    if (!object || !rd(object + kObjIndex, index) || index < 0 || index >= object_count() ||
+        !rd(g_array + kArrObjects, objects) || !objects ||
+        !rd(objects + sizeof(uintptr_t) * (static_cast<std::size_t>(index) / kChunk), chunk) ||
+        !chunk) return false;
+    const auto item = chunk + kItemSize * (static_cast<std::size_t>(index) % kChunk);
+    constexpr std::uint32_t unreachableOrPendingKill = (1u << 28) | (1u << 29);
+    return rd(item, stored) && stored == object && rd(item + sizeof(uintptr_t), flags) &&
+           !(flags & unreachableOrPendingKill);
+}
+
 uintptr_t live_find_class(const char* class_name) {
     if (!class_name || !*class_name) return 0;
     LiveCall lc;

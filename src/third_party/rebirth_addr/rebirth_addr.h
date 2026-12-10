@@ -184,5 +184,9 @@ bool live_name(uint32_t comparison_index, char* buffer, size_t size);
 bool live_name(uint32_t comparison_index, uint32_t number, char* buffer, size_t size);
 // Number of object slots in GUObjectArray (0 if unavailable).
 int32_t live_object_count();
+// Returns the next live object of the exact class, starting at cursor. An exact
+// object name may be supplied to look up a class default object.
+uintptr_t live_find_instance(const char* class_name, const char* object_name, int32_t& cursor);
+bool live_object_valid(uintptr_t object);
 
 }  // namespace REBIRTH_ADDR_NAMESPACE

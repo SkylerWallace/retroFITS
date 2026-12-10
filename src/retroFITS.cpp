@@ -7,6 +7,7 @@
 #include "CustomModelImport.h"
 #include "ModContainers.h"
 #include "ModularNativeBindings.h"
+#include "NativePortrait.h"
 #include "OutfitEffects.h"
 #include "MateriaCatalog.h"
 #include "ShopOwnership.h"
@@ -3075,7 +3076,7 @@ void RegisterMountedOutfits104() {
             if (const auto family = effects.front().familyBase) {
                 effects.front().familyBase = catalogIndices.at(*family);
             }
-            RegisterOutfits(outfits, effects);
+            RegisterOutfits(outfits, effects, std::filesystem::u8path(mount.plugin).wstring());
         }
     }
 }
@@ -3086,18 +3087,34 @@ HANDLE generatedPortraitWorker = nullptr;
 bool ignoreIncludedPortraits = false;
 bool capturePortraitVariants = false;
 
+namespace modular_outfit {
+bool Available();
+void ProcessEvent(void* object, void* function, void* params);
+}
+
+using NativePortraitStage = decltype(&native_portrait::StageShot);
+using NativePortraitRender = decltype(&native_portrait::Render);
+using NativePortraitProgress = decltype(&native_portrait::ReportProgress);
 extern "C" unsigned retrofits_generate_portraits(const wchar_t* game, std::size_t gameLength,
-                                                  const wchar_t* output, std::size_t outputLength);
+                                                  const wchar_t* output, std::size_t outputLength,
+                                                  NativePortraitStage stage, NativePortraitRender render,
+                                                  unsigned residentLimit, NativePortraitProgress progress,
+                                                  unsigned publishPng);
+void* LoadMenuObject(const wchar_t* name);
 
 struct PortraitWorkerPaths {
     std::wstring game;
     std::wstring output;
+    unsigned publishPng;
 };
 
 DWORD WINAPI GeneratePortraits(void* context) {
     auto* paths = static_cast<PortraitWorkerPaths*>(context);
     const auto result = retrofits_generate_portraits(paths->game.data(), paths->game.size(),
-                                                     paths->output.data(), paths->output.size());
+                                                     paths->output.data(), paths->output.size(),
+                                                     native_portrait::StageShot, native_portrait::Render,
+                                                     native_portrait::residentLimit, native_portrait::ReportProgress,
+                                                     paths->publishPng);
     delete paths;
     if (result != 0) Log("Portrait generation failed. See the portrait run log.\r\n");
     return result;
@@ -3113,19 +3130,36 @@ void StartPortraitWorker(const std::filesystem::path& end) {
     const auto home = fs::path(local) / L"retroFITS" / L"Portraits";
     const auto run = home / (std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
     fs::create_directories(run);
-    auto* paths = new PortraitWorkerPaths{end.parent_path().wstring(), run.wstring()};
+    if (!modular_outfit::Available()) {
+        Log("Native portrait capture is unavailable on this build\r\n");
+        return;
+    }
+    auto* paths = new PortraitWorkerPaths{end.parent_path().wstring(), run.wstring(), legacyRuntime ? 1u : 0u};
     generatedPortraitWorker = CreateThread(nullptr, 0, GeneratePortraits, paths, 0, nullptr);
     if (!generatedPortraitWorker) {
         delete paths;
         throw std::runtime_error("Could not start the portrait capture thread");
     }
-    Log("Started the in-process portrait capture thread\r\n");
+    Log("Started the native portrait capture thread\r\n");
 }
 
-std::vector<std::string> MountGeneratedPortraits(const std::filesystem::path& end) {
+void PumpNativePortrait() {
+    if (!generatedPortraitWorker) return;
+    native_portrait::Pump(modular_outfit::ProcessEvent, [](const char* mesh) {
+        return custom_model_import::LoadMesh(mesh, legacyRuntime ? mesh_compatibility::Target::Rebirth104 :
+                                                                 mesh_compatibility::Target::Rebirth105);
+    }, LoadMenuObject, Log);
+}
+
+bool IsMountedPortrait(const std::string& path) {
+    return std::any_of(mountedPortraitRoots.begin(), mountedPortraitRoots.end(),
+                       [&](const auto& root) { return path.rfind(root, 0) == 0; });
+}
+
+bool MountGeneratedPortraits(const std::filesystem::path& end) {
     namespace fs = std::filesystem;
     std::error_code error;
-    std::vector<std::string> newlyMounted;
+    bool newlyMounted = false;
     // Keep derived packs outside End/Mods so Rebirth's initial mod scan does
     // not also mount the containers that retroFITS registers explicitly.
     for (const auto& pack : fs::directory_iterator(end / L".retrocache" / L"portraits", error)) {
@@ -3144,7 +3178,7 @@ std::vector<std::string> MountGeneratedPortraits(const std::filesystem::path& en
             const custom_model_import::ImportedContainer portraitPack{file.path(), 0, {}};
             if (custom_model_import::MountRebirth105(portraitPack, plugin)) {
                 mountedPortraitRoots.push_back(virtualRoot);
-                newlyMounted.push_back(virtualRoot);
+                newlyMounted = true;
                 Log("Mounted a generated portrait pack\r\n");
             } else {
                 Log("Could not mount a generated portrait pack\r\n");
@@ -3160,25 +3194,81 @@ void InheritOutfitPortraits() {
         if (!outfit.portraitPath.empty() && !outfit.portraitInherited) continue;
         const auto base = outfit_effects::PortraitBase(i, importedOutfits, importedEffects);
         if (base != i) {
-            outfit.portraitPath = importedOutfits[base].portraitPath;
+            const auto& source = importedOutfits[base].portraitPath;
+            if (!source.empty() && outfit.portraitPath != source) {
+                Log(("FITS portrait inherited by " + outfit.AppearanceAsset() + ": " + source + "\r\n").c_str());
+            }
+            outfit.portraitPath = source;
             outfit.portraitInherited = !outfit.portraitPath.empty();
         }
     }
 }
+std::filesystem::path NativePortraitPng(const std::string& asset) {
+    constexpr std::string_view root = "/RetroFITSNative/";
+    constexpr std::size_t hashLength = 40;
+    if (generatedPortraitMods.empty() || asset.size() != root.size() + 2 * hashLength + 1 ||
+        asset.compare(0, root.size(), root) != 0 || asset[root.size() + hashLength] != '.') return {};
+    const auto hash = asset.substr(root.size(), hashLength);
+    if (hash.find_first_not_of("0123456789abcdef") != hash.npos ||
+        asset.compare(root.size() + hashLength + 1, hashLength, hash) != 0) return {};
+    const auto png = generatedPortraitMods.parent_path() / L".retrocache" / L"native-portraits" / (hash + ".png");
+    std::error_code error;
+    return std::filesystem::is_regular_file(png, error) ? png : std::filesystem::path{};
+}
+
+bool CanUseGeneratedPortrait(std::size_t index) {
+    return capturePortraitVariants || outfit_effects::PortraitBase(index, importedOutfits, importedEffects) == index;
+}
+
+void InitializeLegacyNativePortraits() {
+    namespace fs = std::filesystem;
+    static bool initialized = false;
+    if (initialized) return;
+    initialized = true;
+    wchar_t executable[MAX_PATH]{};
+    const auto length = GetModuleFileNameW(nullptr, executable, ARRAYSIZE(executable));
+    if (!length || length >= ARRAYSIZE(executable)) return;
+    const auto end = fs::path(executable).parent_path().parent_path().parent_path();
+    const auto root = end / L"Mods";
+    if (!fs::is_regular_file(root / L".retrofits-native-portraits")) return;
+
+    RegisterMountedOutfits104();
+    generatedPortraitMods = root;
+    ignoreIncludedPortraits = fs::is_regular_file(root / L".retrofits-ignore-included-portraits");
+    capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants");
+    for (std::size_t i = 0; i < importedOutfits.size(); ++i) {
+        auto& outfit = importedOutfits[i];
+        if (ignoreIncludedPortraits) outfit.portraitPath.clear();
+        if (outfit.portraitPath.empty() && CanUseGeneratedPortrait(i) &&
+            !NativePortraitPng(outfit.generatedPortraitPath).empty()) {
+            outfit.portraitPath = outfit.generatedPortraitPath;
+        }
+    }
+    const auto regenerate = fs::is_regular_file(root / L".retrofits-regenerate-portraits");
+    const auto haveJobs = outfit_effects::ExportPortraitDemo(root, importedOutfits, importedEffects,
+                                                           capturePortraitVariants, regenerate);
+    InheritOutfitPortraits();
+    if (haveJobs) StartPortraitWorker(end);
+}
+
 void RefreshGeneratedPortraits() {
     static ULONGLONG nextScan = 0;
     const auto now = GetTickCount64();
-    if (generatedPortraitMods.empty() || now < nextScan) return;
-    nextScan = now + 1000;
-    // Mount only after the worker has restored the capture camera and UE4SS
-    // has finished processing its screenshot requests.
-    if (generatedPortraitWorker) {
+    if (generatedPortraitMods.empty()) return;
+    const bool finishingBatch = generatedPortraitWorker != nullptr;
+    // Mount after the worker has finished capturing and released its scene.
+    if (finishingBatch) {
         if (WaitForSingleObject(generatedPortraitWorker, 0) != WAIT_OBJECT_0) return;
         CloseHandle(generatedPortraitWorker);
         generatedPortraitWorker = nullptr;
+        native_portrait::FinishBatch(Log);
+    } else if (legacyRuntime || now < nextScan) {
+        return;
     }
-    const auto mounted = MountGeneratedPortraits(generatedPortraitMods.parent_path());
-    if (mounted.empty()) return;
+    nextScan = now + 1000;
+    const bool newlyMounted = !legacyRuntime && MountGeneratedPortraits(generatedPortraitMods.parent_path());
+    // A fresh sidecar can point to an identical texture whose pack was mounted at startup.
+    if (!finishingBatch && !newlyMounted) return;
     std::map<std::wstring, std::vector<std::size_t>> profiles;
     for (std::size_t i = 0; i < importedOutfits.size(); ++i) {
         const auto& profile = importedOutfits[i].portraitProfile;
@@ -3189,12 +3279,16 @@ void RefreshGeneratedPortraits() {
         for (const auto i : indices) subset.push_back(importedOutfits[i]);
         outfit_effects::Load({}, generatedPortraitMods / L".retroprofiles" / (profile + L".json"), subset, Log);
         for (std::size_t i = 0; i < subset.size(); ++i) {
+            if (!CanUseGeneratedPortrait(indices[i])) continue;
             const auto& path = subset[i].generatedPortraitPath;
-            if (std::any_of(mounted.begin(), mounted.end(), [&](const auto& root) {
-                return path.rfind(root, 0) == 0;
-            })) {
-                importedOutfits[indices[i]].portraitPath = path;
-                importedOutfits[indices[i]].portraitInherited = false;
+            auto& outfit = importedOutfits[indices[i]];
+            const auto published = legacyRuntime ? !NativePortraitPng(path).empty() : IsMountedPortrait(path);
+            if (published && (outfit.portraitPath != path || outfit.portraitInherited) &&
+                            (outfit.portraitPath.empty() || outfit.portraitInherited ||
+                             outfit.portraitPath == outfit.generatedPortraitPath)) {
+                outfit.portraitPath = path;
+                outfit.generatedPortraitPath = path;
+                outfit.portraitInherited = false;
                 Log(("Live portrait registered: " + path + "\r\n").c_str());
             }
         }
@@ -3428,16 +3522,11 @@ void ReadOutfitPacks() {
         }
         if ((outfit.portraitPath.rfind("/RetroFITSCapture_", 0) == 0 ||
              outfit.portraitPath.rfind("/RetroFITSGenerated_", 0) == 0) &&
-            std::none_of(mountedPortraitRoots.begin(), mountedPortraitRoots.end(), [&](const auto& rootPath) {
-                return outfit.portraitPath.rfind(rootPath, 0) == 0;
-            })) {
+            !IsMountedPortrait(outfit.portraitPath)) {
             outfit.portraitPath.clear();
         }
-        if (outfit.portraitPath.empty() &&
-            (capturePortraitVariants || outfit_effects::PortraitBase(i, importedOutfits, importedEffects) == i) &&
-            std::any_of(mountedPortraitRoots.begin(), mountedPortraitRoots.end(), [&](const auto& rootPath) {
-                return outfit.generatedPortraitPath.rfind(rootPath, 0) == 0;
-            })) {
+        if (outfit.portraitPath.empty() && CanUseGeneratedPortrait(i) &&
+            IsMountedPortrait(outfit.generatedPortraitPath)) {
             outfit.portraitPath = outfit.generatedPortraitPath;
         }
     }
@@ -3452,6 +3541,7 @@ void PumpGameMessages() {
     ResolveNamedCall<void(*)(), kNamedFlushOutfitPackageLoads>()();
     try {
         ReadOutfitPacks();
+        PumpNativePortrait();
         RefreshGeneratedPortraits();
     } catch (const std::exception& failure) {
         Log(failure.what());
@@ -3796,6 +3886,8 @@ void UpdateAlphreidWeaponVisibility() {
 
 void TickMenuPreview(void* manager) {
     try {
+        if (legacyRuntime) InitializeLegacyNativePortraits();
+        PumpNativePortrait();
         RefreshGeneratedPortraits();
     } catch (const std::exception& failure) {
         Log(failure.what());
@@ -7642,6 +7734,11 @@ void* LoadInfoWidgetClass(void* canvas, const wchar_t* path, const char* name, B
 }
 
 void* LoadOutfitArtwork(const std::string& path) {
+    if (path.rfind("/RetroFITSNative/", 0) == 0) {
+        const auto png = NativePortraitPng(path);
+        if (png.empty() || !modular_outfit::Available()) return nullptr;
+        return native_portrait::LoadTexture(png.c_str(), png.native().size(), modular_outfit::ProcessEvent, Log);
+    }
     const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
     if (!length) {
         return nullptr;

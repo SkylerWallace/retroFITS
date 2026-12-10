@@ -1,12 +1,11 @@
+use serde_json::{Value, json};
+use std::hash::{BuildHasher, RandomState};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 use std::{
     fs,
     io::{self, BufRead},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
-#[path = "desktop_windows.rs"]
-mod windows;
-pub use windows::*;
 include!(concat!(env!("OUT_DIR"), "/default_poses.rs"));
 
 pub fn unpack_default_poses(output: &Path) -> io::Result<tempfile::TempDir> {
@@ -21,21 +20,10 @@ pub fn unpack_default_poses(output: &Path) -> io::Result<tempfile::TempDir> {
     Ok(directory)
 }
 
-#[derive(Clone)]
-pub struct Desktop;
-pub fn now_ms() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedPose {
     pub name: String,
     pub path: PathBuf,
-    pub thumbnail: Option<PathBuf>,
-    pub modified: Option<std::time::SystemTime>,
 }
 
 pub fn saved_poses(folder: &Path, character: &str) -> Vec<SavedPose> {
@@ -56,19 +44,8 @@ pub fn saved_poses(folder: &Path, character: &str) -> Vec<SavedPose> {
                 .to_owned();
             let mut rows = io::BufReader::new(fs::File::open(&path).ok()?).lines();
             let header = rows.next()?.ok()?;
-            let thumbnail = pose_thumbnail_path(&path);
-            let thumbnail = thumbnail.is_file().then_some(thumbnail);
-            let modified = file
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .ok();
             if super::uuu_pose::is_uuu(&path) {
-                return super::uuu_pose::has_header(&header).then_some(SavedPose {
-                    name,
-                    path,
-                    thumbnail,
-                    modified,
-                });
+                return super::uuu_pose::has_header(&header).then_some(SavedPose { name, path });
             }
             if header != super::uuu_pose::TSV_HEADER || rows.next()?.ok()?.is_empty() {
                 return None;
@@ -87,12 +64,7 @@ pub fn saved_poses(folder: &Path, character: &str) -> Vec<SavedPose> {
                     return None;
                 }
             }
-            Some(SavedPose {
-                name,
-                path,
-                thumbnail,
-                modified,
-            })
+            Some(SavedPose { name, path })
         })
         .collect();
     poses.sort_by_key(|pose| pose.name.to_lowercase());
@@ -105,9 +77,6 @@ fn sidecar(p: &Path, suffix: &str) -> PathBuf {
     path.into()
 }
 
-pub fn pose_thumbnail_path(pose: &Path) -> PathBuf {
-    sidecar(pose, ".png")
-}
 pub fn stage_pose(source: &Path, target: &Path) -> io::Result<()> {
     if super::uuu_pose::is_uuu(source) {
         fs::write(
@@ -125,6 +94,92 @@ pub fn stage_pose(source: &Path, target: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) type PortraitJob<'a> = (usize, &'a Value, Option<&'a PathBuf>);
+
+pub(crate) fn portrait_jobs<'a>(
+    outfits: &'a [Value],
+    settings: &Value,
+    choices: &'a [(&str, Vec<SavedPose>)],
+) -> Result<Vec<PortraitJob<'a>>> {
+    let mut rotations: Vec<_> = choices
+        .iter()
+        .map(|(_, poses)| poses.iter().cycle())
+        .collect();
+    outfits
+        .iter()
+        .enumerate()
+        .map(|(index, outfit)| {
+            let character = outfit["character"].as_str().unwrap_or_default();
+            let pool = choices.iter().position(|(owner, _)| *owner == character);
+            let selection = settings["poses"]
+                .get(character)
+                .map_or(Some("random"), Value::as_str)
+                .ok_or_else(|| format!("Invalid portrait pose for {character}. Use random, reference, or a saved pose filename."))?;
+            let pose = match selection {
+                "reference" => None,
+                "random" => pool
+                    .and_then(|pool| rotations[pool].next())
+                    .map(|pose| &pose.path),
+                filename => Some(&pool
+                    .and_then(|pool| {
+                        choices[pool].1.iter().find(|pose| {
+                            pose.path.file_name().and_then(|name| name.to_str())
+                                .is_some_and(|name| name.eq_ignore_ascii_case(filename))
+                        })
+                    })
+                    .ok_or_else(|| format!("Saved portrait pose {filename} was not found for {character}."))?
+                    .path),
+            };
+            Ok((index, outfit, pose))
+        })
+        .collect()
+}
+
+pub(crate) fn read_settings(game: &Path) -> Result<Value> {
+    let settings: Value = match fs::read(game.join("End/Mods/retroFITS-portraits.json")) {
+        Ok(bytes) => {
+            serde_json::from_slice(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes))?
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => return Err(error.into()),
+    };
+    if !settings.is_object()
+        || settings
+            .get("poses")
+            .is_some_and(|poses| !poses.is_object())
+    {
+        return Err(
+            "retroFITS-portraits.json must contain an object, with an optional poses object."
+                .into(),
+        );
+    }
+    Ok(settings)
+}
+
+pub(crate) fn bundled_pose_choices(poses: &Path) -> Vec<(&'static str, Vec<SavedPose>)> {
+    let characters = [
+        ("cloud", "cloud", "PC0000"),
+        ("barret", "barret", "PC0001"),
+        ("tifa", "tifa", "PC0002"),
+        ("aerith", "aerith", "PC0003"),
+        ("redXIII", "red", "PC0004"),
+        ("yuffie", "yuffie", "PC0005"),
+        ("caitSith", "cait", "PC0007"),
+    ];
+    let random = RandomState::new();
+    characters
+        .iter()
+        .map(|(character, folder, mesh)| {
+            let mut candidates = saved_poses(&poses.join(folder), mesh);
+            for index in (1..candidates.len()).rev() {
+                let swap = random.hash_one((character, index)) % (index as u64 + 1);
+                candidates.swap(index, swap as usize);
+            }
+            (*character, candidates)
+        })
+        .collect()
 }
 
 #[cfg(test)]

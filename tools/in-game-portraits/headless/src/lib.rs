@@ -1,12 +1,8 @@
-mod bridge;
 mod capture;
-mod desktop;
-mod frame;
-mod installation;
+mod lighting;
+mod native_capture;
 mod portrait_bank;
-mod portrait_demo;
-mod setup;
-mod standalone;
+mod poses;
 mod uuu_pose;
 use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf, slice};
 
@@ -17,6 +13,11 @@ pub unsafe extern "C" fn retrofits_generate_portraits(
     game_len: usize,
     output: *const u16,
     output_len: usize,
+    stage: native_capture::Stage,
+    render: native_capture::Render,
+    resident_limit: u32,
+    progress: native_capture::Progress,
+    publish_png: u32,
 ) -> u32 {
     let game = PathBuf::from(OsString::from_wide(unsafe {
         slice::from_raw_parts(game, game_len)
@@ -24,7 +25,14 @@ pub unsafe extern "C" fn retrofits_generate_portraits(
     let output = PathBuf::from(OsString::from_wide(unsafe {
         slice::from_raw_parts(output, output_len)
     }));
-    match std::panic::catch_unwind(|| portrait_demo::run(&game, &output)) {
+    match std::panic::catch_unwind(|| {
+        let capture = native_capture::Capture {
+            stage,
+            render,
+            resident_limit,
+        };
+        native_capture::run(&game, &output, capture, progress, publish_png != 0)
+    }) {
         Ok(Ok(())) => 0,
         result => {
             let error = match result {

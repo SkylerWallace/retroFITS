@@ -61,8 +61,8 @@ Loose packs in `End\Content\Paks\~mods` use Rebirth's normal loading path. A bui
 
 ## Build
 
-Install Visual Studio 2022 or Visual Studio Build Tools with the **Desktop development with C++** workload and a Windows SDK, plus Rust with the Windows MSVC toolchain. Provide the compatible UE4SS runtime ZIP described in the [portrait worker build instructions](tools/in-game-portraits/headless/README.md), then run `Build.cmd` from Command Prompt. The build uses the static MSVC runtime and produces `build\D3DCompiler_43.dll`.
+Install Visual Studio 2022 or Visual Studio Build Tools with the **Desktop development with C++** workload and a Windows SDK, plus Rust with the Windows MSVC toolchain. Run `Build.cmd` from Command Prompt. The build uses the static MSVC runtime and produces `build\D3DCompiler_43.dll` with the [native portrait worker](tools/in-game-portraits/headless/README.md).
 
-Runtime source lives in `src/`, user and author documentation in `docs/`, and Collection profiles and tooling in `profiles/collection/`. Keep local builds, research, and release archives in the ignored `build/` directory. See [Release packaging](docs/Release.md) for the standalone ZIP contents.
+Runtime source lives in `src/`, user and author documentation in `docs/`, and Collection profiles and tooling in `profiles/collection/`. Keep local builds, research, and release archives in the ignored `build/` directory. See [Release packaging](docs/Release.md) for the standalone DLL release.
 
 The mesh converter includes code from [FFVII-Rebirth-Mesh-Patcher](https://github.com/nikolaybutnik/FFVII-Rebirth-Mesh-Patcher). See [MeshCompatibility.LICENSE](MeshCompatibility.LICENSE).
