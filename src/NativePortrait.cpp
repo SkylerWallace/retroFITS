@@ -756,7 +756,7 @@ std::optional<float> Heading(float x, float y) {
 PortraitFraming FramingFor(std::string_view character) {
     if (character == "aerith" || character == "yuffie") return {94.f};
     if (character == "redXIII") return {103.f, .40f, .59f, 22.f, .18f};
-    if (character == "caitSith") return {78.f};
+    if (character == "caitSith") return {104.f, .485f, .32f};
     return {};
 }
 
@@ -770,9 +770,7 @@ std::optional<float> FaceChestHeading(BoneLocation bone) {
     const auto chest = left && right ? Heading(right->y - left->y, left->x - right->x) : std::nullopt;
     if (!face) return chest;
     if (!chest) return face;
-    auto difference = std::remainder(*chest - *face, 360.f);
-    if (std::abs(difference) > 90.f) difference -= std::copysign(180.f, difference);
-    return *face + difference / 2;
+    return *face + std::remainder(*chest - *face, 360.f) / 2;
 }
 
 std::optional<float> ShotHeading(const Shot& shot, Dispatch dispatch) {

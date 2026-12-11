@@ -62,6 +62,56 @@ name for one character, add `"asset"` with the exact registered mesh or
 Blueprint asset path. The matcher uses the original registration for both
 legacy and current packs.
 
+## Complete outfit sidecar example
+
+Save this as `retroFITS.json` beside `ExampleJacket.uplugin`. It registers
+Tifa's Example Jacket, selects a pose for its generated portrait, and sets its
+starting rarity, stat modifiers, Materia, AP upgrades, and shop price.
+
+```json
+{
+  "schemaVersion": 1,
+  "outfits": [
+    {
+      "registration": {
+        "character": "tifa",
+        "name": "Example Jacket",
+        "mesh": "/ExampleJacket/Models/SK_Jacket.SK_Jacket"
+      },
+      "portraitPose": "Tifa-HandsOnHips-1.tsv",
+      "description": "A lightweight jacket for magic-focused builds.",
+      "rarity": 3,
+      "stats": {
+        "magic": { "percent": 10 },
+        "defense": { "percent": -5 }
+      },
+      "materia": [
+        { "id": "M_MAG_004", "level": 2 }
+      ],
+      "progression": [
+        { "totalAp": 300, "materia": [{ "id": "M_MAG_004", "level": 3 }] },
+        { "totalAp": 600 }
+      ],
+      "acquisition": {
+        "shops": [
+          { "id": "KALMT_WEAPON_000", "gil": 1500 }
+        ]
+      }
+    }
+  ]
+}
+```
+
+Replace `mesh` with your outfit's cooked Unreal object path. Leave `portrait`
+unset to use the generated portrait. Omit `acquisition` to make the outfit
+available immediately. [Available portrait poses](#available-portrait-poses)
+
+To override an existing outfit as a player, save the file as
+`End/Mods/.retroprofiles/ExampleJacket.json` and replace the `registration`
+block with `"match": { "character": "tifa", "name": "Example Jacket" }`.
+Use the outfit's original registered name and the `.uplugin` filename stem for
+the override filename.
+
 ## Generated portrait poses
 
 Set `portraitPose` in an outfit entry in the author's `retroFITS.json` or in
@@ -75,16 +125,15 @@ gives Tifa's Example Jacket its own pose:
   "outfits": [
     {
       "match": { "character": "tifa", "name": "Example Jacket" },
-      "portraitPose": "pose-tifa-crossed-arms.tsv"
+      "portraitPose": "Tifa-ArmsCrossed-1.tsv"
     }
   ]
 }
 ```
 
-Use the full `.tsv` filename from the outfit character's folder in the
-[bundled pose library](../tools/in-game-portraits/headless/data/poses),
-`reference` for the model's reference pose, or `random` to use the character's
-shuffled pose list. A player override replaces the author's selection. Omit
+Use the full `.tsv` filename for a specific pose, `reference` for the model's
+reference pose, or `random` to use the character's shuffled pose list. A player
+override replaces the author's selection. Omit
 the field to inherit it or use `"portraitPose": null` to return to the
 character setting in `End/Mods/retroFITS-portraits.json`. If the specified pose
 is missing from the character's library, retroFITS uses the character setting
@@ -96,7 +145,197 @@ If the outfit already has a generated portrait, create an empty
 `End/Mods/.retrofits-regenerate-portraits` file before restarting the game to
 apply the new pose.
 
+For Vincent, Cid, Sephiroth, and Zack, register the outfit's cooked skeletal
+mesh in the author's sidecar to include it in portrait capture. Use the
+character keys `vincent`, `cid`, `sephiroth`, and `zack`.
+
+### Available portrait poses
+
+Expand a character to see their pose filenames and default outfit screenshots.
+Copy the filename, including `.tsv`, into `portraitPose`. Select a preview to
+open the larger image.
+
+<details>
+<summary>Aerith</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Aerith-ArmsCrossed-1.tsv` | <a href="images/portrait-poses/Aerith-ArmsCrossed-1.webp"><img src="images/portrait-poses/Aerith-ArmsCrossed-1.webp" alt="Aerith ArmsCrossed 1" width="144"></a> |
+| `Aerith-Excited-1.tsv` | <a href="images/portrait-poses/Aerith-Excited-1.webp"><img src="images/portrait-poses/Aerith-Excited-1.webp" alt="Aerith Excited 1" width="144"></a> |
+| `Aerith-Excited-2.tsv` | <a href="images/portrait-poses/Aerith-Excited-2.webp"><img src="images/portrait-poses/Aerith-Excited-2.webp" alt="Aerith Excited 2" width="144"></a> |
+| `Aerith-FingerUp-1.tsv` | <a href="images/portrait-poses/Aerith-FingerUp-1.webp"><img src="images/portrait-poses/Aerith-FingerUp-1.webp" alt="Aerith FingerUp 1" width="144"></a> |
+| `Aerith-HandOnHip-1.tsv` | <a href="images/portrait-poses/Aerith-HandOnHip-1.webp"><img src="images/portrait-poses/Aerith-HandOnHip-1.webp" alt="Aerith HandOnHip 1" width="144"></a> |
+| `Aerith-HandOnHip-2.tsv` | <a href="images/portrait-poses/Aerith-HandOnHip-2.webp"><img src="images/portrait-poses/Aerith-HandOnHip-2.webp" alt="Aerith HandOnHip 2" width="144"></a> |
+| `Aerith-HandsBehindBack-1.tsv` | <a href="images/portrait-poses/Aerith-HandsBehindBack-1.webp"><img src="images/portrait-poses/Aerith-HandsBehindBack-1.webp" alt="Aerith HandsBehindBack 1" width="144"></a> |
+| `Aerith-HandsUp-1.tsv` | <a href="images/portrait-poses/Aerith-HandsUp-1.webp"><img src="images/portrait-poses/Aerith-HandsUp-1.webp" alt="Aerith HandsUp 1" width="144"></a> |
+| `Aerith-HoldingHands-1.tsv` | <a href="images/portrait-poses/Aerith-HoldingHands-1.webp"><img src="images/portrait-poses/Aerith-HoldingHands-1.webp" alt="Aerith HoldingHands 1" width="144"></a> |
+| `Aerith-LeanForward-1.tsv` | <a href="images/portrait-poses/Aerith-LeanForward-1.webp"><img src="images/portrait-poses/Aerith-LeanForward-1.webp" alt="Aerith LeanForward 1" width="144"></a> |
+| `Aerith-LookingUp-1.tsv` | <a href="images/portrait-poses/Aerith-LookingUp-1.webp"><img src="images/portrait-poses/Aerith-LookingUp-1.webp" alt="Aerith LookingUp 1" width="144"></a> |
+| `Aerith-LookingUpSmiling-1.tsv` | <a href="images/portrait-poses/Aerith-LookingUpSmiling-1.webp"><img src="images/portrait-poses/Aerith-LookingUpSmiling-1.webp" alt="Aerith LookingUpSmiling 1" width="144"></a> |
+| `Aerith-Pouting-1.tsv` | <a href="images/portrait-poses/Aerith-Pouting-1.webp"><img src="images/portrait-poses/Aerith-Pouting-1.webp" alt="Aerith Pouting 1" width="144"></a> |
+| `Aerith-Praying-1.tsv` | <a href="images/portrait-poses/Aerith-Praying-1.webp"><img src="images/portrait-poses/Aerith-Praying-1.webp" alt="Aerith Praying 1" width="144"></a> |
+| `Aerith-Salute-1.tsv` | <a href="images/portrait-poses/Aerith-Salute-1.webp"><img src="images/portrait-poses/Aerith-Salute-1.webp" alt="Aerith Salute 1" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Barret</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Barret-ArmsDown-1.tsv` | <a href="images/portrait-poses/Barret-ArmsDown-1.webp"><img src="images/portrait-poses/Barret-ArmsDown-1.webp" alt="Barret ArmsDown 1" width="144"></a> |
+| `Barret-ArmsForwardWideStance-1.tsv` | <a href="images/portrait-poses/Barret-ArmsForwardWideStance-1.webp"><img src="images/portrait-poses/Barret-ArmsForwardWideStance-1.webp" alt="Barret ArmsForwardWideStance 1" width="144"></a> |
+| `Barret-BentKnees-1.tsv` | <a href="images/portrait-poses/Barret-BentKnees-1.webp"><img src="images/portrait-poses/Barret-BentKnees-1.webp" alt="Barret BentKnees 1" width="144"></a> |
+| `Barret-HandHeldOut-1.tsv` | <a href="images/portrait-poses/Barret-HandHeldOut-1.webp"><img src="images/portrait-poses/Barret-HandHeldOut-1.webp" alt="Barret HandHeldOut 1" width="144"></a> |
+| `Barret-MidStride-1.tsv` | <a href="images/portrait-poses/Barret-MidStride-1.webp"><img src="images/portrait-poses/Barret-MidStride-1.webp" alt="Barret MidStride 1" width="144"></a> |
+| `Barret-ReachingAcrossChest-1.tsv` | <a href="images/portrait-poses/Barret-ReachingAcrossChest-1.webp"><img src="images/portrait-poses/Barret-ReachingAcrossChest-1.webp" alt="Barret ReachingAcrossChest 1" width="144"></a> |
+| `Barret-SteppingForward-1.tsv` | <a href="images/portrait-poses/Barret-SteppingForward-1.webp"><img src="images/portrait-poses/Barret-SteppingForward-1.webp" alt="Barret SteppingForward 1" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Cait Sith</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `CaitSith-ArmsSpread-1.tsv` | <a href="images/portrait-poses/CaitSith-ArmsSpread-1.webp"><img src="images/portrait-poses/CaitSith-ArmsSpread-1.webp" alt="CaitSith ArmsSpread 1" width="144"></a> |
+| `CaitSith-BowingArmsSpread-1.tsv` | <a href="images/portrait-poses/CaitSith-BowingArmsSpread-1.webp"><img src="images/portrait-poses/CaitSith-BowingArmsSpread-1.webp" alt="CaitSith BowingArmsSpread 1" width="144"></a> |
+| `CaitSith-LeaningBack-1.tsv` | <a href="images/portrait-poses/CaitSith-LeaningBack-1.webp"><img src="images/portrait-poses/CaitSith-LeaningBack-1.webp" alt="CaitSith LeaningBack 1" width="144"></a> |
+| `CaitSith-OneArmRaised-1.tsv` | <a href="images/portrait-poses/CaitSith-OneArmRaised-1.webp"><img src="images/portrait-poses/CaitSith-OneArmRaised-1.webp" alt="CaitSith OneArmRaised 1" width="144"></a> |
+| `CaitSith-PalmsUp-1.tsv` | <a href="images/portrait-poses/CaitSith-PalmsUp-1.webp"><img src="images/portrait-poses/CaitSith-PalmsUp-1.webp" alt="CaitSith PalmsUp 1" width="144"></a> |
+| `CaitSith-ReachingForward-1.tsv` | <a href="images/portrait-poses/CaitSith-ReachingForward-1.webp"><img src="images/portrait-poses/CaitSith-ReachingForward-1.webp" alt="CaitSith ReachingForward 1" width="144"></a> |
+| `CaitSith-Shrugging-1.tsv` | <a href="images/portrait-poses/CaitSith-Shrugging-1.webp"><img src="images/portrait-poses/CaitSith-Shrugging-1.webp" alt="CaitSith Shrugging 1" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Cid</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Cid-ArmsDown-1.tsv` | <a href="images/portrait-poses/Cid-ArmsDown-1.webp"><img src="images/portrait-poses/Cid-ArmsDown-1.webp" alt="Cid ArmsDown 1" width="144"></a> |
+| `Cid-HandsOnHips-1.tsv` | <a href="images/portrait-poses/Cid-HandsOnHips-1.webp"><img src="images/portrait-poses/Cid-HandsOnHips-1.webp" alt="Cid HandsOnHips 1" width="144"></a> |
+| `Cid-OneHandRaised-1.tsv` | <a href="images/portrait-poses/Cid-OneHandRaised-1.webp"><img src="images/portrait-poses/Cid-OneHandRaised-1.webp" alt="Cid OneHandRaised 1" width="144"></a> |
+| `Cid-PalmsUp-1.tsv` | <a href="images/portrait-poses/Cid-PalmsUp-1.webp"><img src="images/portrait-poses/Cid-PalmsUp-1.webp" alt="Cid PalmsUp 1" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Cloud</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Cloud-ArmsCrossed-1.tsv` | <a href="images/portrait-poses/Cloud-ArmsCrossed-1.webp"><img src="images/portrait-poses/Cloud-ArmsCrossed-1.webp" alt="Cloud ArmsCrossed 1" width="144"></a> |
+| `Cloud-ArmsCrossed-2.tsv` | <a href="images/portrait-poses/Cloud-ArmsCrossed-2.webp"><img src="images/portrait-poses/Cloud-ArmsCrossed-2.webp" alt="Cloud ArmsCrossed 2" width="144"></a> |
+| `Cloud-ArmsCrossed-3.tsv` | <a href="images/portrait-poses/Cloud-ArmsCrossed-3.webp"><img src="images/portrait-poses/Cloud-ArmsCrossed-3.webp" alt="Cloud ArmsCrossed 3" width="144"></a> |
+| `Cloud-Determined-1.tsv` | <a href="images/portrait-poses/Cloud-Determined-1.webp"><img src="images/portrait-poses/Cloud-Determined-1.webp" alt="Cloud Determined 1" width="144"></a> |
+| `Cloud-GrabbingSword-1.tsv` | <a href="images/portrait-poses/Cloud-GrabbingSword-1.webp"><img src="images/portrait-poses/Cloud-GrabbingSword-1.webp" alt="Cloud GrabbingSword 1" width="144"></a> |
+| `Cloud-HandOnHip-1.tsv` | <a href="images/portrait-poses/Cloud-HandOnHip-1.webp"><img src="images/portrait-poses/Cloud-HandOnHip-1.webp" alt="Cloud HandOnHip 1" width="144"></a> |
+| `Cloud-HandOnHip-2.tsv` | <a href="images/portrait-poses/Cloud-HandOnHip-2.webp"><img src="images/portrait-poses/Cloud-HandOnHip-2.webp" alt="Cloud HandOnHip 2" width="144"></a> |
+| `Cloud-HandsOnHips-1.tsv` | <a href="images/portrait-poses/Cloud-HandsOnHips-1.webp"><img src="images/portrait-poses/Cloud-HandsOnHips-1.webp" alt="Cloud HandsOnHips 1" width="144"></a> |
+| `Cloud-HandsOnHips-2.tsv` | <a href="images/portrait-poses/Cloud-HandsOnHips-2.webp"><img src="images/portrait-poses/Cloud-HandsOnHips-2.webp" alt="Cloud HandsOnHips 2" width="144"></a> |
+| `Cloud-HoldingArm-1.tsv` | <a href="images/portrait-poses/Cloud-HoldingArm-1.webp"><img src="images/portrait-poses/Cloud-HoldingArm-1.webp" alt="Cloud HoldingArm 1" width="144"></a> |
+| `Cloud-HoldingArm-2.tsv` | <a href="images/portrait-poses/Cloud-HoldingArm-2.webp"><img src="images/portrait-poses/Cloud-HoldingArm-2.webp" alt="Cloud HoldingArm 2" width="144"></a> |
+| `Cloud-LookingForward-1.tsv` | <a href="images/portrait-poses/Cloud-LookingForward-1.webp"><img src="images/portrait-poses/Cloud-LookingForward-1.webp" alt="Cloud LookingForward 1" width="144"></a> |
+| `Cloud-LookingUp-1.tsv` | <a href="images/portrait-poses/Cloud-LookingUp-1.webp"><img src="images/portrait-poses/Cloud-LookingUp-1.webp" alt="Cloud LookingUp 1" width="144"></a> |
+| `Cloud-RubbingHead-1.tsv` | <a href="images/portrait-poses/Cloud-RubbingHead-1.webp"><img src="images/portrait-poses/Cloud-RubbingHead-1.webp" alt="Cloud RubbingHead 1" width="144"></a> |
+| `Cloud-SideLook-1.tsv` | <a href="images/portrait-poses/Cloud-SideLook-1.webp"><img src="images/portrait-poses/Cloud-SideLook-1.webp" alt="Cloud SideLook 1" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Red XIII</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `RedXIII-FrontPawExtended-1.tsv` | <a href="images/portrait-poses/RedXIII-FrontPawExtended-1.webp"><img src="images/portrait-poses/RedXIII-FrontPawExtended-1.webp" alt="RedXIII FrontPawExtended 1" width="144"></a> |
+| `RedXIII-Howl-1.tsv` | <a href="images/portrait-poses/RedXIII-Howl-1.webp"><img src="images/portrait-poses/RedXIII-Howl-1.webp" alt="RedXIII Howl 1" width="144"></a> |
+| `RedXIII-LowLunge-1.tsv` | <a href="images/portrait-poses/RedXIII-LowLunge-1.webp"><img src="images/portrait-poses/RedXIII-LowLunge-1.webp" alt="RedXIII LowLunge 1" width="144"></a> |
+| `RedXIII-LowStance-1.tsv` | <a href="images/portrait-poses/RedXIII-LowStance-1.webp"><img src="images/portrait-poses/RedXIII-LowStance-1.webp" alt="RedXIII LowStance 1" width="144"></a> |
+| `RedXIII-LowStance-2.tsv` | <a href="images/portrait-poses/RedXIII-LowStance-2.webp"><img src="images/portrait-poses/RedXIII-LowStance-2.webp" alt="RedXIII LowStance 2" width="144"></a> |
+| `RedXIII-WideStance-1.tsv` | <a href="images/portrait-poses/RedXIII-WideStance-1.webp"><img src="images/portrait-poses/RedXIII-WideStance-1.webp" alt="RedXIII WideStance 1" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Sephiroth</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Sephiroth-ArmOut-1.tsv` | <a href="images/portrait-poses/Sephiroth-ArmOut-1.webp"><img src="images/portrait-poses/Sephiroth-ArmOut-1.webp" alt="Sephiroth ArmOut 1" width="144"></a> |
+| `Sephiroth-ArmsDown-1.tsv` | <a href="images/portrait-poses/Sephiroth-ArmsDown-1.webp"><img src="images/portrait-poses/Sephiroth-ArmsDown-1.webp" alt="Sephiroth ArmsDown 1" width="144"></a> |
+| `Sephiroth-ArmsDown-2.tsv` | <a href="images/portrait-poses/Sephiroth-ArmsDown-2.webp"><img src="images/portrait-poses/Sephiroth-ArmsDown-2.webp" alt="Sephiroth ArmsDown 2" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Tifa</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Tifa-ArmsBehindBackSideways-1.tsv` | <a href="images/portrait-poses/Tifa-ArmsBehindBackSideways-1.webp"><img src="images/portrait-poses/Tifa-ArmsBehindBackSideways-1.webp" alt="Tifa ArmsBehindBackSideways 1" width="144"></a> |
+| `Tifa-ArmsBehindBackSideways-2.tsv` | <a href="images/portrait-poses/Tifa-ArmsBehindBackSideways-2.webp"><img src="images/portrait-poses/Tifa-ArmsBehindBackSideways-2.webp" alt="Tifa ArmsBehindBackSideways 2" width="144"></a> |
+| `Tifa-ArmsBehindBackSmile-1.tsv` | <a href="images/portrait-poses/Tifa-ArmsBehindBackSmile-1.webp"><img src="images/portrait-poses/Tifa-ArmsBehindBackSmile-1.webp" alt="Tifa ArmsBehindBackSmile 1" width="144"></a> |
+| `Tifa-ArmsCinched-1.tsv` | <a href="images/portrait-poses/Tifa-ArmsCinched-1.webp"><img src="images/portrait-poses/Tifa-ArmsCinched-1.webp" alt="Tifa ArmsCinched 1" width="144"></a> |
+| `Tifa-ArmsCrossed-1.tsv` | <a href="images/portrait-poses/Tifa-ArmsCrossed-1.webp"><img src="images/portrait-poses/Tifa-ArmsCrossed-1.webp" alt="Tifa ArmsCrossed 1" width="144"></a> |
+| `Tifa-ArmsDown-1.tsv` | <a href="images/portrait-poses/Tifa-ArmsDown-1.webp"><img src="images/portrait-poses/Tifa-ArmsDown-1.webp" alt="Tifa ArmsDown 1" width="144"></a> |
+| `Tifa-ArmsOutstretched-1.tsv` | <a href="images/portrait-poses/Tifa-ArmsOutstretched-1.webp"><img src="images/portrait-poses/Tifa-ArmsOutstretched-1.webp" alt="Tifa ArmsOutstretched 1" width="144"></a> |
+| `Tifa-BattleIdle-1.tsv` | <a href="images/portrait-poses/Tifa-BattleIdle-1.webp"><img src="images/portrait-poses/Tifa-BattleIdle-1.webp" alt="Tifa BattleIdle 1" width="144"></a> |
+| `Tifa-BattleIdle-2.tsv` | <a href="images/portrait-poses/Tifa-BattleIdle-2.webp"><img src="images/portrait-poses/Tifa-BattleIdle-2.webp" alt="Tifa BattleIdle 2" width="144"></a> |
+| `Tifa-Clapping-1.tsv` | <a href="images/portrait-poses/Tifa-Clapping-1.webp"><img src="images/portrait-poses/Tifa-Clapping-1.webp" alt="Tifa Clapping 1" width="144"></a> |
+| `Tifa-HandOnHip-1.tsv` | <a href="images/portrait-poses/Tifa-HandOnHip-1.webp"><img src="images/portrait-poses/Tifa-HandOnHip-1.webp" alt="Tifa HandOnHip 1" width="144"></a> |
+| `Tifa-HandsOnHips-1.tsv` | <a href="images/portrait-poses/Tifa-HandsOnHips-1.webp"><img src="images/portrait-poses/Tifa-HandsOnHips-1.webp" alt="Tifa HandsOnHips 1" width="144"></a> |
+| `Tifa-HandsOnHips-2.tsv` | <a href="images/portrait-poses/Tifa-HandsOnHips-2.webp"><img src="images/portrait-poses/Tifa-HandsOnHips-2.webp" alt="Tifa HandsOnHips 2" width="144"></a> |
+| `Tifa-HandsOnSkirt-1.tsv` | <a href="images/portrait-poses/Tifa-HandsOnSkirt-1.webp"><img src="images/portrait-poses/Tifa-HandsOnSkirt-1.webp" alt="Tifa HandsOnSkirt 1" width="144"></a> |
+| `Tifa-HandToChest-1.tsv` | <a href="images/portrait-poses/Tifa-HandToChest-1.webp"><img src="images/portrait-poses/Tifa-HandToChest-1.webp" alt="Tifa HandToChest 1" width="144"></a> |
+| `Tifa-LeanForward-1.tsv` | <a href="images/portrait-poses/Tifa-LeanForward-1.webp"><img src="images/portrait-poses/Tifa-LeanForward-1.webp" alt="Tifa LeanForward 1" width="144"></a> |
+| `Tifa-ReachingToArm-1.tsv` | <a href="images/portrait-poses/Tifa-ReachingToArm-1.webp"><img src="images/portrait-poses/Tifa-ReachingToArm-1.webp" alt="Tifa ReachingToArm 1" width="144"></a> |
+| `Tifa-SideGlance-1.tsv` | <a href="images/portrait-poses/Tifa-SideGlance-1.webp"><img src="images/portrait-poses/Tifa-SideGlance-1.webp" alt="Tifa SideGlance 1" width="144"></a> |
+| `Tifa-SidewaysSmile-1.tsv` | <a href="images/portrait-poses/Tifa-SidewaysSmile-1.webp"><img src="images/portrait-poses/Tifa-SidewaysSmile-1.webp" alt="Tifa SidewaysSmile 1" width="144"></a> |
+| `Tifa-ThumbsUp-1.tsv` | <a href="images/portrait-poses/Tifa-ThumbsUp-1.webp"><img src="images/portrait-poses/Tifa-ThumbsUp-1.webp" alt="Tifa ThumbsUp 1" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Vincent</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Vincent-ArmsDown-1.tsv` | <a href="images/portrait-poses/Vincent-ArmsDown-1.webp"><img src="images/portrait-poses/Vincent-ArmsDown-1.webp" alt="Vincent ArmsDown 1" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Yuffie</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Yuffie-ArmsDown-1.tsv` | <a href="images/portrait-poses/Yuffie-ArmsDown-1.webp"><img src="images/portrait-poses/Yuffie-ArmsDown-1.webp" alt="Yuffie ArmsDown 1" width="144"></a> |
+| `Yuffie-FistRaised-1.tsv` | <a href="images/portrait-poses/Yuffie-FistRaised-1.webp"><img src="images/portrait-poses/Yuffie-FistRaised-1.webp" alt="Yuffie FistRaised 1" width="144"></a> |
+| `Yuffie-HandOnHip-1.tsv` | <a href="images/portrait-poses/Yuffie-HandOnHip-1.webp"><img src="images/portrait-poses/Yuffie-HandOnHip-1.webp" alt="Yuffie HandOnHip 1" width="144"></a> |
+| `Yuffie-MidStride-1.tsv` | <a href="images/portrait-poses/Yuffie-MidStride-1.webp"><img src="images/portrait-poses/Yuffie-MidStride-1.webp" alt="Yuffie MidStride 1" width="144"></a> |
+| `Yuffie-PalmsUp-1.tsv` | <a href="images/portrait-poses/Yuffie-PalmsUp-1.webp"><img src="images/portrait-poses/Yuffie-PalmsUp-1.webp" alt="Yuffie PalmsUp 1" width="144"></a> |
+| `Yuffie-Shrugging-1.tsv` | <a href="images/portrait-poses/Yuffie-Shrugging-1.webp"><img src="images/portrait-poses/Yuffie-Shrugging-1.webp" alt="Yuffie Shrugging 1" width="144"></a> |
+| `Yuffie-Shrugging-2.tsv` | <a href="images/portrait-poses/Yuffie-Shrugging-2.webp"><img src="images/portrait-poses/Yuffie-Shrugging-2.webp" alt="Yuffie Shrugging 2" width="144"></a> |
+
+</details>
+
+<details>
+<summary>Zack</summary>
+
+| Pose filename | Default outfit screenshot |
+| --- | --- |
+| `Zack-ArmsDown-1.tsv` | <a href="images/portrait-poses/Zack-ArmsDown-1.webp"><img src="images/portrait-poses/Zack-ArmsDown-1.webp" alt="Zack ArmsDown 1" width="144"></a> |
+| `Zack-HandsOnHips-1.tsv` | <a href="images/portrait-poses/Zack-HandsOnHips-1.webp"><img src="images/portrait-poses/Zack-HandsOnHips-1.webp" alt="Zack HandsOnHips 1" width="144"></a> |
+| `Zack-HandsOnHips-2.tsv` | <a href="images/portrait-poses/Zack-HandsOnHips-2.webp"><img src="images/portrait-poses/Zack-HandsOnHips-2.webp" alt="Zack HandsOnHips 2" width="144"></a> |
+
+</details>
+
 ## Portraits and effects
+
+To capture custom artwork, you can use rePoser, a Windows tool for posing
+characters and capturing in-game portraits in FINAL FANTASY VII REBIRTH.
+[rePoser guide](https://github.com/SkylerWallace/rePoser/blob/main/rePoser.md)
 
 For `portrait`, use the cooked object path of a `Texture2D` or `PaperSprite`. When the field is omitted, retroFITS uses the DressCode registration's preview image or the previous profile layer's portrait. Use `"portrait": null` to hide it. Player overrides use `match` for both kinds of registration and can also override or clear portraits. If an outfit supports both loaders, set the preview image in the DressCode registration to make it available in DressCode.
 

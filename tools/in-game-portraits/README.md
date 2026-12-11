@@ -30,7 +30,7 @@ Create `End/Mods/retroFITS-portraits.json` in the Rebirth installation:
   "poses": {
     "tifa": "reference",
     "cloud": "random",
-    "aerith": "rosy.tsv"
+    "aerith": "Aerith-HandOnHip-2.tsv"
   }
 }
 ```
@@ -43,9 +43,11 @@ The Gold presets apply the original exposure, white balance, vignette, and night
 By default, startup capture shuffles each character's bundled poses and uses
 each pose once before repeating the shuffled order. Use
 `reference` for the reference pose or enter the exact filename, including its
-extension, from that character's folder in the [bundled library](headless/data/poses).
+extension. Existing settings using the earlier filenames still work.
+[Available portrait poses](../../docs/OutfitMetadata.md#available-portrait-poses)
 The character keys are `cloud`,
-`barret`, `tifa`, `aerith`, `redXIII`, `yuffie`, and `caitSith`.
+`barret`, `tifa`, `aerith`, `redXIII`, `yuffie`, `caitSith`, `vincent`, `cid`,
+`sephiroth`, and `zack`.
 Use [`portraitPose` in the outfit sidecar](../../docs/OutfitMetadata.md#generated-portrait-poses)
 to override the character setting for one outfit.
 The benchmark records the lighting preset and selected saved pose for each capture.

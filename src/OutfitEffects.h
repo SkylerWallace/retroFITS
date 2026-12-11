@@ -11,6 +11,8 @@
 
 namespace outfit_effects {
 
+inline constexpr int equipmentPlayerCount = 7;
+
 struct WeaponSkin {
     std::uint8_t player;
     std::string id;
@@ -178,7 +180,9 @@ bool CanUseGeneratedPortrait(std::size_t index, const std::vector<dresscode_cata
                              const std::vector<Effects>& effects, bool captureVariants);
 bool ExportPortraitDemo(const std::filesystem::path& root,
                         const std::vector<dresscode_catalog::Outfit>& outfits,
-                        const std::vector<Effects>& effects, bool captureVariants, bool regenerate);
+                        const std::vector<Effects>& effects,
+                        const std::vector<dresscode_catalog::Outfit>& portraitOutfits,
+                        const std::vector<Effects>& portraitEffects, bool captureVariants, bool regenerate);
 
 std::vector<Effects> Load(const std::filesystem::path& author,
                           const std::filesystem::path& player,

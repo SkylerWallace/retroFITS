@@ -22,8 +22,9 @@ using namespace winrt::Windows::Data::Json;
 namespace fs = std::filesystem;
 
 constexpr std::size_t kMaxFileBytes = 256 * 1024;
-constexpr const wchar_t* kPlayers[] = {
+constexpr const wchar_t* kOutfitCharacters[] = {
     L"cloud", L"barret", L"tifa", L"aerith", L"redXIII", L"yuffie", L"caitSith",
+    L"vincent", L"cid", L"sephiroth", L"zack",
 };
 
 struct Apartment {
@@ -82,10 +83,10 @@ std::string AssetPath(const JsonObject& object, const wchar_t* key) {
 dresscode_catalog::Outfit ReadRegistration(const JsonObject& registration) {
     CheckKeys(registration, L"character", L"name", L"mesh", L"actor");
     const auto character = Text(registration, L"character", 16);
-    const auto player = std::find(std::begin(kPlayers), std::end(kPlayers), character);
-    Require(player != std::end(kPlayers), "unknown outfit character");
+    const auto player = std::find(std::begin(kOutfitCharacters), std::end(kOutfitCharacters), character);
+    Require(player != std::end(kOutfitCharacters), "unknown outfit character");
     dresscode_catalog::Outfit outfit{};
-    outfit.player = static_cast<std::uint8_t>(player - std::begin(kPlayers));
+    outfit.player = static_cast<std::uint8_t>(player - std::begin(kOutfitCharacters));
     outfit.name = to_string(Text(registration, L"name", 255));
     Require(!outfit.name.empty(), "registered outfit name must not be empty");
     if (registration.HasKey(L"mesh")) {
@@ -95,6 +96,8 @@ dresscode_catalog::Outfit ReadRegistration(const JsonObject& registration) {
         outfit.actorPath = AssetPath(registration, L"actor");
     }
     Require(!outfit.meshPath.empty() || !outfit.actorPath.empty(), "registration requires mesh or actor");
+    Require(outfit.player < equipmentPlayerCount || outfit.actorPath.empty(),
+            "this character requires a mesh for portrait capture");
     return outfit;
 }
 
@@ -107,7 +110,7 @@ std::size_t Match(const JsonObject& match, const std::vector<dresscode_catalog::
     std::size_t selected = outfits.size();
     for (std::size_t i = 0; i < outfits.size(); ++i) {
         const auto& outfit = outfits[i];
-        if (outfit.player >= std::size(kPlayers) || character != kPlayers[outfit.player] ||
+        if (outfit.player >= std::size(kOutfitCharacters) || character != kOutfitCharacters[outfit.player] ||
             name != outfit.name || (!asset.empty() && asset != outfit.actorPath && asset != outfit.meshPath)) {
             continue;
         }
@@ -522,9 +525,10 @@ std::vector<WeaponSkin> LoadWeaponSkins(const fs::path& author, void (*log)(cons
                 return (ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') || ch == L'-' || ch == L'_';
             }), "invalid weapon skin id");
             const auto character = Text(entry, L"character", 16);
-            const auto player = std::find(std::begin(kPlayers), std::end(kPlayers), character);
-            Require(player != std::end(kPlayers), "unknown weapon skin character");
-            WeaponSkin skin{static_cast<std::uint8_t>(player - std::begin(kPlayers)), to_string(id),
+            const auto playersEnd = std::begin(kOutfitCharacters) + equipmentPlayerCount;
+            const auto player = std::find(std::begin(kOutfitCharacters), playersEnd, character);
+            Require(player != playersEnd, "unknown weapon skin character");
+            WeaponSkin skin{static_cast<std::uint8_t>(player - std::begin(kOutfitCharacters)), to_string(id),
                             Text(entry, L"name", 255), AssetPath(entry, L"mesh"), {}};
             Require(!skin.name.empty(), "weapon skin name must not be empty");
             Require(std::none_of(skins.begin(), skins.end(), [&](const auto& other) {
@@ -732,14 +736,9 @@ bool CanUseGeneratedPortrait(std::size_t index, const std::vector<dresscode_cata
     return captureVariants || !outfits[index].portraitPose.empty() || PortraitBase(index, outfits, effects) == index;
 }
 
-bool ExportPortraitDemo(const fs::path& root,
-                        const std::vector<dresscode_catalog::Outfit>& outfits,
-                        const std::vector<Effects>& effects, bool captureVariants, bool regenerate) {
-    const auto path = root / L".retrofits-portrait-demo.json";
-
-    const Apartment apartment;
-    JsonArray jobs;
-    JsonArray unsupported;
+static void AppendPortraitJobs(const std::vector<dresscode_catalog::Outfit>& outfits,
+                               const std::vector<Effects>& effects, bool captureVariants, bool regenerate,
+                               JsonArray& jobs, JsonArray& unsupported) {
     for (std::size_t i = 0; i < outfits.size(); ++i) {
         const auto& outfit = outfits[i];
         const bool replaceGenerated = regenerate && outfit.portraitPath == outfit.generatedPortraitPath;
@@ -747,8 +746,8 @@ bool ExportPortraitDemo(const fs::path& root,
             !CanUseGeneratedPortrait(i, outfits, effects, captureVariants)) continue;
         JsonObject row;
         row.SetNamedValue(L"name", JsonValue::CreateStringValue(to_hstring(outfit.name)));
-        if (outfit.player < std::size(kPlayers)) {
-            row.SetNamedValue(L"character", JsonValue::CreateStringValue(kPlayers[outfit.player]));
+        if (outfit.player < std::size(kOutfitCharacters)) {
+            row.SetNamedValue(L"character", JsonValue::CreateStringValue(kOutfitCharacters[outfit.player]));
         }
         row.SetNamedValue(L"asset", JsonValue::CreateStringValue(to_hstring(outfit.AppearanceAsset())));
         if (!outfit.portraitProfile.empty()) {
@@ -764,6 +763,20 @@ bool ExportPortraitDemo(const fs::path& root,
         }
         jobs.Append(row);
     }
+}
+
+bool ExportPortraitDemo(const fs::path& root,
+                        const std::vector<dresscode_catalog::Outfit>& outfits,
+                        const std::vector<Effects>& effects,
+                        const std::vector<dresscode_catalog::Outfit>& portraitOutfits,
+                        const std::vector<Effects>& portraitEffects, bool captureVariants, bool regenerate) {
+    const auto path = root / L".retrofits-portrait-demo.json";
+
+    const Apartment apartment;
+    JsonArray jobs;
+    JsonArray unsupported;
+    AppendPortraitJobs(outfits, effects, captureVariants, regenerate, jobs, unsupported);
+    AppendPortraitJobs(portraitOutfits, portraitEffects, captureVariants, regenerate, jobs, unsupported);
     JsonObject manifest;
     manifest.SetNamedValue(L"outfits", jobs);
     manifest.SetNamedValue(L"unsupported", unsupported);

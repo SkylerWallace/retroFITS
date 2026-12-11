@@ -2516,7 +2516,7 @@ std::uint64_t EquippedSpec(std::uint8_t player) {
     return name;
 }
 
-constexpr int kPlayerCount = 7;
+constexpr int kPlayerCount = outfit_effects::equipmentPlayerCount;
 
 struct OutfitChoice {
     std::uint64_t spec;
@@ -2562,6 +2562,8 @@ const CostumeLabel* BeachwearCostume(std::uint8_t player, int group) {
 
 std::vector<dresscode_catalog::Outfit> importedOutfits;
 std::vector<outfit_effects::Effects> importedEffects;
+std::vector<dresscode_catalog::Outfit> portraitOnlyOutfits;
+std::vector<outfit_effects::Effects> portraitOnlyEffects;
 std::vector<std::string> outfitPurchaseKeys;
 struct RegisteredWeaponSkin : outfit_effects::WeaponSkin {
     std::string saveKey;
@@ -3026,19 +3028,27 @@ std::string OutfitSaveKey(const dresscode_catalog::Outfit& outfit) {
 void RegisterOutfits(std::vector<dresscode_catalog::Outfit>& outfits,
                      std::vector<outfit_effects::Effects>& effects,
                      const std::wstring& profile = {}) {
-    std::vector<std::string> purchaseKeys;
-    purchaseKeys.reserve(outfits.size());
-    for (const auto& outfit : outfits) {
-        purchaseKeys.push_back(OutfitSaveKey(outfit));
-    }
     importedOutfits.reserve(importedOutfits.size() + outfits.size());
     importedEffects.reserve(importedEffects.size() + effects.size());
-    outfitPurchaseKeys.reserve(outfitPurchaseKeys.size() + purchaseKeys.size());
+    outfitPurchaseKeys.reserve(outfitPurchaseKeys.size() + outfits.size());
     for (std::size_t i = 0; i < outfits.size(); ++i) {
-        outfits[i].portraitProfile = profile;
-        importedOutfits.push_back(std::move(outfits[i]));
+        auto& outfit = outfits[i];
+        outfit.portraitProfile = profile;
+        if (outfit.player >= kPlayerCount) {
+            const auto existing = std::find_if(portraitOnlyOutfits.begin(), portraitOnlyOutfits.end(),
+                [&](const auto& other) {
+                    return other.portraitProfile == profile && other.player == outfit.player &&
+                           other.name == outfit.name && other.meshPath == outfit.meshPath;
+                });
+            if (existing == portraitOnlyOutfits.end()) {
+                portraitOnlyOutfits.push_back(std::move(outfit));
+                portraitOnlyEffects.push_back(std::move(effects[i]));
+            }
+            continue;
+        }
+        outfitPurchaseKeys.push_back(OutfitSaveKey(outfit));
+        importedOutfits.push_back(std::move(outfit));
         importedEffects.push_back(std::move(effects[i]));
-        outfitPurchaseKeys.push_back(std::move(purchaseKeys[i]));
     }
 }
 
@@ -3061,20 +3071,21 @@ void RegisterMountedOutfits104() {
     for (const auto& [path, mount] : nativeOutfitMounts) {
         if (!mount.mounted || mount.vanillaCatalog) continue;
         RegisterWeaponSkins(mount.weaponSkins, mount.plugin);
-        std::vector<std::size_t> catalogIndices;
-        catalogIndices.reserve(mount.pack.outfits.size());
+        std::vector<std::size_t> catalogIndices(mount.pack.outfits.size());
         for (std::size_t i = 0; i < mount.pack.outfits.size(); ++i) {
             const auto& outfit = mount.pack.outfits[i];
-            const auto key = OutfitSaveKey(outfit);
-            const auto existing = std::find(outfitPurchaseKeys.begin(), outfitPurchaseKeys.end(), key);
-            if (existing != outfitPurchaseKeys.end()) {
-                catalogIndices.push_back(static_cast<std::size_t>(existing - outfitPurchaseKeys.begin()));
-                continue;
+            if (outfit.player < kPlayerCount) {
+                const auto key = OutfitSaveKey(outfit);
+                const auto existing = std::find(outfitPurchaseKeys.begin(), outfitPurchaseKeys.end(), key);
+                if (existing != outfitPurchaseKeys.end()) {
+                    catalogIndices[i] = static_cast<std::size_t>(existing - outfitPurchaseKeys.begin());
+                    continue;
+                }
+                catalogIndices[i] = importedOutfits.size();
             }
-            catalogIndices.push_back(importedOutfits.size());
             std::vector outfits{outfit};
             std::vector effects{mount.previewEffects[i]};
-            if (const auto family = effects.front().familyBase) {
+            if (const auto family = effects.front().familyBase; family && outfit.player < kPlayerCount) {
                 effects.front().familyBase = catalogIndices.at(*family);
             }
             RegisterOutfits(outfits, effects, std::filesystem::u8path(mount.plugin).wstring());
@@ -3217,8 +3228,34 @@ std::filesystem::path NativePortraitPng(const std::string& asset) {
     return std::filesystem::is_regular_file(png, error) ? png : std::filesystem::path{};
 }
 
-bool CanUseGeneratedPortrait(std::size_t index) {
-    return outfit_effects::CanUseGeneratedPortrait(index, importedOutfits, importedEffects, capturePortraitVariants);
+void PrepareStartupPortraits(std::vector<dresscode_catalog::Outfit>& outfits,
+                             const std::vector<outfit_effects::Effects>& effects) {
+    for (std::size_t i = 0; i < outfits.size(); ++i) {
+        auto& outfit = outfits[i];
+        if (ignoreIncludedPortraits) {
+            outfit.portraitPath.clear();
+            if (!legacyRuntime) outfit.shopPortraitPath.clear();
+        }
+        if (!legacyRuntime && (outfit.portraitPath.rfind("/RetroFITSCapture_", 0) == 0 ||
+            outfit.portraitPath.rfind("/RetroFITSGenerated_", 0) == 0) && !IsMountedPortrait(outfit.portraitPath)) {
+            outfit.portraitPath.clear();
+        }
+        if (!outfit.portraitPath.empty() || !outfit_effects::CanUseGeneratedPortrait(i, outfits, effects, capturePortraitVariants)) {
+            continue;
+        }
+        const auto& path = outfit.generatedPortraitPath;
+        if (legacyRuntime ? !NativePortraitPng(path).empty() : IsMountedPortrait(path)) outfit.portraitPath = path;
+    }
+}
+
+void QueueStartupPortraits(const std::filesystem::path& end, bool regenerate) {
+    ApplyOutfitFamilyEffects(portraitOnlyOutfits, portraitOnlyEffects);
+    PrepareStartupPortraits(importedOutfits, importedEffects);
+    PrepareStartupPortraits(portraitOnlyOutfits, portraitOnlyEffects);
+    const auto haveJobs = outfit_effects::ExportPortraitDemo(generatedPortraitMods, importedOutfits, importedEffects,
+        portraitOnlyOutfits, portraitOnlyEffects, capturePortraitVariants, regenerate);
+    InheritOutfitPortraits();
+    if (haveJobs) StartPortraitWorker(end);
 }
 
 void InitializeLegacyNativePortraits() {
@@ -3237,19 +3274,8 @@ void InitializeLegacyNativePortraits() {
     generatedPortraitMods = root;
     ignoreIncludedPortraits = fs::is_regular_file(root / L".retrofits-ignore-included-portraits");
     capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants");
-    for (std::size_t i = 0; i < importedOutfits.size(); ++i) {
-        auto& outfit = importedOutfits[i];
-        if (ignoreIncludedPortraits) outfit.portraitPath.clear();
-        if (outfit.portraitPath.empty() && CanUseGeneratedPortrait(i) &&
-            !NativePortraitPng(outfit.generatedPortraitPath).empty()) {
-            outfit.portraitPath = outfit.generatedPortraitPath;
-        }
-    }
     const auto regenerate = fs::is_regular_file(root / L".retrofits-regenerate-portraits");
-    const auto haveJobs = outfit_effects::ExportPortraitDemo(root, importedOutfits, importedEffects,
-                                                           capturePortraitVariants, regenerate);
-    InheritOutfitPortraits();
-    if (haveJobs) StartPortraitWorker(end);
+    QueueStartupPortraits(end, regenerate);
 }
 
 void RefreshGeneratedPortraits() {
@@ -3279,9 +3305,13 @@ void RefreshGeneratedPortraits() {
     for (const auto& [profile, indices] : profiles) {
         std::vector<dresscode_catalog::Outfit> subset;
         for (const auto i : indices) subset.push_back(importedOutfits[i]);
+        for (const auto& outfit : portraitOnlyOutfits) {
+            if (outfit.portraitProfile == profile) subset.push_back(outfit);
+        }
         outfit_effects::Load({}, generatedPortraitMods / L".retroprofiles" / (profile + L".json"), subset, Log);
-        for (std::size_t i = 0; i < subset.size(); ++i) {
-            if (!CanUseGeneratedPortrait(indices[i])) continue;
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+            if (!outfit_effects::CanUseGeneratedPortrait(indices[i], importedOutfits,
+                                                        importedEffects, capturePortraitVariants)) continue;
             const auto& path = subset[i].generatedPortraitPath;
             auto& outfit = importedOutfits[indices[i]];
             const auto published = legacyRuntime ? !NativePortraitPng(path).empty() : IsMountedPortrait(path);
@@ -3516,27 +3546,8 @@ void ReadOutfitPacks() {
         }
     }
     ApplyOutfitFamilyEffects(importedOutfits, importedEffects);
-    for (std::size_t i = 0; i < importedOutfits.size(); ++i) {
-        auto& outfit = importedOutfits[i];
-        if (ignoreIncludedPortraits) {
-            outfit.portraitPath.clear();
-            outfit.shopPortraitPath.clear();
-        }
-        if ((outfit.portraitPath.rfind("/RetroFITSCapture_", 0) == 0 ||
-             outfit.portraitPath.rfind("/RetroFITSGenerated_", 0) == 0) &&
-            !IsMountedPortrait(outfit.portraitPath)) {
-            outfit.portraitPath.clear();
-        }
-        if (outfit.portraitPath.empty() && CanUseGeneratedPortrait(i) &&
-            IsMountedPortrait(outfit.generatedPortraitPath)) {
-            outfit.portraitPath = outfit.generatedPortraitPath;
-        }
-    }
     const bool regenerate = fs::is_regular_file(root / L".retrofits-regenerate-portraits", error);
-    const auto haveJobs = outfit_effects::ExportPortraitDemo(root, importedOutfits, importedEffects,
-                                                           capturePortraitVariants, regenerate);
-    InheritOutfitPortraits();
-    if (haveJobs) StartPortraitWorker(end);
+    QueueStartupPortraits(end, regenerate);
 }
 
 void PumpGameMessages() {
