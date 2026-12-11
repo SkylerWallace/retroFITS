@@ -127,6 +127,12 @@
               }
             ]
           },
+          "portraitPose": {
+            "description": "Bundled pose filename for this outfit's generated portrait, or reference or random. Omit to inherit or use null to fall back to the character setting.",
+            "type": ["string", "null"],
+            "maxLength": 255,
+            "pattern": "^(reference|random|[^/\\\\:\\r\\n\\t\\u0000]+\\.[tT][sS][vV])$"
+          },
           "generatedPortrait": {
             "description": "Cooked portrait written by retroFITS for an outfit missing artwork.",
             "$ref": "#/$defs/assetPath"

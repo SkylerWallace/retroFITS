@@ -174,6 +174,8 @@ void ApplyDefaultProgression(Effects& effects);
 
 std::size_t PortraitBase(std::size_t index, const std::vector<dresscode_catalog::Outfit>& outfits,
                          const std::vector<Effects>& effects);
+bool CanUseGeneratedPortrait(std::size_t index, const std::vector<dresscode_catalog::Outfit>& outfits,
+                             const std::vector<Effects>& effects, bool captureVariants);
 bool ExportPortraitDemo(const std::filesystem::path& root,
                         const std::vector<dresscode_catalog::Outfit>& outfits,
                         const std::vector<Effects>& effects, bool captureVariants, bool regenerate);

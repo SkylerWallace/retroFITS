@@ -169,17 +169,20 @@ fn generate(
         let mut startup_wait = 0.;
         loop {
             let load_start = Instant::now();
-            for (index, outfit, pose) in jobs.by_ref().take(load_count) {
+            for job in jobs.by_ref().take(load_count) {
                 let slot = slots.pop_front().expect("portrait slot available");
                 let mut portrait = Portrait {
-                    directory: output.join((index + 1).to_string()),
-                    row: outfit.clone(),
+                    directory: output.join((job.index + 1).to_string()),
+                    row: job.outfit.clone(),
                 };
+                if let Some(warning) = job.pose_warning {
+                    portrait.row["poseWarning"] = json!(warning);
+                }
                 let started = Instant::now();
                 let mut title_wait = 0.;
                 if let Err(error) = stage_portrait(
                     &mut portrait,
-                    pose.map(PathBuf::as_path),
+                    job.pose,
                     slot,
                     capture.stage,
                     lighting.name == "default",

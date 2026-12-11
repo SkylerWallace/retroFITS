@@ -3218,7 +3218,7 @@ std::filesystem::path NativePortraitPng(const std::string& asset) {
 }
 
 bool CanUseGeneratedPortrait(std::size_t index) {
-    return capturePortraitVariants || outfit_effects::PortraitBase(index, importedOutfits, importedEffects) == index;
+    return outfit_effects::CanUseGeneratedPortrait(index, importedOutfits, importedEffects, capturePortraitVariants);
 }
 
 void InitializeLegacyNativePortraits() {

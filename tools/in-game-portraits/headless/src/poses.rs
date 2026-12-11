@@ -96,7 +96,12 @@ pub fn stage_pose(source: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) type PortraitJob<'a> = (usize, &'a Value, Option<&'a PathBuf>);
+pub(crate) struct PortraitJob<'a> {
+    pub index: usize,
+    pub outfit: &'a Value,
+    pub pose: Option<&'a Path>,
+    pub pose_warning: Option<String>,
+}
 
 pub(crate) fn portrait_jobs<'a>(
     outfits: &'a [Value],
@@ -113,26 +118,34 @@ pub(crate) fn portrait_jobs<'a>(
         .map(|(index, outfit)| {
             let character = outfit["character"].as_str().unwrap_or_default();
             let pool = choices.iter().position(|(owner, _)| *owner == character);
-            let selection = settings["poses"]
-                .get(character)
-                .map_or(Some("random"), Value::as_str)
-                .ok_or_else(|| format!("Invalid portrait pose for {character}. Use random, reference, or a saved pose filename."))?;
-            let pose = match selection {
-                "reference" => None,
-                "random" => pool
-                    .and_then(|pool| rotations[pool].next())
-                    .map(|pose| &pose.path),
-                filename => Some(&pool
+            let mut select = |selection: &str| match selection {
+                "reference" => Some(None),
+                "random" => Some(pool.and_then(|pool| rotations[pool].next()).map(|pose| pose.path.as_path())),
+                filename => pool
                     .and_then(|pool| {
                         choices[pool].1.iter().find(|pose| {
                             pose.path.file_name().and_then(|name| name.to_str())
                                 .is_some_and(|name| name.eq_ignore_ascii_case(filename))
                         })
                     })
-                    .ok_or_else(|| format!("Saved portrait pose {filename} was not found for {character}."))?
-                    .path),
+                    .map(|pose| Some(pose.path.as_path())),
             };
-            Ok((index, outfit, pose))
+            let mut job = PortraitJob { index, outfit, pose: None, pose_warning: None };
+            let outfit_pose = outfit["portraitPose"].as_str();
+            if let Some(pose) = outfit_pose.and_then(&mut select) {
+                job.pose = pose;
+                return Ok(job);
+            }
+            job.pose_warning = outfit_pose.map(|filename| {
+                format!("Bundled portrait pose {filename} was not found for {character}. Using the character setting.")
+            });
+            let selection = settings["poses"]
+                .get(character)
+                .map_or(Some("random"), Value::as_str)
+                .ok_or_else(|| format!("Invalid portrait pose for {character}. Use random, reference, or a saved pose filename."))?;
+            job.pose = select(selection)
+                .ok_or_else(|| format!("Saved portrait pose {selection} was not found for {character}."))?;
+            Ok(job)
         })
         .collect()
 }
@@ -185,6 +198,52 @@ pub(crate) fn bundled_pose_choices(poses: &Path) -> Vec<(&'static str, Vec<Saved
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outfit_pose_overrides_character_setting() {
+        let choices = [(
+            "tifa",
+            vec![
+                SavedPose {
+                    name: "crossed arms".into(),
+                    path: "tifa/pose-tifa-crossed-arms.tsv".into(),
+                },
+                SavedPose {
+                    name: "thumbs up".into(),
+                    path: "tifa/pose-tifa-thumbs-up.tsv".into(),
+                },
+            ],
+        )];
+        let outfits = [
+            json!({"character": "tifa", "portraitPose": "POSE-TIFA-CROSSED-ARMS.TSV"}),
+            json!({"character": "tifa", "portraitPose": "reference"}),
+            json!({"character": "tifa", "portraitPose": "random"}),
+            json!({"character": "tifa", "portraitPose": "pose-cloud-side-look.tsv"}),
+            json!({"character": "tifa"}),
+        ];
+        let settings = json!({"poses": {"tifa": "pose-tifa-thumbs-up.tsv"}});
+        let jobs = portrait_jobs(&outfits, &settings, &choices).unwrap();
+        let crossed_arms = Some(choices[0].1[0].path.as_path());
+        let thumbs_up = Some(choices[0].1[1].path.as_path());
+
+        assert_eq!(jobs[0].pose, crossed_arms);
+        assert_eq!(jobs[1].pose, None);
+        assert_eq!(jobs[2].pose, crossed_arms);
+        assert_eq!(jobs[3].pose, thumbs_up);
+        assert!(
+            jobs[3]
+                .pose_warning
+                .as_deref()
+                .unwrap()
+                .contains("pose-cloud-side-look.tsv")
+        );
+        assert_eq!(jobs[4].pose, thumbs_up);
+        assert!(
+            jobs.iter()
+                .enumerate()
+                .all(|(i, job)| job.pose_warning.is_some() == (i == 3))
+        );
+    }
 
     #[test]
     fn bundled_poses_can_be_selected_and_staged() {

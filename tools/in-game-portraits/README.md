@@ -4,7 +4,7 @@ On Steam 1.005, retroFITS finds outfits missing portraits and generates their ar
 
 While portraits are generating, the black **Generating assets…** screen shows a spinner, progress bar, portrait count, and estimated time remaining. Rebirth ignores keyboard, mouse, and controller input during the batch. Controls resume when the cover closes.
 
-retroFITS keeps author-supplied portraits. By default it captures the base outfit once per family. Variants without authored artwork inherit the base portrait on startup and when it is refreshed, even if an earlier test generated individual textures for the variants.
+retroFITS keeps author-supplied portraits. By default it captures the base outfit once per family. Variants without authored artwork or an individual pose inherit the base portrait on startup and when it is refreshed, even if an earlier test generated individual textures for the variants.
 
 Create an empty `End/Mods/.retrofits-capture-portrait-variants` to opt into individual variant portraits. To test generated artwork for an outfit that includes its own image, use `End/Mods/.retrofits-ignore-included-portraits` and remove that marker when finished.
 
@@ -46,6 +46,8 @@ each pose once before repeating the shuffled order. Use
 extension, from that character's folder in the [bundled library](headless/data/poses).
 The character keys are `cloud`,
 `barret`, `tifa`, `aerith`, `redXIII`, `yuffie`, and `caitSith`.
+Use [`portraitPose` in the outfit sidecar](../../docs/OutfitMetadata.md#generated-portrait-poses)
+to override the character setting for one outfit.
 The benchmark records the lighting preset and selected saved pose for each capture.
 If a saved pose does not match an outfit's skeleton, capture uses that
 outfit's reference pose and records the incompatible filename in the benchmark.

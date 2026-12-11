@@ -30,6 +30,7 @@ struct Outfit {
     std::string actorPath;
     std::string portraitPath;
     std::string shopPortraitPath;
+    std::wstring portraitPose;
     std::string variantFamily;
     std::string variantFamilyKey;
     bool variantDefault = false;

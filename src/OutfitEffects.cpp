@@ -262,7 +262,7 @@ ModularOutfit ReadModular(const JsonObject& data, const dresscode_catalog::Outfi
 }
 
 void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& result) {
-    CheckKeys(entry, L"match", L"registration", L"portrait", L"shopPortrait", L"description", L"stats", L"materia",
+    CheckKeys(entry, L"match", L"registration", L"portrait", L"portraitPose", L"shopPortrait", L"description", L"stats", L"materia",
               L"acquisition", L"rarity", L"displayName", L"hidden", L"beachwear", L"progression", L"family",
               L"passives", L"familyDefault", L"modular", L"generatedPortrait");
     if (entry.HasKey(L"modular")) {
@@ -332,6 +332,18 @@ void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& 
         const auto portrait = entry.GetNamedValue(L"portrait");
         outfit.portraitPath = portrait.ValueType() == JsonValueType::Null
             ? std::string{} : AssetPath(entry, L"portrait");
+    }
+    if (entry.HasKey(L"portraitPose")) {
+        if (entry.GetNamedValue(L"portraitPose").ValueType() == JsonValueType::Null) {
+            outfit.portraitPose.clear();
+        } else {
+            auto pose = Text(entry, L"portraitPose", 255);
+            Require(pose == L"reference" || pose == L"random" ||
+                    (pose.size() > 4 && _wcsicmp(pose.c_str() + pose.size() - 4, L".tsv") == 0 &&
+                     pose.find_first_of(L"/\\:\r\n\t") == pose.npos),
+                    "portraitPose requires a bundled .tsv filename, reference, or random");
+            outfit.portraitPose = std::move(pose);
+        }
     }
     if (entry.HasKey(L"generatedPortrait")) {
         outfit.generatedPortraitPath = AssetPath(entry, L"generatedPortrait");
@@ -715,6 +727,11 @@ std::size_t PortraitBase(std::size_t index, const std::vector<dresscode_catalog:
     return firstBase.value_or(firstVisible.value_or(index));
 }
 
+bool CanUseGeneratedPortrait(std::size_t index, const std::vector<dresscode_catalog::Outfit>& outfits,
+                             const std::vector<Effects>& effects, bool captureVariants) {
+    return captureVariants || !outfits[index].portraitPose.empty() || PortraitBase(index, outfits, effects) == index;
+}
+
 bool ExportPortraitDemo(const fs::path& root,
                         const std::vector<dresscode_catalog::Outfit>& outfits,
                         const std::vector<Effects>& effects, bool captureVariants, bool regenerate) {
@@ -727,7 +744,7 @@ bool ExportPortraitDemo(const fs::path& root,
         const auto& outfit = outfits[i];
         const bool replaceGenerated = regenerate && outfit.portraitPath == outfit.generatedPortraitPath;
         if (effects[i].hidden || (!outfit.portraitPath.empty() && !replaceGenerated) ||
-            (!captureVariants && PortraitBase(i, outfits, effects) != i)) continue;
+            !CanUseGeneratedPortrait(i, outfits, effects, captureVariants)) continue;
         JsonObject row;
         row.SetNamedValue(L"name", JsonValue::CreateStringValue(to_hstring(outfit.name)));
         if (outfit.player < std::size(kPlayers)) {
@@ -742,6 +759,9 @@ bool ExportPortraitDemo(const fs::path& root,
             continue;
         }
         row.SetNamedValue(L"mesh", JsonValue::CreateStringValue(to_hstring(outfit.meshPath)));
+        if (!outfit.portraitPose.empty()) {
+            row.SetNamedValue(L"portraitPose", JsonValue::CreateStringValue(outfit.portraitPose));
+        }
         jobs.Append(row);
     }
     JsonObject manifest;

@@ -3,11 +3,11 @@
 Authors can ship a UTF-8 `retroFITS.json` outfit profile beside the outfit's
 `.uplugin`. Collection profiles and player overrides can extend that
 profile from `End\Mods\.retroprofiles\<PluginName>.json`. For example,
-use `Profiles\ExampleJacket.json` for `ExampleJacket.uplugin`.
+use `End\Mods\.retroprofiles\ExampleJacket.json` for `ExampleJacket.uplugin`.
 Both files use [retroFITS.schema.json](../retroFITS.schema.json).
 
 retroFITS applies the bundled profile first, then the matching file in
-`Profiles`.
+`.retroprofiles`.
 
 ## Choose how to register the outfit
 
@@ -61,6 +61,40 @@ adds to disambiguate display names. When multiple outfits register the same
 name for one character, add `"asset"` with the exact registered mesh or
 Blueprint asset path. The matcher uses the original registration for both
 legacy and current packs.
+
+## Generated portrait poses
+
+Set `portraitPose` in an outfit entry in the author's `retroFITS.json` or in
+`End/Mods/.retroprofiles/<PluginName>.json`. For an author entry that uses
+`registration`, put `portraitPose` beside `registration`. This player override
+gives Tifa's Example Jacket its own pose:
+
+```json
+{
+  "schemaVersion": 1,
+  "outfits": [
+    {
+      "match": { "character": "tifa", "name": "Example Jacket" },
+      "portraitPose": "pose-tifa-crossed-arms.tsv"
+    }
+  ]
+}
+```
+
+Use the full `.tsv` filename from the outfit character's folder in the
+[bundled pose library](../tools/in-game-portraits/headless/data/poses),
+`reference` for the model's reference pose, or `random` to use the character's
+shuffled pose list. A player override replaces the author's selection. Omit
+the field to inherit it or use `"portraitPose": null` to return to the
+character setting in `End/Mods/retroFITS-portraits.json`. If the specified pose
+is missing from the character's library, retroFITS uses the character setting
+and records a `poseWarning` in the portrait run's `benchmark.json`.
+
+Setting `portraitPose` on a variant gives that variant its own generated
+portrait. Included artwork and explicit `portrait` assets still take priority.
+If the outfit already has a generated portrait, create an empty
+`End/Mods/.retrofits-regenerate-portraits` file before restarting the game to
+apply the new pose.
 
 ## Portraits and effects
 
