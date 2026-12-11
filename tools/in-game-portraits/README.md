@@ -1,14 +1,16 @@
 # In-game portrait capture
 
-On Steam 1.005, retroFITS finds outfits missing portraits and generates their artwork when the title menu opens after the opening prompt. It prestreams outfit textures, applies a saved pose, and uses face and chest landmarks to aim the camera. The square crop uses rePoser's character-specific framing anchored to the head. The worker renders at 2048 × 2048 and publishes a transparent 1024 × 1024 texture.
+On Steam 1.005, retroFITS finds outfits missing portraits and generates their artwork when the title menu opens after the opening prompt. It prestreams outfit textures, applies a saved pose, and uses face and chest landmarks to aim the camera. The square crop uses rePoser's character-specific framing anchored to the head. The worker captures a 2048 × 2048 color image and publishes a transparent 1024 × 1024 texture.
 
-While portraits are generating, the black **Generating assets…** screen shows the portrait count and estimated time remaining. It clears when the batch finishes.
+While portraits are generating, the black **Generating assets…** screen shows a spinner, progress bar, portrait count, and estimated time remaining. Rebirth ignores keyboard, mouse, and controller input during the batch. Controls resume when the cover closes.
 
 retroFITS keeps author-supplied portraits. By default it captures the base outfit once per family. Variants without authored artwork inherit the base portrait on startup and when it is refreshed, even if an earlier test generated individual textures for the variants.
 
 Create an empty `End/Mods/.retrofits-capture-portrait-variants` to opt into individual variant portraits. To test generated artwork for an outfit that includes its own image, use `End/Mods/.retrofits-ignore-included-portraits` and remove that marker when finished.
 
 ## Capture and publication
+
+The default preset captures color through Rebirth's viewport and uses a separate depth pass for transparency. retroFITS suppresses the screenshot success popup for its own captures. Each raw color PNG is written to the portrait's work folder and removed after successful publication. Manual screenshots stay in Rebirth's screenshot folder. If the game build lacks a verified filename hook, retroFITS copies the raw PNG from Rebirth's screenshot folder and removes only its work copy.
 
 For a saved pose with a compatible animation clip, the worker evaluates the saved frame, disables secondary physics, turns the model to camera, enables simulation with world wind disabled, and freezes it after two seconds. It combines the settled body pose with the saved facial animation when available. Poses without a compatible clip use their stored bone transforms.
 

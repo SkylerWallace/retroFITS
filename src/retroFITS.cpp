@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -3259,6 +3260,7 @@ void RefreshGeneratedPortraits() {
     // Mount after the worker has finished capturing and released its scene.
     if (finishingBatch) {
         if (WaitForSingleObject(generatedPortraitWorker, 0) != WAIT_OBJECT_0) return;
+        if (!native_portrait::ReadyToFinishBatch()) return;
         CloseHandle(generatedPortraitWorker);
         generatedPortraitWorker = nullptr;
         native_portrait::FinishBatch(Log);
@@ -10008,19 +10010,29 @@ void ApplyBattleApWithFits(void* context, std::uint8_t player, int amount) {
 }
 
 struct Patch {
-    Binding site;
+    void* site;
     std::uint8_t expected[5];
     std::uint8_t replacement[5];
     const void* handler;
 };
 
-Patch EquipmentPatch(EquipmentCall call, const void* handler) {
+std::uintptr_t DirectCallTarget(std::uintptr_t site) {
+    std::int32_t displacement;
+    std::memcpy(&displacement, reinterpret_cast<const void*>(site + 1), sizeof(displacement));
+    return site + 5 + displacement;
+}
+
+Patch CheckedCallPatch(void* site, const void* target, const void* handler) {
     // Compare against the call to the resolved callee in this executable.
     const auto displacement = static_cast<std::int32_t>(
-        At<std::intptr_t>(call.target) - (At<std::intptr_t>(call.site) + 5));
-    Patch patch{call.site, {0xE8}, {}, handler};
+        reinterpret_cast<std::intptr_t>(target) - (reinterpret_cast<std::intptr_t>(site) + 5));
+    Patch patch{site, {0xE8}, {}, handler};
     std::memcpy(patch.expected + 1, &displacement, sizeof(displacement));
     return patch;
+}
+
+Patch EquipmentPatch(EquipmentCall call, const void* handler) {
+    return CheckedCallPatch(At<void*>(call.site), At<const void*>(call.target), handler);
 }
 
 bool VerifyEquipmentCalls(const EquipmentRuntime& runtime) {
@@ -10028,15 +10040,14 @@ bool VerifyEquipmentCalls(const EquipmentRuntime& runtime) {
                            runtime.refreshCategories, runtime.setupPicker, runtime.selectPicker,
                            runtime.pressPicker}) {
         const auto patch = EquipmentPatch(call, nullptr);
-        if (std::memcmp(At<const void*>(call.site), patch.expected, sizeof(patch.expected)) != 0) {
+        if (std::memcmp(patch.site, patch.expected, sizeof(patch.expected)) != 0) {
             return false;
         }
     }
     return true;
 }
 
-bool WriteBytes(Binding binding, const void* bytes, std::size_t length) {
-    auto* address = At<void*>(binding);
+bool WriteBytes(void* address, const void* bytes, std::size_t length) {
     DWORD protection;
     if (!VirtualProtect(address, length, PAGE_EXECUTE_READWRITE, &protection)) {
         return false;
@@ -10046,6 +10057,10 @@ bool WriteBytes(Binding binding, const void* bytes, std::size_t length) {
     DWORD unused;
     VirtualProtect(address, length, protection, &unused);
     return true;
+}
+
+bool WriteBytes(Binding binding, const void* bytes, std::size_t length) {
+    return WriteBytes(At<void*>(binding), bytes, length);
 }
 
 std::byte* AllocateNearGame() {
@@ -10117,7 +10132,7 @@ struct CallbackPatch {
 template<std::size_t callCount, std::size_t callbackCount>
 bool InstallCheckedCalls(Patch (&patches)[callCount], const CallbackPatch (&callbacks)[callbackCount]) {
     for (const auto& patch : patches) {
-        if (std::memcmp(At<const void*>(patch.site), patch.expected, sizeof(patch.expected))) return false;
+        if (std::memcmp(patch.site, patch.expected, sizeof(patch.expected))) return false;
     }
     for (const auto& callback : callbacks) {
         if (*At<const void**>(callback.slot) != callback.expected) return false;
@@ -10240,7 +10255,7 @@ bool InstallFitsPreview104() {
 template<std::size_t count>
 bool InstallCheckedCalls(Patch (&patches)[count]) {
     for (const auto& patch : patches) {
-        if (std::memcmp(At<const void*>(patch.site), patch.expected, sizeof(patch.expected))) return false;
+        if (std::memcmp(patch.site, patch.expected, sizeof(patch.expected))) return false;
     }
     auto* stubs = AllocateNearGame();
     if (!stubs) return false;
@@ -10251,7 +10266,7 @@ bool InstallCheckedCalls(Patch (&patches)[count]) {
         std::memcpy(stub, jump, sizeof(jump));
         std::memcpy(stub + sizeof(jump), &patch.handler, sizeof(patch.handler));
         const auto relative = static_cast<std::int32_t>(
-            reinterpret_cast<std::intptr_t>(stub) - (At<std::intptr_t>(patch.site) + 5));
+            reinterpret_cast<std::intptr_t>(stub) - (reinterpret_cast<std::intptr_t>(patch.site) + 5));
         patch.replacement[0] = 0xe8;
         std::memcpy(patch.replacement + 1, &relative, sizeof(relative));
     }
@@ -10272,6 +10287,141 @@ bool InstallCheckedCalls(Patch (&patches)[count]) {
         return false;
     }
     return true;
+}
+
+// AddNotification returns an Unreal TSharedPtr through caller-owned storage.
+struct ScreenshotNotification {
+    void* item;
+    void* referenceController;
+};
+using AddScreenshotNotification = ScreenshotNotification* (*)(void*, ScreenshotNotification*, const void*);
+AddScreenshotNotification addScreenshotNotification;
+
+ScreenshotNotification* ShowScreenshotNotification(void* manager, ScreenshotNotification* result,
+                                                   const void* info) {
+    if (!native_portrait::SuppressScreenshotNotification()) {
+        return addScreenshotNotification(manager, result, info);
+    }
+    *result = {};
+    return result;
+}
+
+bool InstallScreenshotNotificationHook() {
+    // Start at the localized success text and verify the AddNotification call
+    // after the screenshot has been written. Other Slate notifications bypass this site.
+    const auto site = rebirth_addr::run_rule(
+        "WHighResScreenshotSavedAs|R|-3|?4C 8D 0D ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 15"
+        "|+C2|?E8 ?? ?? ?? ?? 4C 8D 45 E0 48 8B C8 48 8D 54 24 40 E8 ?? ?? ?? ?? 48 8D 4C 24 40 E8"
+        "|+11|Tt");
+    if (!site) return false;
+    const auto target = DirectCallTarget(site.address);
+    if (!rebirth_addr::pattern_at(target, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 B8 60 00 00 00 E8"
+                                        " ?? ?? ?? ?? 48 2B E0 48 8B F1 49 8B E8")) return false;
+    addScreenshotNotification = reinterpret_cast<AddScreenshotNotification>(target);
+    Patch patches[] = {CheckedCallPatch(reinterpret_cast<void*>(site.address), reinterpret_cast<const void*>(target),
+                                        reinterpret_cast<const void*>(ShowScreenshotNotification))};
+    return InstallCheckedCalls(patches);
+}
+
+using RequestGameScreenshot = void (*)(const GameArray<wchar_t>*, bool, bool);
+using GetHighResScreenshotConfig = void* (*)();
+RequestGameScreenshot requestGameScreenshot;
+GetHighResScreenshotConfig getHighResScreenshotConfig;
+
+void RequestPortraitScreenshot(const GameArray<wchar_t>* name, bool showUi, bool addSuffix) {
+    const auto* path = native_portrait::TakePrivateScreenshotPath();
+    if (!path) {
+        requestGameScreenshot(name, showUi, addSuffix);
+        return;
+    }
+
+    // RequestScreenshot copies the override into the filename for this capture.
+    // Restore the config immediately so future HighResShot calls use the player's settings.
+    auto* config = static_cast<std::byte*>(getHighResScreenshotConfig());
+    auto& filename = *reinterpret_cast<GameArray<wchar_t>*>(config + 0x48);
+    const struct RestoreFilename {
+        GameArray<wchar_t>& filename;
+        GameArray<wchar_t> previous;
+        ~RestoreFilename() { filename = previous; }
+    } restore{filename, filename};
+    const auto length = lstrlenW(path) + 1;
+    filename = {path, length, length};
+    requestGameScreenshot(name, showUi, false);
+}
+
+bool InstallPortraitScreenshotPathHook() {
+    // FViewport::Draw reads the high-res filename length before this RequestScreenshot call.
+    const auto site = rebirth_addr::run_rule(
+        "PE8 ?? ?? ?? ?? 48 8D 4C 24 40 83 78 50 01 41 0F 9E C0 33 D2 "
+        "E8 ?? ?? ?? ?? 48 8B 4C 24 40 48 85 C9 74 05 E8 ?? ?? ?? ?? 48 8B CB E8|Tt");
+    if (!site) return false;
+    const auto config = DirectCallTarget(site.address);
+    const auto request = site.address + 0x14;
+    const auto target = DirectCallTarget(request);
+    constexpr auto requestArguments = "40 8A FA 41 8A D8 48 8B D1 48 8D 4D F0 E8";
+    if (!rebirth_addr::pattern_at(config, "B8 28 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 65 48 8B 04 25 58 00 00 00") ||
+        (!rebirth_addr::pattern_at(target + 0x24, requestArguments) &&
+         !rebirth_addr::pattern_at(target + 0x20, requestArguments))) return false;
+    getHighResScreenshotConfig = reinterpret_cast<GetHighResScreenshotConfig>(config);
+    requestGameScreenshot = reinterpret_cast<RequestGameScreenshot>(target);
+    Patch patches[] = {CheckedCallPatch(reinterpret_cast<void*>(request), reinterpret_cast<const void*>(target),
+                                        reinterpret_cast<const void*>(RequestPortraitScreenshot))};
+    if (!InstallCheckedCalls(patches)) return false;
+    native_portrait::EnablePrivateScreenshotPaths();
+    return true;
+}
+
+enum class SlateInput : std::size_t { Window, ControllerAnalog, ControllerPressed, ControllerReleased, Count };
+std::array<const void*, static_cast<std::size_t>(SlateInput::Count)> originalSlateInput{};
+
+template<SlateInput input, class... Args>
+bool FilterPortraitInput(void* handler, Args... args) {
+    // Windows asks permission to dispatch; the controller callbacks return whether input was handled.
+    if (native_portrait::BlocksGameInput()) return input != SlateInput::Window;
+    using Callback = bool (*)(void*, Args...);
+    return reinterpret_cast<Callback>(originalSlateInput[static_cast<std::size_t>(input)])(handler, args...);
+}
+
+bool InstallPortraitInputHooks() {
+    // The FSlateApplication constructor stores this FGenericApplicationMessageHandler vtable.
+    // The Windows input gate handles keyboard and mouse. Controller events bypass that gate.
+    const auto table = rebirth_addr::run_rule(
+        "P48 8D 05 ?? ?? ?? ?? 41 83 C8 FF 48 89 86 18 01 00 00 4C 89 A6 20 01 00 00|@3|Tr");
+    if (!table) return false;
+    const struct {
+        std::size_t offset;
+        const char* prefix;
+        const void* replacement;
+    } callbacks[] = {
+        {0x08, "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 B8 50 00 00 00",
+         reinterpret_cast<const void*>(FilterPortraitInput<SlateInput::Window, const void*>)},
+        {0x88, "48 89 5C 24 10 55 56 57 48 8D 6C 24 B9 B8 B0 00 00 00",
+         reinterpret_cast<const void*>(FilterPortraitInput<SlateInput::ControllerAnalog, std::uint64_t, int, float>)},
+        {0x90, "48 89 5C 24 10 48 89 74 24 20 55 57 41 56 48 8D 6C 24 B9 B8 90 00 00 00",
+         reinterpret_cast<const void*>(FilterPortraitInput<SlateInput::ControllerPressed, std::uint64_t, int, bool>)},
+        {0x98, "48 89 5C 24 10 55 56 57 41 56 41 57 48 8D 6C 24 C9 B8 B0 00 00 00",
+         reinterpret_cast<const void*>(FilterPortraitInput<SlateInput::ControllerReleased, std::uint64_t, int, bool>)},
+    };
+    static_assert(std::size(callbacks) == originalSlateInput.size());
+    for (std::size_t i = 0; i < std::size(callbacks); ++i) {
+        const auto& callback = callbacks[i];
+        const auto original = *reinterpret_cast<const void* const*>(table.address + callback.offset);
+        if (!rebirth_addr::pattern_at(reinterpret_cast<std::uintptr_t>(original), callback.prefix)) return false;
+        originalSlateInput[i] = original;
+    }
+    std::size_t installed = 0;
+    for (; installed < std::size(callbacks); ++installed) {
+        const auto& callback = callbacks[installed];
+        if (!WriteBytes(reinterpret_cast<void*>(table.address + callback.offset),
+                        &callback.replacement, sizeof(callback.replacement))) break;
+    }
+    if (installed == std::size(callbacks)) return true;
+    while (installed) {
+        --installed;
+        WriteBytes(reinterpret_cast<void*>(table.address + callbacks[installed].offset),
+                   &originalSlateInput[installed], sizeof(originalSlateInput[installed]));
+    }
+    return false;
 }
 
 enum class RebirthBuild { Unsupported, Steam104, Steam105, Epic105 };
@@ -10329,7 +10479,14 @@ bool Install() {
     try {
         if (BindAddressMap(layout, Log)) {
             modular_outfit::Available();
-            return legacy ? InstallRebirth104() : InstallRebirth105();
+            if (!(legacy ? InstallRebirth104() : InstallRebirth105())) return false;
+            Log(InstallPortraitScreenshotPathHook() ? "Portrait screenshot path hook installed\r\n"
+                                                     : "Portrait screenshot path hook unavailable on this build\r\n");
+            Log(InstallScreenshotNotificationHook() ? "Portrait screenshot popup hook installed\r\n"
+                                                     : "Portrait screenshot popup hook unavailable on this build\r\n");
+            Log(InstallPortraitInputHooks() ? "Portrait input guard installed\r\n"
+                                             : "Portrait input guard unavailable on this build\r\n");
+            return true;
         }
     } catch (const MissingBinding&) {
         // The resolver logged the missing binding.

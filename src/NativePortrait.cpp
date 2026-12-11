@@ -2,14 +2,22 @@
 #include "PortraitCover.h"
 #include "third_party/rebirth_addr/rebirth_addr.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <ShlObj.h>
+
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -22,6 +30,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+#pragma comment(lib, "Shell32.lib")
 
 namespace native_portrait {
 namespace {
@@ -139,6 +149,26 @@ T* ObjectProperty(void* object, const char* name) {
 template<class T>
 void SetProperty(void* object, const char* name, const T& value) {
     std::memcpy(ObjectProperty<T>(object, name), &value, sizeof(value));
+}
+
+void SetFlag(void* object, void* type, const char* name, int size, bool enabled = true) {
+    auto* field = Property(type, name, true);
+    auto* cls = field ? Read<void*>(field, 8) : nullptr;
+    if (!cls || !Named(cls, 0, "BoolProperty")) {
+        throw std::runtime_error(std::string("Missing Unreal flag ") + name);
+    }
+    const auto offset = Read<int>(field, 0x4C) + Read<std::uint8_t>(field, 0x79);
+    const auto mask = Read<std::uint8_t>(field, 0x7A);
+    if (offset < 0 || offset >= size || !mask) {
+        throw std::runtime_error(std::string("Invalid Unreal flag ") + name);
+    }
+    auto& byte = static_cast<std::uint8_t*>(object)[offset];
+    byte = enabled ? byte | mask : byte & ~mask;
+}
+
+void SetObjectFlag(void* object, const char* name, bool enabled) {
+    auto* type = Read<void*>(object, 0x10);
+    SetFlag(object, type, name, Read<int>(type, 0x58), enabled);
 }
 
 void* DefaultObject(const char* type) {
@@ -261,14 +291,14 @@ constexpr ShowFlag DisableFlag(const wchar_t (&name)[N]) {
     return {{name, static_cast<int>(N), static_cast<int>(N)}, false};
 }
 
-void* ConfigureCamera(void* camera, bool nightGrade, Dispatch dispatch) {
+void* ConfigureCamera(void* camera, bool useExposure, Dispatch dispatch) {
     auto* capture = AddComponent(camera, "SceneCaptureComponent2D", true, dispatch);
     auto flags = std::array{
         DisableFlag(L"Fog"), DisableFlag(L"VolumetricFog"), DisableFlag(L"Atmosphere"),
         DisableFlag(L"VolumetricCloud"), DisableFlag(L"SkyLighting"), DisableFlag(L"AmbientCubemap"),
         DisableFlag(L"ScreenSpaceReflections"), DisableFlag(L"EyeAdaptation"),
     };
-    flags.back().enabled = nightGrade;
+    flags.back().enabled = useExposure;
     auto* settings = ObjectProperty<FlagArray>(capture, "ShowFlagSettings");
     Call finish(camera, "FinishAddComponent");
     finish.Put("Component", capture).Put("bManualAttachment", false).Put("RelativeTransform", Transform{});
@@ -281,6 +311,36 @@ void* ConfigureCamera(void* camera, bool nightGrade, Dispatch dispatch) {
     return capture;
 }
 
+template<class Configure>
+void ApplyPostProcess(void* capture, Configure configure) {
+    std::int32_t cursor = 0;
+    auto* type = reinterpret_cast<void*>(rebirth_addr::live_find_instance("ScriptStruct", "PostProcessSettings", cursor));
+    auto* field = Property(Read<void*>(capture, 0x10), "PostProcessSettings", true);
+    const auto size = field ? Read<int>(field, 0x3C) : 0;
+    const auto offset = Offset(field, size);
+    if (!type || offset < 0 || size < 128 || size > 16384) {
+        throw std::runtime_error("Unreal portrait post-process settings unavailable");
+    }
+    auto* settings = static_cast<std::byte*>(capture) + offset;
+    const auto set = [=](const char* name, const auto& value) {
+        const auto position = Offset(Property(type, name, false), sizeof(value));
+        if (position < 0 || position + static_cast<int>(sizeof(value)) > size) {
+            throw std::runtime_error(std::string("Missing portrait post-process setting ") + name);
+        }
+        SetFlag(settings, type, (std::string("bOverride_") + name).c_str(), size);
+        std::memcpy(settings + position, &value, sizeof(value));
+    };
+    configure(set);
+    SetProperty(capture, "PostProcessBlendWeight", 1.f);
+}
+
+void ApplyStudioExposure(void* capture) {
+    ApplyPostProcess(capture, [](const auto& set) {
+        set("AutoExposureMinBrightness", 1.f);
+        set("AutoExposureMaxBrightness", 1.f);
+    });
+}
+
 void ApplyNightGrade(void* capture, unsigned grade, LoadAsset load, Logger log) {
     auto* lookup = load(L"/Game/Lighting/LUT/1000-EASTC/1000-EASTC_night_HDR.1000-EASTC_night_HDR");
     if (!lookup) lookup = load(L"/RetroFITSNightGrade/GoldSaucerNight.GoldSaucerNight");
@@ -289,40 +349,14 @@ void ApplyNightGrade(void* capture, unsigned grade, LoadAsset load, Logger log) 
         if (Named(type, 0x18, "VolumeTexture")) { volumeTexture = true; break; }
     }
     if (!volumeTexture) throw std::runtime_error("Gold lighting needs the stock night LUT or RetroFITSNightGrade");
-
-    std::int32_t cursor = 0;
-    auto* type = reinterpret_cast<void*>(rebirth_addr::live_find_instance("ScriptStruct", "PostProcessSettings", cursor));
-    auto* field = Property(Read<void*>(capture, 0x10), "PostProcessSettings", true);
-    const auto size = field ? Read<int>(field, 0x3C) : 0;
-    const auto offset = Offset(field, size);
-    if (!type || offset < 0 || size < 128 || size > 16384) {
-        throw std::runtime_error("Unreal post-process settings unavailable for Gold lighting");
-    }
-    auto* settings = static_cast<std::byte*>(capture) + offset;
-    const auto set = [=](const char* name, const auto& value) {
-        const auto position = Offset(Property(type, name, false), sizeof(value));
-        auto* bit = Property(type, (std::string("bOverride_") + name).c_str(), false);
-        auto* cls = bit ? Read<void*>(bit, 8) : nullptr;
-        if (position < 0 || position + static_cast<int>(sizeof(value)) > size ||
-            !cls || !Named(cls, 0, "BoolProperty")) {
-            throw std::runtime_error(std::string("Missing Gold post-process setting ") + name);
-        }
-        // Reflected FBoolProperty stores the byte offset and mask of packed override flags.
-        const auto flag = Read<int>(bit, 0x4C) + Read<std::uint8_t>(bit, 0x79);
-        const auto mask = Read<std::uint8_t>(bit, 0x7A);
-        if (flag < 0 || flag >= size || !mask) {
-            throw std::runtime_error(std::string("Invalid Gold post-process override ") + name);
-        }
-        std::memcpy(settings + position, &value, sizeof(value));
-        settings[flag] |= static_cast<std::byte>(mask);
-    };
-    set("ColorCorrectionLookUpTable", lookup);
-    set("AutoExposureMethod", std::uint8_t{2});
-    set("WhiteTemp", 6500.f);
-    set("WhiteTint", 0.f);
-    set("VignetteIntensity", .333333f);
-    set("ExposureBias", grade == 2 ? -3.2f : -4.f);
-    SetProperty(capture, "PostProcessBlendWeight", 1.f);
+    ApplyPostProcess(capture, [=](const auto& set) {
+        set("ColorCorrectionLookUpTable", lookup);
+        set("AutoExposureMethod", std::uint8_t{2});
+        set("WhiteTemp", 6500.f);
+        set("WhiteTint", 0.f);
+        set("VignetteIntensity", .333333f);
+        set("ExposureBias", grade == 2 ? -3.2f : -4.f);
+    });
     log("Native portrait applied the Gold Saucer night LUT\r\n");
 }
 
@@ -484,7 +518,7 @@ public:
         return actor;
     }
 
-    void AddLight(Vector center, float elevation, float heading, const Light& setting, void* math) {
+    void AddLight(Vector center, float elevation, float heading, const Light& setting) {
         if (setting.intensity <= 0) return;
         const auto [front, side, height, tilt, turn, roll, intensity, kelvin, radius, red, green, blue, shadows] = setting;
         const auto forwardX = std::cos(heading * radians);
@@ -498,18 +532,18 @@ public:
         Call(light, "SetMobility").Put("NewMobility", std::uint8_t{2}).Invoke(dispatch_);
         // The spotlight root has its own default rotation. Set the actor's
         // world rotation after spawning and making the root movable.
-        Color color{red, green, blue, 1};
         if (spot) {
             Call(actor, "K2_SetActorRotation").Put("NewRotation",
                 Rotator{-elevation + tilt, heading + 180.f + turn, roll})
                 .Put("bTeleportPhysics", true).Invoke(dispatch_);
-            Call temperature(math, "LinearColor_SetTemperature");
-            temperature.Put("InOutColor", color).Put("InTemperature", kelvin).Invoke(dispatch_);
-            color = temperature.Get<Color>("InOutColor");
+            SetObjectFlag(light, "bUseTemperature", true);
+            Call(light, "SetTemperature").PutOnly(kelvin).Invoke(dispatch_);
+        } else {
+            Call(light, "SetLightColor").Put("NewLightColor", Color{red, green, blue, 1})
+                .Put("bSRGB", false).Invoke(dispatch_);
         }
         Call(light, "SetAttenuationRadius").Put("NewRadius", radius).Invoke(dispatch_);
         Call(light, "SetCastShadows").Put("bNewValue", shadows != 0).Invoke(dispatch_);
-        Call(light, "SetLightColor").Put("NewLightColor", color).Put("bSRGB", false).Invoke(dispatch_);
         Call(light, "SetIntensity").Put("NewIntensity", intensity).Invoke(dispatch_);
     }
 
@@ -517,7 +551,7 @@ private:
     Dispatch dispatch_;
     void* gameplay_;
     void* world_;
-    std::array<void*, 3 + lightCount> actors_{};
+    std::array<void*, 4 + lightCount> actors_{};
 };
 
 struct PortraitFraming {
@@ -526,6 +560,58 @@ struct PortraitFraming {
     float headY = .19f;
     float yaw = 0.f;
     float slope = .045f;
+};
+
+void SetViewTarget(void* controller, void* target, Dispatch dispatch) {
+    Call(controller, "SetViewTargetWithBlend").Put("NewViewTarget", target)
+        .Put("BlendTime", 0.f).Put("BlendFunc", std::uint8_t{0}).Put("BlendExp", 0.f)
+        .Put("bLockOutgoing", false).Invoke(dispatch);
+}
+
+// HighResShot completes on the game thread after the console command returns.
+thread_local Logger pendingScreenshotNotification = nullptr;
+thread_local const wchar_t* pendingScreenshotPath = nullptr;
+bool privateScreenshotPathsEnabled = false;
+
+class StudioView {
+public:
+    StudioView(void* controller, void* camera, Dispatch dispatch) :
+        controller(controller), camera(camera), dispatch_(dispatch) {
+        Call current(controller, "GetViewTarget");
+        current.Invoke(dispatch);
+        previous_ = current.Get<void*>("ReturnValue");
+        if (!previous_) throw std::runtime_error("The title menu has no view target to restore");
+        SetViewTarget(controller, camera, dispatch);
+    }
+
+    ~StudioView() {
+        pendingScreenshotNotification = nullptr;
+        pendingScreenshotPath = nullptr;
+        if (!rebirth_addr::live_object_valid(reinterpret_cast<std::uintptr_t>(controller)) ||
+            !rebirth_addr::live_object_valid(reinterpret_cast<std::uintptr_t>(previous_))) return;
+        try {
+            if (Active()) SetViewTarget(controller, previous_, dispatch_);
+        } catch (const std::exception&) {
+            // The title world may already be shutting down.
+        }
+    }
+
+    bool Active() const {
+        Call current(controller, "GetViewTarget");
+        current.Invoke(dispatch_);
+        return current.Get<void*>("ReturnValue") == camera;
+    }
+
+    void* controller;
+    void* camera;
+    std::wstring privateScreenshotPath;
+    std::filesystem::path screenshotDirectory;
+    std::filesystem::file_time_type requestedAt{};
+    std::chrono::steady_clock::time_point deadline{};
+
+private:
+    Dispatch dispatch_;
+    void* previous_ = nullptr;
 };
 
 struct Shot {
@@ -537,7 +623,8 @@ struct Shot {
     void* face = nullptr;
     void* combined = nullptr;
     void* physics = nullptr;
-    enum class Phase { Orienting, Settling, UpdatingPose, Ready, Failed } phase = Phase::Orienting;
+    bool physicsRequested = false;
+    enum class Phase { Orienting, Settling, ReadingFrozenPose, UpdatingPose, Ready, Failed } phase = Phase::Orienting;
     std::chrono::steady_clock::time_point nextUpdate{}, ready{};
     unsigned orientationAttempts = 0;
     unsigned physicsAttempts = 0;
@@ -547,6 +634,7 @@ struct Shot {
     unsigned motionSamples = 0;
     std::filesystem::path output;
     PortraitFraming framing;
+    std::unique_ptr<StudioView> studioView;
 };
 
 void PlayFrame(void* component, void* animation, float seconds, Dispatch dispatch) {
@@ -568,16 +656,28 @@ bool CompatibleClip(void* mesh, void* animation) {
 
 std::unique_ptr<Shot> Prepare(void* gameplay, void* world, void* anchor, void* mesh,
                              unsigned slot, const std::vector<Bone>& pose, const std::optional<SavedClip>& clip,
-                             Dispatch dispatch, LoadAsset load, Logger log) {
+                             bool studioLighting, Dispatch dispatch, LoadAsset load, Logger log) {
     auto shot = std::unique_ptr<Shot>(new Shot{Stage(dispatch, gameplay, world), world});
     // Use the current map's coordinates. An absolute position can land inside
     // unrelated terrain after Rebirth loads a new field or shifts its origin.
     Call location(anchor, "K2_GetActorLocation");
     location.Invoke(dispatch);
     auto stageOrigin = location.Get<Vector>("ReturnValue");
-    stageOrigin.x += 1500.f * static_cast<float>(slot);
-    stageOrigin.z += 6000;
-    auto* model = shot->stage.Spawn("SkeletalMeshActor", stageOrigin);
+    float initialYaw = 0.f;
+    if (studioLighting) {
+        Call forward(anchor, "GetActorForwardVector"), rotation(anchor, "K2_GetActorRotation");
+        forward.Invoke(dispatch);
+        rotation.Invoke(dispatch);
+        const auto step = forward.Get<Vector>("ReturnValue");
+        stageOrigin.x += 250.f * step.x;
+        stageOrigin.y += 250.f * step.y;
+        stageOrigin.z += 12000.f;
+        initialYaw = rotation.Get<Rotator>("ReturnValue").yaw + 180.f;
+    } else {
+        stageOrigin.x += 1500.f * static_cast<float>(slot);
+        stageOrigin.z += 6000.f;
+    }
+    auto* model = shot->stage.Spawn("SkeletalMeshActor", stageOrigin, 0.f, initialYaw);
     Call(model, "SetActorEnableCollision").Put("bNewActorEnableCollision", false).Invoke(dispatch);
     auto* component = *ObjectProperty<void*>(model, "SkeletalMeshComponent");
     const auto setMesh = [&](void* skinned) {
@@ -586,28 +686,35 @@ std::unique_ptr<Shot> Prepare(void* gameplay, void* world, void* anchor, void* m
     };
     setMesh(component);
     SetProperty(component, "VisibilityBasedAnimTickOption", std::uint8_t{0});
+    SetObjectFlag(component, "bEnableUpdateRateOptimizations", false);
     bool animated = false;
     if (clip) {
         try {
             auto* animation = load(clip->body.c_str());
             if (CompatibleClip(mesh, animation)) {
                 PlayFrame(component, animation, clip->seconds, dispatch);
+                Call(component, "SetComponentTickEnabled").PutOnly(true).Invoke(dispatch);
+                if (Function(component, "ResumeClothingSimulation")) {
+                    Call(component, "ResumeClothingSimulation").Invoke(dispatch);
+                }
                 animated = true;
                 log("Native portrait evaluated the saved animation frame\r\n");
                 if (!clip->face.empty()) {
                     auto* animationFace = load(clip->face.c_str());
                     MeshBones bones(component, dispatch);
                     if (CompatibleClip(mesh, animationFace) && bones.Index(bones.Name(L"C_FaceBase_a")) >= 0) {
-                        auto* source = shot->stage.Spawn("SkeletalMeshActor", stageOrigin);
+                        auto* source = shot->stage.Spawn("SkeletalMeshActor", stageOrigin, 0.f, initialYaw);
                         Call(source, "SetActorEnableCollision").PutOnly(false).Invoke(dispatch);
                         Call(source, "SetActorHiddenInGame").PutOnly(true).Invoke(dispatch);
                         auto* face = *ObjectProperty<void*>(source, "SkeletalMeshComponent");
                         setMesh(face);
                         SetProperty(face, "VisibilityBasedAnimTickOption", std::uint8_t{0});
+                        SetObjectFlag(face, "bEnableUpdateRateOptimizations", false);
                         PlayFrame(face, animationFace, clip->seconds, dispatch);
                         auto* output = AddComponent(model, "PoseableMeshComponent", false, dispatch);
                         setMesh(output);
                         SetProperty(output, "VisibilityBasedAnimTickOption", std::uint8_t{0});
+                        Call(output, "SetVisibility").Put("bNewVisibility", false).Invoke(dispatch);
                         shot->face = face;
                         shot->combined = output;
                     }
@@ -631,17 +738,7 @@ std::unique_ptr<Shot> Prepare(void* gameplay, void* world, void* anchor, void* m
     }
     shot->model = model;
     shot->component = component;
-    if (animated && rebirth_addr::live_find_class("SQEX_KBD_Component")) {
-        try {
-            auto* physics = AddComponent(model, "SQEX_KBD_Component", true, dispatch);
-            Call(model, "FinishAddComponent").Put("Component", physics).Put("bManualAttachment", false)
-                .Put("RelativeTransform", Transform{}).Invoke(dispatch);
-            Call(physics, "SQEX_Bonamik_SetEnable").PutOnly(false).Invoke(dispatch);
-            shot->physics = physics;
-        } catch (const std::exception& error) {
-            log((std::string("Native portrait secondary physics unavailable: ") + error.what() + "\r\n").c_str());
-        }
-    }
+    shot->physicsRequested = animated && rebirth_addr::live_find_class("SQEX_KBD_Component");
     Call(model, "PrestreamTextures").Put("Seconds", 15.f).Put("bEnableStreaming", true)
         .Put("CinematicTextureGroups", 0).Invoke(dispatch);
     Call(model, "SetActorHiddenInGame").PutOnly(true).Invoke(dispatch);
@@ -684,12 +781,14 @@ std::optional<float> ShotHeading(const Shot& shot, Dispatch dispatch) {
 }
 
 void RotateModel(Shot& shot, float heading, Dispatch dispatch) {
-    Call read(shot.model, "K2_GetActorRotation");
+    Call read(shot.model, "K2_GetActorRotation"), location(shot.model, "K2_GetActorLocation");
     read.Invoke(dispatch);
+    location.Invoke(dispatch);
     auto rotation = read.Get<Rotator>("ReturnValue");
     rotation.yaw -= heading;
-    Call(shot.model, "K2_SetActorRotation").Put("NewRotation", rotation)
-        .Put("bTeleportPhysics", true).Invoke(dispatch);
+    Call move(shot.model, "K2_TeleportTo");
+    move.Put("DestLocation", location.Get<Vector>("ReturnValue")).Put("DestRotation", rotation).Invoke(dispatch);
+    if (!move.Get<bool>("ReturnValue")) throw std::runtime_error("Could not orient the portrait model");
 }
 
 struct NameArray { const std::uint64_t* elements; int count, capacity; };
@@ -777,6 +876,10 @@ bool CombinedPoseEvaluated(Shot& shot, Dispatch dispatch) {
 
 void AdvanceShot(Shot& shot, std::chrono::steady_clock::time_point now, Dispatch dispatch, Logger log) {
     using Phase = Shot::Phase;
+    if (shot.phase == Phase::ReadingFrozenPose) {
+        FinishPose(shot, now, dispatch);
+        return;
+    }
     if (shot.phase == Phase::UpdatingPose) {
         if (!CombinedPoseEvaluated(shot, dispatch)) {
             if (++shot.poseUpdateAttempts < 20) {
@@ -798,6 +901,17 @@ void AdvanceShot(Shot& shot, std::chrono::steady_clock::time_point now, Dispatch
             return;
         }
         if (heading) log(("Native portrait model facing after rotation: " + std::to_string(*heading) + " degrees\r\n").c_str());
+        if (shot.physicsRequested && !shot.physics) {
+            try {
+                // Register Bonamik against the evaluated, oriented pose so its initial cloth state matches Studio.
+                shot.physics = AddComponent(shot.model, "SQEX_KBD_Component", true, dispatch);
+                Call(shot.model, "FinishAddComponent").Put("Component", shot.physics).Put("bManualAttachment", false)
+                    .Put("RelativeTransform", Transform{}).Invoke(dispatch);
+            } catch (const std::exception& error) {
+                shot.physics = nullptr;
+                log((std::string("Native portrait secondary physics unavailable: ") + error.what() + "\r\n").c_str());
+            }
+        }
         if (!shot.physics) {
             FinishPose(shot, now, dispatch);
         } else if (EnablePhysics(shot, dispatch)) {
@@ -835,7 +949,8 @@ void AdvanceShot(Shot& shot, std::chrono::steady_clock::time_point now, Dispatch
     }
     log(("Native portrait froze settled secondary physics after two seconds, movement samples: " +
          std::to_string(shot.motionSamples) + "\r\n").c_str());
-    FinishPose(shot, now, dispatch);
+    shot.phase = Shot::Phase::ReadingFrozenPose;
+    shot.nextUpdate = now + 50ms;
 }
 
 void CombineFace(Shot& shot, Dispatch dispatch) {
@@ -870,10 +985,61 @@ void CombineFace(Shot& shot, Dispatch dispatch) {
     }
 }
 
-void Capture(Shot& shot, const LightRig& lights, int captureSize, unsigned nightGrade,
+class CaptureUi {
+public:
+    CaptureUi(Dispatch dispatch, Logger log) : dispatch_(dispatch), log_(log) {}
+
+    void Hide(void* widget) {
+        if (!rebirth_addr::live_object_valid(reinterpret_cast<std::uintptr_t>(widget))) return;
+        Call visibility(widget, "GetVisibility");
+        visibility.Invoke(dispatch_);
+        const auto saved = visibility.Get<std::uint8_t>("ReturnValue");
+        const auto opacity = *ObjectProperty<float>(widget, "RenderOpacity");
+        if (saved == 1 || saved == 2 || opacity <= 0.f) return;
+        widgets_.push_back({widget, saved, opacity});
+        Call(widget, "SetVisibility").PutOnly(std::uint8_t{2}).Invoke(dispatch_);
+        Call(widget, "SetRenderOpacity").PutOnly(0.f).Invoke(dispatch_);
+    }
+
+    ~CaptureUi() {
+        for (const auto& [widget, visibility, opacity] : widgets_) {
+            if (!rebirth_addr::live_object_valid(reinterpret_cast<std::uintptr_t>(widget))) continue;
+            try {
+                if (*ObjectProperty<float>(widget, "RenderOpacity") == 0.f) {
+                    Call(widget, "SetRenderOpacity").PutOnly(opacity).Invoke(dispatch_);
+                }
+                Call current(widget, "GetVisibility");
+                current.Invoke(dispatch_);
+                if (current.Get<std::uint8_t>("ReturnValue") == 2) {
+                    Call(widget, "SetVisibility").PutOnly(visibility).Invoke(dispatch_);
+                }
+            } catch (const std::exception& error) {
+                log_((std::string("Native portrait could not restore capture UI: ") + error.what() + "\r\n").c_str());
+            }
+        }
+    }
+
+private:
+    struct Widget {
+        void* object;
+        std::uint8_t visibility;
+        float opacity;
+    };
+    Dispatch dispatch_;
+    Logger log_;
+    std::vector<Widget> widgets_;
+};
+
+constexpr int studioWidth = 5120;
+constexpr int studioHeight = 2880;
+constexpr int studioCrop = 2048;
+constexpr int studioCropTop = 220;
+
+void Capture(Shot& shot, const LightRig& lights, int captureSize, unsigned nightGrade, bool studioLighting,
              Dispatch dispatch, LoadAsset load, Logger log) {
     if (shot.combined) {
         Call(shot.component, "SetVisibility").Put("bNewVisibility", false).Invoke(dispatch);
+        Call(shot.combined, "SetVisibility").Put("bNewVisibility", true).Invoke(dispatch);
     }
     Call(shot.model, "SetActorHiddenInGame").PutOnly(false).Invoke(dispatch);
     auto* rendering = DefaultObject("KismetRenderingLibrary");
@@ -916,7 +1082,7 @@ void Capture(Shot& shot, const LightRig& lights, int captureSize, unsigned night
                                : extent.x + std::max(extent.z, extent.y) * 1.14f / halfFrame;
     constexpr float lightElevation = 4.f;
     const auto elevation = head ? std::atan(framing.slope) / radians : lightElevation;
-    const auto direction = head ? heading + framing.yaw : heading;
+    const auto direction = studioLighting ? 0.f : head ? heading + framing.yaw : heading;
     const auto pitch = elevation * radians;
     const auto yaw = direction * radians;
     const auto forwardX = std::cos(yaw);
@@ -924,7 +1090,9 @@ void Capture(Shot& shot, const LightRig& lights, int captureSize, unsigned night
     auto aim = center;
     if (head) {
         const auto right = (.5f - framing.headX) * framing.width;
-        const auto up = (framing.headY - .5f) * framing.width;
+        const float cropCenterOffset = studioLighting ?
+            (studioCropTop + studioCrop / 2.f - studioHeight / 2.f) / studioCrop : 0.f;
+        const auto up = (framing.headY - .5f + cropCenterOffset) * framing.width;
         aim = {head->x + forwardY * right - forwardX * std::sin(pitch) * up,
                head->y - forwardX * right - forwardY * std::sin(pitch) * up,
                head->z + std::cos(pitch) * up};
@@ -932,24 +1100,42 @@ void Capture(Shot& shot, const LightRig& lights, int captureSize, unsigned night
     log((std::string("Native portrait framing: ") + (head ? "head anchor" : "render bounds") +
          ", field of view " + std::to_string(fieldOfView) + ", face and chest heading " +
          std::to_string(heading) + "\r\n").c_str());
-    auto* camera = stage.Spawn("SceneCapture2D",
-        {aim.x + distance * std::cos(pitch) * forwardX,
-         aim.y + distance * std::cos(pitch) * forwardY, aim.z + distance * std::sin(pitch)},
-        -elevation, direction + 180.f);
-    auto* capture = ConfigureCamera(camera, nightGrade != 0, dispatch);
+    const Vector position{aim.x + distance * std::cos(pitch) * forwardX,
+                          aim.y + distance * std::cos(pitch) * forwardY,
+                          aim.z + distance * std::sin(pitch)};
+    auto* camera = stage.Spawn("SceneCapture2D", position, -elevation, direction + 180.f);
+    auto* capture = studioLighting ? *ObjectProperty<void*>(camera, "CaptureComponent2D")
+                                   : ConfigureCamera(camera, nightGrade != 0, dispatch);
+    SetObjectFlag(capture, "bCaptureEveryFrame", false);
+    SetObjectFlag(capture, "bCaptureOnMovement", false);
     SetProperty(capture, "PrimitiveRenderMode", std::uint8_t{2}); // PRM_UseShowOnlyList
     SetProperty(capture, "CaptureSource", std::uint8_t{0}); // scene color and inverse opacity
-    SetProperty(capture, "FOVAngle", fieldOfView);
+    const auto lens = studioLighting ? 2 * std::atan(halfFrame * studioWidth / studioCrop) / radians
+                                     : fieldOfView;
+    SetProperty(capture, "FOVAngle", lens);
     Call(capture, "ShowOnlyComponent").Put("InComponent", visible).Invoke(dispatch);
 
-    auto* math = DefaultObject("KismetMathLibrary");
-    for (const auto& light : lights) stage.AddLight(center, lightElevation, heading, light, math);
+    auto lightAnchor = center;
+    if (studioLighting) {
+        if (head) {
+            lightAnchor = {head->x, head->y, head->z - 35.f};
+        } else {
+            Call location(shot.model, "K2_GetActorLocation");
+            location.Invoke(dispatch);
+            lightAnchor = location.Get<Vector>("ReturnValue");
+            lightAnchor.z += 85.f;
+        }
+    }
+    for (const auto& light : lights) {
+        stage.AddLight(lightAnchor, studioLighting ? elevation : lightElevation,
+                       studioLighting ? direction : heading, light);
+    }
 
     const auto path = directory.wstring();
     const auto length = static_cast<int>(path.size() + 1);
-    const auto save = [&](const wchar_t* name, std::uint8_t format) {
+    const auto save = [&](const wchar_t* name, std::uint8_t format, int width, int height) {
         Call create(rendering, "CreateRenderTarget2D");
-        create.Put("WorldContextObject", world).Put("Width", captureSize).Put("Height", captureSize)
+        create.Put("WorldContextObject", world).Put("Width", width).Put("Height", height)
               .Put("Format", format).Put("ClearColor", Color{0, 0, 0, 1}).Invoke(dispatch);
         auto* target = create.Get<void*>("ReturnValue");
         if (!target) throw std::runtime_error("Could not create the portrait render target");
@@ -964,16 +1150,92 @@ void Capture(Shot& shot, const LightRig& lights, int captureSize, unsigned night
             throw std::runtime_error("Unreal did not export the portrait render target");
         }
     };
-    save(L"scene.png", 3); // RTF_RGBA8_SRGB, preserves inverse opacity
+    if (studioLighting) {
+        auto* view = stage.Spawn("CameraActor", position, -elevation, direction + 180.f);
+        auto* component = *ObjectProperty<void*>(view, "CameraComponent");
+        SetProperty(component, "FieldOfView", lens);
+        ApplyStudioExposure(component);
+        Call player(DefaultObject("GameplayStatics"), "GetPlayerController");
+        player.Put("WorldContextObject", world).Put("PlayerIndex", 0).Invoke(dispatch);
+        auto* controller = player.Get<void*>("ReturnValue");
+        if (!controller) throw std::runtime_error("The portrait viewport has no player controller");
+        SetProperty(capture, "CaptureSource", std::uint8_t{4}); // scene depth
+        save(L"studio-depth.hdr", 6, studioWidth, studioHeight);
+        shot.studioView = std::make_unique<StudioView>(controller, view, dispatch);
+        return;
+    }
+    save(L"scene.png", 3, captureSize, captureSize); // RTF_RGBA8_SRGB, preserves inverse opacity
     if (nightGrade) {
         SetProperty(capture, "CaptureSource", std::uint8_t{4}); // scene depth
-        save(L"depth.hdr", 6);
+        save(L"depth.hdr", 6, captureSize, captureSize);
         ApplyNightGrade(capture, nightGrade, load, log);
         SetProperty(capture, "CaptureSource", std::uint8_t{2}); // final color with post-processing
-        save(L"graded.png", 3);
+        save(L"graded.png", 3, captureSize, captureSize);
     } else {
-        save(L"color.hdr", 6); // RTF_RGBA16f, avoids clipping bright lights to 8-bit RGB
+        save(L"color.hdr", 6, captureSize, captureSize); // RTF_RGBA16f, avoids clipping bright lights to 8-bit RGB
     }
+}
+
+bool StudioPngReady(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file || file.tellg() < 32) return false;
+    unsigned char dimensions[8]{};
+    file.seekg(16);
+    file.read(reinterpret_cast<char*>(dimensions), sizeof(dimensions));
+    const auto side = {0, 0, studioCrop >> 8, studioCrop & 255};
+    if (!file || !std::equal(side.begin(), side.end(), dimensions) ||
+        !std::equal(side.begin(), side.end(), dimensions + 4)) return false;
+    char trailer[4]{};
+    file.seekg(-8, std::ios::end);
+    return file.read(trailer, sizeof(trailer)) && std::string_view(trailer, 4) == "IEND";
+}
+
+bool AdvanceStudioCapture(Shot& shot, std::chrono::steady_clock::time_point now, Dispatch dispatch, Logger log) {
+    auto& view = *shot.studioView;
+    const auto path = shot.output / L"studio.png";
+    if (!view.Active()) throw std::runtime_error("Rebirth did not retain the portrait camera");
+    if (view.deadline == std::chrono::steady_clock::time_point{}) {
+        if (privateScreenshotPathsEnabled) {
+            if (std::filesystem::exists(path)) throw std::runtime_error("The portrait color file already exists");
+            view.privateScreenshotPath = path.generic_wstring();
+        } else {
+            wchar_t documents[MAX_PATH];
+            if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, documents))) {
+                throw std::runtime_error("The Rebirth screenshot directory could not be located");
+            }
+            view.screenshotDirectory = std::filesystem::path(documents) /
+                L"My Games/FINAL FANTASY VII REBIRTH/Saved/Screenshots/WindowsNoEditor";
+            view.requestedAt = std::filesystem::file_time_type::clock::now();
+        }
+        const auto command = L"HighResShot " + std::to_wstring(studioWidth) + L"x" + std::to_wstring(studioHeight) + L" " +
+            std::to_wstring((studioWidth - studioCrop) / 2) + L" " + std::to_wstring(studioCropTop) + L" " +
+            std::to_wstring(studioCrop) + L" " + std::to_wstring(studioCrop);
+        const auto length = static_cast<int>(command.size() + 1);
+        Call request(DefaultObject("KismetSystemLibrary"), "ExecuteConsoleCommand");
+        request.Put("WorldContextObject", shot.world).Put("Command", String{command.c_str(), length, length})
+            .Put("SpecificPlayer", view.controller);
+        pendingScreenshotNotification = log;
+        pendingScreenshotPath = view.privateScreenshotPath.empty() ? nullptr : view.privateScreenshotPath.c_str();
+        request.Invoke(dispatch);
+        view.deadline = now + 10s;
+        log("Native portrait requested viewport color with HighResShot\r\n");
+        return false;
+    }
+    if (!view.privateScreenshotPath.empty()) {
+        if (StudioPngReady(path)) return true;
+    } else {
+        // Builds without a verified filename hook only read from the screenshots folder.
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(view.screenshotDirectory, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto name = it->path().filename().wstring();
+            if (name.rfind(L"HighresScreenshot", 0) != 0 || it->path().extension() != L".png" ||
+                it->last_write_time() < view.requestedAt || !StudioPngReady(it->path())) continue;
+            std::filesystem::copy_file(it->path(), path);
+            return true;
+        }
+    }
+    if (now >= view.deadline) throw std::runtime_error("Rebirth did not finish the portrait viewport screenshot");
+    return false;
 }
 
 enum class State { Idle, Waiting, Running, Complete, Failed, Incompatible };
@@ -989,6 +1251,7 @@ struct Command {
     LightRig lights{};
     int captureSize = 0;
     unsigned nightGrade = 0;
+    bool studioLighting = false;
     std::chrono::steady_clock::time_point submitted;
     double titleWaitSeconds = 0;
 };
@@ -1004,29 +1267,61 @@ bool startupTimedOut = false;
 // Keep the staged actors on the game thread. DLL teardown must never
 // dispatch Unreal calls if the process exits with a capture in flight.
 std::array<Shot*, residentLimit> shots{};
+CaptureUi* captureUi = nullptr;
 void* batchWorld = nullptr;
 std::chrono::steady_clock::time_point nextAttempt;
 portrait_cover::Progress progress;
+std::deque<portrait_cover::Progress> pendingProgress; // Guarded by mutex, like progress.
+std::optional<portrait_cover::Progress> displayedProgress;
 void* coveredGameInstance = nullptr;
+std::atomic_bool gameInputBlocked{false};
 bool coverWasShown = false;
+bool coverVisible = false;
 std::chrono::steady_clock::time_point nextCoverUpdate;
+std::chrono::steady_clock::time_point coverFinishAt;
 
 void UpdateCover(Logger log) {
-    nextCoverUpdate = std::chrono::steady_clock::now() + 250ms;
+    nextCoverUpdate = std::chrono::steady_clock::now() + 125ms;
     portrait_cover::Progress current;
+    bool advance;
     {
         std::lock_guard lock(mutex);
-        current = progress;
+        if (!progress.total) return;
+        advance = !pendingProgress.empty();
+        current = advance ? pendingProgress.front() : displayedProgress.value_or(progress);
     }
-    if (portrait_cover::Update(current) && !coverWasShown) {
+    // Keep the game protected even if the cover yields to another foreground app.
+    gameInputBlocked.store(true, std::memory_order_relaxed);
+    const bool wasVisible = coverVisible;
+    coverVisible = portrait_cover::Update(current, captureUi != nullptr);
+    if (!coverVisible) {
+        if (wasVisible) log("Native portrait generation Windows overlay hidden while the game was inactive\r\n");
+        return;
+    }
+    if (!coverWasShown) {
         coverWasShown = true;
-        log("Native portrait generation cover shown\r\n");
+        log("Native portrait generation Windows overlay shown\r\n");
+    } else if (!wasVisible) {
+        log("Native portrait generation Windows overlay restored\r\n");
+    }
+    if (advance) {
+        {
+            std::lock_guard lock(mutex);
+            pendingProgress.pop_front();
+            displayedProgress = current;
+        }
+        log(("Portrait cover presented " + std::to_string(current.finished) + "/" +
+             std::to_string(current.total) + " portraits\r\n").c_str());
     }
 }
 
 void CloseCover(Logger log) {
     portrait_cover::Close();
+    gameInputBlocked.store(false, std::memory_order_relaxed);
     coveredGameInstance = nullptr;
+    coverVisible = false;
+    displayedProgress.reset();
+    coverFinishAt = {};
     if (std::exchange(coverWasShown, false)) log("Native portrait generation cover dismissed\r\n");
 }
 
@@ -1034,7 +1329,7 @@ void RefreshCover(Dispatch dispatch, Logger log) {
     if (!coveredGameInstance || std::chrono::steady_clock::now() < nextCoverUpdate) return;
     try {
         if (rebirth_addr::live_object_valid(reinterpret_cast<std::uintptr_t>(coveredGameInstance)) &&
-            TitleMenuVisible(coveredGameInstance, dispatch)) {
+            (captureUi || TitleMenuVisible(coveredGameInstance, dispatch))) {
             UpdateCover(log);
             return;
         }
@@ -1042,6 +1337,23 @@ void RefreshCover(Dispatch dispatch, Logger log) {
         log((std::string("Native portrait cover check failed: ") + error.what() + "\r\n").c_str());
     }
     CloseCover(log);
+}
+
+void HideCaptureUi(void* world, Dispatch dispatch, Logger log) {
+    auto ui = std::make_unique<CaptureUi>(dispatch, log);
+    auto* instance = *ObjectProperty<void*>(world, "OwningGameInstance");
+    for (const auto* name : {"GameTitle_C", "Startmenu_00_C", "Startmenu_btn00_C",
+                             "Startmenu_BtnLight_C", "Startmenu_TitleDeco_C"}) {
+        std::int32_t cursor = 0;
+        while (auto* widget = reinterpret_cast<void*>(rebirth_addr::live_find_instance(name, nullptr, cursor))) {
+            auto* owner = Read<void*>(widget, 0x20);
+            for (int depth = 0; owner && owner != instance && depth < 16; ++depth) {
+                owner = Read<void*>(owner, 0x20);
+            }
+            if (instance && owner == instance) ui->Hide(widget);
+        }
+    }
+    captureUi = ui.release();
 }
 
 unsigned Submit(Command next, double* titleWaitSeconds = nullptr) {
@@ -1092,10 +1404,12 @@ void AdvanceShots(std::chrono::steady_clock::time_point now, Dispatch dispatch, 
 void ReportProgress(std::size_t total, std::size_t finished, std::size_t failed) {
     std::lock_guard lock(mutex);
     progress = {total, finished, failed};
+    if (finished == 0) pendingProgress.clear();
+    if (total) pendingProgress.push_back(progress);
 }
 
 unsigned StageShot(unsigned slot, const char* mesh, const char* character, const wchar_t* directory,
-                   std::size_t directoryLength, double* titleWaitSeconds) {
+                   std::size_t directoryLength, unsigned studioLighting, double* titleWaitSeconds) {
     if (slot >= residentLimit) return 1;
     try {
         Command next{};
@@ -1106,19 +1420,22 @@ unsigned StageShot(unsigned slot, const char* mesh, const char* character, const
         next.pose = ReadPose(next.output / L"pose.tsv");
         if (!next.pose.empty()) next.clip = ReadClip(next.output);
         next.framing = FramingFor(character);
+        next.studioLighting = studioLighting != 0;
         return Submit(std::move(next), titleWaitSeconds);
     } catch (const std::exception&) {
         return 1;
     }
 }
 
-unsigned Render(unsigned slot, const Light* lights, std::size_t count, int captureSize, unsigned nightGrade) {
+unsigned Render(unsigned slot, const Light* lights, std::size_t count, int captureSize,
+                unsigned nightGrade, unsigned studioLighting) {
     if (slot >= residentLimit || !count || count > lightCount || captureSize <= 0 || captureSize > 4096) return 1;
     Command next{};
     next.operation = Operation::Render;
     next.slot = slot;
     next.captureSize = captureSize;
     next.nightGrade = nightGrade;
+    next.studioLighting = studioLighting != 0;
     std::copy_n(lights, count, next.lights.begin());
     return Submit(std::move(next));
 }
@@ -1134,8 +1451,18 @@ void Pump(Dispatch dispatch, LoadMesh loadMesh, LoadAsset loadAsset, Logger log)
         std::unique_lock lock(mutex, std::try_to_lock);
         if (!lock || state != State::Waiting || now < nextAttempt) return;
         const auto* shot = shots[command.slot];
-        if (command.operation == Operation::Render && shot && shot->phase != Shot::Phase::Failed &&
-            (shot->phase != Shot::Phase::Ready || now < shot->ready)) return;
+        if (command.operation == Operation::Render) {
+            if (!captureUi && coverVisible && !pendingProgress.empty()) return;
+            if (shot && shot->phase != Shot::Phase::Failed &&
+                (shot->phase != Shot::Phase::Ready || now < shot->ready)) return;
+            // HighResShot can slow the world tick enough to freeze a later
+            // outfit before its hair and cloth have settled. Finish posing the
+            // staged group together before starting another viewport capture.
+            if (!captureUi && command.studioLighting &&
+                std::any_of(shots.begin(), shots.end(), [](const Shot* staged) {
+                    return staged && staged->phase != Shot::Phase::Ready && staged->phase != Shot::Phase::Failed;
+                })) return;
+        }
         state = State::Running;
     }
     auto result = State::Failed;
@@ -1143,15 +1470,36 @@ void Pump(Dispatch dispatch, LoadMesh loadMesh, LoadAsset loadAsset, Logger log)
     try {
         auto* gameplay = DefaultObject("GameplayStatics");
         void* anchor = nullptr;
-        auto* world = FindTitleWorld(gameplay, anchor, dispatch);
+        auto* world = captureUi ? batchWorld : FindTitleWorld(gameplay, anchor, dispatch);
         if (command.operation == Operation::Render) {
             if (!shot || shot->phase == Shot::Phase::Failed || world != shot->world ||
+                !rebirth_addr::live_object_valid(reinterpret_cast<std::uintptr_t>(world)) ||
                 !rebirth_addr::live_object_valid(reinterpret_cast<std::uintptr_t>(shot->model)) ||
                 !rebirth_addr::live_object_valid(reinterpret_cast<std::uintptr_t>(shot->component))) {
                 throw std::runtime_error("The title-menu portrait stage is unavailable");
             }
-            Capture(*shot, command.lights, command.captureSize, command.nightGrade, dispatch, loadAsset, log);
-            result = State::Complete;
+            if ((command.nightGrade || command.studioLighting) && !captureUi) {
+                HideCaptureUi(world, dispatch, log);
+                nextAttempt = now + 75ms;
+                result = State::Waiting;
+            } else if (shot->studioView) {
+                if (AdvanceStudioCapture(*shot, now, dispatch, log)) {
+                    result = State::Complete;
+                } else {
+                    nextAttempt = now + 25ms;
+                    result = State::Waiting;
+                }
+            } else {
+                Capture(*shot, command.lights, command.captureSize, command.nightGrade, command.studioLighting,
+                        dispatch, loadAsset, log);
+                if (shot->studioView) {
+                    // Leave the rePoser-style camera active while the game renders and exports the frame.
+                    nextAttempt = std::chrono::steady_clock::now() + 150ms;
+                    result = State::Waiting;
+                } else {
+                    result = State::Complete;
+                }
+            }
         } else if (!world && !batchWorld) {
             nextAttempt = now + 500ms;
             result = State::Waiting;
@@ -1170,7 +1518,7 @@ void Pump(Dispatch dispatch, LoadMesh loadMesh, LoadAsset loadAsset, Logger log)
             auto* mesh = loadMesh(command.mesh.c_str());
             if (!mesh) throw std::runtime_error("Could not load the portrait's skeletal mesh");
             auto staged = Prepare(gameplay, world, anchor, mesh, command.slot, command.pose, command.clip,
-                                  dispatch, loadAsset, log);
+                                  command.studioLighting, dispatch, loadAsset, log);
             staged->output = command.output;
             staged->framing = command.framing;
             shot = staged.release();
@@ -1182,7 +1530,10 @@ void Pump(Dispatch dispatch, LoadMesh loadMesh, LoadAsset loadAsset, Logger log)
     } catch (const std::exception& error) {
         log((std::string("Native portrait capture failed: ") + error.what() + "\r\n").c_str());
     }
-    if (command.operation == Operation::Render) delete std::exchange(shot, nullptr);
+    if (command.operation == Operation::Render && result != State::Waiting) {
+        delete std::exchange(captureUi, nullptr);
+        delete std::exchange(shot, nullptr);
+    }
     {
         std::lock_guard lock(mutex);
         state = result;
@@ -1190,7 +1541,41 @@ void Pump(Dispatch dispatch, LoadMesh loadMesh, LoadAsset loadAsset, Logger log)
     changed.notify_all();
 }
 
+void EnablePrivateScreenshotPaths() {
+    privateScreenshotPathsEnabled = true;
+}
+
+const wchar_t* TakePrivateScreenshotPath() {
+    return std::exchange(pendingScreenshotPath, nullptr);
+}
+
+bool SuppressScreenshotNotification() {
+    const auto log = std::exchange(pendingScreenshotNotification, nullptr);
+    if (!log) return false;
+    log("Native portrait screenshot popup suppressed\r\n");
+    return true;
+}
+
+bool BlocksGameInput() {
+    return gameInputBlocked.load(std::memory_order_relaxed);
+}
+
+bool ReadyToFinishBatch() {
+    if (!coverVisible) return true;
+    const auto now = std::chrono::steady_clock::now();
+    if (coverFinishAt == std::chrono::steady_clock::time_point{}) {
+        std::lock_guard lock(mutex);
+        if (!progress.total || progress.finished != progress.total) return true;
+        if (!pendingProgress.empty()) return false;
+        // Keep the final count visible before removing the cover.
+        coverFinishAt = now + 1s;
+        nextCoverUpdate = {};
+    }
+    return now >= coverFinishAt;
+}
+
 void FinishBatch(Logger log) {
+    delete std::exchange(captureUi, nullptr);
     for (auto*& shot : shots) delete std::exchange(shot, nullptr);
     batchWorld = nullptr;
     startupTimedOut = false;

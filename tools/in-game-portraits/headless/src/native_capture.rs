@@ -16,8 +16,8 @@ use std::{
 };
 
 pub type Stage =
-    extern "C" fn(u32, *const c_char, *const c_char, *const u16, usize, *mut f64) -> u32;
-pub type Render = extern "C" fn(u32, *const Light, usize, i32, u32) -> u32;
+    extern "C" fn(u32, *const c_char, *const c_char, *const u16, usize, u32, *mut f64) -> u32;
+pub type Render = extern "C" fn(u32, *const Light, usize, i32, u32, u32) -> u32;
 pub type Progress = extern "C" fn(usize, usize, usize);
 pub struct Capture {
     pub stage: Stage,
@@ -107,7 +107,7 @@ fn generate(
             let mut failed = 0;
             for mut portrait in baking {
                 if portrait.row["error"].is_null() {
-                    match export_portrait(&mut portrait, light_rig.night_grade != 0) {
+                    match export_portrait(&mut portrait, light_rig) {
                         Ok(image) => {
                             let started = Instant::now();
                             match publish_portrait(game, &portrait.row, image, publish_png) {
@@ -118,6 +118,25 @@ fn generate(
                                         portrait.row["asset"]
                                     );
                                     portrait.row["publishedAsset"] = json!(path);
+                                    if light_rig.name == "default" {
+                                        let raw = portrait.directory.join("studio.png");
+                                        match fs::remove_file(&raw) {
+                                            Ok(()) => {
+                                                let _ = writeln!(
+                                                    bake_log,
+                                                    "Removed raw PNG: {}",
+                                                    raw.display()
+                                                );
+                                            }
+                                            Err(error) => {
+                                                let _ = writeln!(
+                                                    bake_log,
+                                                    "Could not remove raw PNG {}: {error}",
+                                                    raw.display()
+                                                );
+                                            }
+                                        }
+                                    }
                                 }
                                 Err(error) => {
                                     let _ = writeln!(
@@ -163,6 +182,7 @@ fn generate(
                     pose.map(PathBuf::as_path),
                     slot,
                     capture.stage,
+                    lighting.name == "default",
                     &mut title_wait,
                 ) {
                     portrait.row["error"] = json!(error.to_string());
@@ -220,6 +240,7 @@ fn stage_portrait(
     pose: Option<&Path>,
     slot: u32,
     stage: Stage,
+    studio_lighting: bool,
     title_wait: &mut f64,
 ) -> Result<()> {
     fs::create_dir_all(&portrait.directory)?;
@@ -242,6 +263,7 @@ fn stage_portrait(
             character.as_ptr(),
             wide.as_ptr(),
             wide.len(),
+            u32::from(studio_lighting),
             wait,
         )
     };
@@ -265,6 +287,7 @@ fn render_portrait(slot: u32, render: Render, lighting: &Preset<'_>) -> Result<(
         lighting.lights.len(),
         RENDER_SIZE as i32,
         lighting.night_grade,
+        u32::from(lighting.name == "default"),
     );
     if result != 0 {
         return Err("The game could not render the portrait. See retroFITS.log.".into());
@@ -272,18 +295,59 @@ fn render_portrait(slot: u32, render: Render, lighting: &Preset<'_>) -> Result<(
     Ok(())
 }
 
-fn export_portrait(portrait: &mut Portrait, graded: bool) -> Result<image::RgbaImage> {
+fn export_portrait(portrait: &mut Portrait, lighting: &Preset<'_>) -> Result<image::RgbaImage> {
     let started = Instant::now();
-    let mask = image::open(portrait.directory.join("scene.png"))?.into_rgba8();
+    let image = if lighting.name == "default" {
+        export_studio_image(&portrait.directory)?
+    } else {
+        export_offscreen_image(&portrait.directory, lighting.night_grade != 0)?
+    };
+    let foreground = image.pixels().filter(|pixel| pixel[3] >= 128).count();
+    if foreground < (PORTRAIT_SIZE * PORTRAIT_SIZE / 50) as usize {
+        return Err("The staged outfit is too small or cropped out of the portrait.".into());
+    }
+    let file = portrait.directory.join("portrait.png");
+    image.save(&file)?;
+    portrait.row["portrait"] = json!(file);
+    portrait.row["pngExportSeconds"] = json!(started.elapsed().as_secs_f64());
+    Ok(image)
+}
+
+fn export_studio_image(directory: &Path) -> Result<image::RgbaImage> {
+    let color = image::open(directory.join("studio.png"))?.into_rgba8();
+    let depth = image::open(directory.join("studio-depth.hdr"))?.into_rgb32f();
+    // The game crops screenshot color at source. Use the same crop on the depth target.
+    const FULL_SIZE: (u32, u32) = (5120, 2880);
+    const CROP_TOP: u32 = 220;
+    if color.dimensions() != (RENDER_SIZE, RENDER_SIZE) || depth.dimensions() != FULL_SIZE {
+        return Err("The studio viewport returned the wrong resolution.".into());
+    }
+    let crop_left = (FULL_SIZE.0 - RENDER_SIZE) / 2;
+    let image =
+        crate::capture::resample_with_coverage(&color, PORTRAIT_SIZE, PORTRAIT_SIZE, |x, y| {
+            let distance = depth.get_pixel(x + crop_left, y + CROP_TOP)[0];
+            let visible = distance > 0. && distance < 4096.;
+            if visible { 1. } else { 0. }
+        });
+    if image.pixels().all(|pixel| pixel[3] == 255) {
+        return Err(
+            "The studio depth pass did not separate the outfit from its background.".into(),
+        );
+    }
+    Ok(image)
+}
+
+fn export_offscreen_image(directory: &Path, graded: bool) -> Result<image::RgbaImage> {
+    let mask = image::open(directory.join("scene.png"))?.into_rgba8();
     let depth = if graded {
-        Some(image::open(portrait.directory.join("depth.hdr"))?.into_rgb32f())
+        Some(image::open(directory.join("depth.hdr"))?.into_rgb32f())
     } else {
         None
     };
     let color = if graded {
-        image::open(portrait.directory.join("graded.png"))?.into_rgba8()
+        image::open(directory.join("graded.png"))?.into_rgba8()
     } else {
-        let hdr = image::open(portrait.directory.join("color.hdr"))?.into_rgb32f();
+        let hdr = image::open(directory.join("color.hdr"))?.into_rgb32f();
         let exposure = portrait_exposure(&hdr, &mask);
         image::RgbaImage::from_fn(hdr.width(), hdr.height(), |x, y| {
             let [r, g, b] = hdr
@@ -302,8 +366,11 @@ fn export_portrait(portrait: &mut Portrait, graded: bool) -> Result<image::RgbaI
         return Err("The portrait render target returned the wrong resolution.".into());
     }
     // SceneColor HDR stores inverse opacity in the render target alpha.
-    let image =
-        crate::capture::resample_with_coverage(&color, PORTRAIT_SIZE, PORTRAIT_SIZE, |x, y| {
+    Ok(crate::capture::resample_with_coverage(
+        &color,
+        PORTRAIT_SIZE,
+        PORTRAIT_SIZE,
+        |x, y| {
             if let Some(depth) = &depth {
                 let distance = depth.get_pixel(x, y)[0];
                 if distance > 0. && distance < 65_000. {
@@ -311,16 +378,8 @@ fn export_portrait(portrait: &mut Portrait, graded: bool) -> Result<image::RgbaI
                 }
             }
             f64::from(255 - mask.get_pixel(x, y)[3]) / 255.
-        });
-    let foreground = image.pixels().filter(|pixel| pixel[3] >= 128).count();
-    if foreground < (PORTRAIT_SIZE * PORTRAIT_SIZE / 50) as usize {
-        return Err("The staged outfit is too small or cropped out of the portrait.".into());
-    }
-    let file = portrait.directory.join("portrait.png");
-    image.save(&file)?;
-    portrait.row["portrait"] = json!(file);
-    portrait.row["pngExportSeconds"] = json!(started.elapsed().as_secs_f64());
-    Ok(image)
+        },
+    ))
 }
 
 fn publish_portrait(

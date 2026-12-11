@@ -10,8 +10,8 @@ struct Progress {
     std::size_t failed = 0;
 };
 
-// Window creation, painting, and cleanup stay on the game's UI thread.
-bool Update(Progress progress);
+// Call Update and Close on the game thread.
+bool Update(Progress progress, bool capturing);
 void Close();
 
 }
