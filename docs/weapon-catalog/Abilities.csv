@@ -1,0 +1,50 @@
+Owner,Weapon,baseWeapon,Ability name,ability,Proficiency bonus condition,Learning counter,Condition text key,Ability text key
+Cloud,Buster Sword,W_TSW_0001,Focused Thrust,PC0000_AtkBurst02,Stagger a foe,LEARNING_COUNTER_00,$menu_WeaponAbility_Learning_W_TSW_0001,$PC0000_AtkBurst02
+Cloud,Sleek Saber,W_TSW_0101,Firebolt Blade,PC0000_AtkBurst08,Exploit a weakness,LEARNING_COUNTER_01,$menu_WeaponAbility_Learning_W_TSW_0002,$PC0000_AtkBurst08
+Cloud,Rune Blade,W_TSW_0102,Disorder,PC0000_AtkBurst07,Use Attack or Strong Attack after changing modes,LEARNING_COUNTER_02,$menu_WeaponAbility_Learning_W_TSW_0004,$PC0000_AtkBurst07
+Cloud,Umbral Blade,W_TSW_0103,Prime Mode,PC0000_AtkBurst09,Defeat a foe during Prime Mode,LEARNING_COUNTER_03,$menu_WeaponAbility_Learning_W_TSW_0003,$PC0000_AtkBurst09
+Cloud,Crystal Sword,W_TSW_0104,Infinity's End,PC0000_AtkBurst04,Hit a staggered foe,LEARNING_COUNTER_04,$menu_WeaponAbility_Learning_W_TSW_0005,$PC0000_AtkBurst04
+Cloud,Igneous Saber,W_TSW_0105,Blade Burst,PC0000_AtkBurst05,Defeat a foe,LEARNING_COUNTER_05,$menu_WeaponAbility_Learning_W_TSW_0006,$PC0000_AtkBurst05
+Cloud,Slipstream Saber,W_TSW_0106,Counterstance,PC0000_AtkBurst06,Counter an attack,LEARNING_COUNTER_06,$menu_WeaponAbility_Learning_W_TSW_0007,$PC0000_AtkBurst06
+Barret,Gatling Gun,W_GUN_0001,Focused Shot,PC0001_AtkBurst02_ATB_1,Stagger a foe,LEARNING_COUNTER_07,$menu_WeaponAbility_Learning_W_GUN_0001,$PC0001_AtkBurst02
+Barret,Hi-Caliber Rifle,W_GUN_0101,Bonus Round,PC0001_AtkBurst08,Fire 20 bullets,LEARNING_COUNTER_08,$menu_WeaponAbility_Learning_W_GUN_0002,$PC0001_AtkBurst08
+Barret,Barrage Blaster,W_GUN_0102,Lifesaver,PC0001_AtkBurst03,"Heal allies at the cost of HP, once per activation",LEARNING_COUNTER_09,$menu_WeaponAbility_Learning_W_GUN_0003,$PC0001_AtkBurst03
+Barret,Vulcan Cannon,W_GUN_0103,Charging Uppercut,PC0001_AtkBurst07,Fully recharge Overcharge,LEARNING_COUNTER_10,$menu_WeaponAbility_Learning_W_GUN_0006,$PC0001_AtkBurst07
+Barret,Fafnir Rifle,W_GUN_0104,Point Blank,PC0001_AtkBurst06_ATB_1,Defeat a foe,LEARNING_COUNTER_11,$menu_WeaponAbility_Learning_W_GUN_0004,$PC0001_AtkBurst06
+Barret,Calamitous Bazooka,W_GUN_0105,Smackdown,PC0001_AtkBurst05,Hit at least two foes,LEARNING_COUNTER_12,$menu_WeaponAbility_Learning_W_GUN_0005,$PC0001_AtkBurst05
+Barret,Battle Cry,W_GUN_0106,Turbulent Spirit,PC0001_AtkBurst09,Gain two ATB charges during Turbulent Spirit,LEARNING_COUNTER_13,$menu_WeaponAbility_Learning_W_GUN_0007,$PC0001_AtkBurst09
+Tifa,Leather Gloves,W_GLV_0001,Divekick,PC0002_AtkBurst02,Defeat a foe,LEARNING_COUNTER_14,$menu_WeaponAbility_Learning_W_GLV_0001,$PC0002_AtkBurst02
+Tifa,Sylph Gloves,W_GLV_0101,Reverse Gale,PC0002_AtkBurst08,Exploit a weakness,LEARNING_COUNTER_15,$menu_WeaponAbility_Learning_W_GLV_0002,$PC0002_AtkBurst08
+Tifa,Kaiser Knuckles,W_GLV_0102,Overpower,PC0002_AtkBurst03,Follow with Attack,LEARNING_COUNTER_16,$menu_WeaponAbility_Learning_W_GLV_0003,$PC0002_AtkBurst03
+Tifa,Dragon Claws,W_GLV_0103,Starshower,PC0002_AtkBurst04,Follow with an offensive ability or spell,LEARNING_COUNTER_17,$menu_WeaponAbility_Learning_W_GLV_0004,$PC0002_AtkBurst04
+Tifa,Tiger Fangs,W_GLV_0104,Chi Trap,PC0002_AtkBurst05,Hit a foe,LEARNING_COUNTER_18,$menu_WeaponAbility_Learning_W_GLV_0005,$PC0002_AtkBurst05
+Tifa,Crystal Gloves,W_GLV_0105,Unfettered Fury,PC0002_AtkBurst09_Buff_1,Stagger a foe with a standard attack during Unfettered Fury,LEARNING_COUNTER_19,$menu_WeaponAbility_Learning_W_GLV_0006,$PC0002_AtkBurst09
+Tifa,Járngreipr,W_GLV_0106,True Strike,PC0002_AtkBurst06,Hit a staggered foe,LEARNING_COUNTER_20,$menu_WeaponAbility_Learning_W_GLV_0007,$PC0002_AtkBurst06
+Aerith,Guard Stick,W_ROD_0001,Arcane Ward,PC0003_AtkBurst02,Trigger the ward once per placement,LEARNING_COUNTER_21,$menu_WeaponAbility_Learning_W_ROD_0001,$PC0003_AtkBurst02
+Aerith,Timeless Rod,W_ROD_0101,Chrono Aegis,PC0003_AtkBurst07,Hit a foe and apply Stop,LEARNING_COUNTER_22,$menu_WeaponAbility_Learning_W_ROD_0002,$PC0003_AtkBurst07
+Aerith,Empress's Scepter,W_ROD_0102,Radiant Ward,PC0003_AtkBurst08,Defeat a foe with a standard attack from inside the ward,LEARNING_COUNTER_23,$menu_WeaponAbility_Learning_W_ROD_0003,$PC0003_AtkBurst08
+Aerith,Wizard's Rod,W_ROD_0103,Lustrous Shield,PC0003_AtkBurst04,Block an attack with the shield,LEARNING_COUNTER_24,$menu_WeaponAbility_Learning_W_ROD_0004,$PC0003_AtkBurst04
+Aerith,Ceremonial Staff,W_ROD_0104,ATB Ward,PC0003_AtkBurst06,Trigger the ward once per placement,LEARNING_COUNTER_25,$menu_WeaponAbility_Learning_W_ROD_0005,$PC0003_AtkBurst06
+Aerith,Plumose Rod,W_ROD_0105,Ray of Judgment,PC0003_AtkBurst05,Hit a staggered foe,LEARNING_COUNTER_26,$menu_WeaponAbility_Learning_W_ROD_0006,$PC0003_AtkBurst05
+Aerith,Gambanteinn,W_ROD_0106,Noble Sacrifice,PC0003_AtkBurst09,Use while an ally has critical HP or is down,LEARNING_COUNTER_27,$menu_WeaponAbility_Learning_W_ROD_0007,$PC0003_AtkBurst09
+Red XIII,Mythril Collar,W_CLR_0001,Stardust Ray,PC0004_AtkBurst02,Hit at least two foes,LEARNING_COUNTER_28,$menu_WeaponAbility_Learning_W_CLR_0001,$PC0004_AtkBurst02
+Red XIII,Renegade's Collar,W_CLR_0101,Crescent Claw,PC0004_AtkBurst04,Defeat a foe,LEARNING_COUNTER_29,$menu_WeaponAbility_Learning_W_CLR_0002,$PC0004_AtkBurst04
+Red XIII,Silver Collar,W_CLR_0102,Chilling Roar,PC0004_AtkBurst05,Exploit a weakness,LEARNING_COUNTER_30,$menu_WeaponAbility_Learning_W_CLR_0003,$PC0004_AtkBurst05
+Red XIII,Amethyst Collar,W_CLR_0103,Supernal Fervor,PC0004_AtkBurst06,Use with three party members,LEARNING_COUNTER_31,$menu_WeaponAbility_Learning_W_CLR_0004,$PC0004_AtkBurst06
+Red XIII,Golden Collar,W_CLR_0104,Watcher's Respite,PC0004_AtkBurst07,Use at full Vengeance,LEARNING_COUNTER_32,$menu_WeaponAbility_Learning_W_CLR_0005,$PC0004_AtkBurst07
+Red XIII,Mystic Collar,W_CLR_0105,Watcher's Spirit,PC0004_AtkBurst08,Use at full Vengeance,LEARNING_COUNTER_33,$menu_WeaponAbility_Learning_W_CLR_0006,$PC0004_AtkBurst08
+Red XIII,Brísingamen,W_CLR_0106,Reaper Touch,PC0004_AtkBurst09,Use at critical HP,LEARNING_COUNTER_34,$menu_WeaponAbility_Learning_W_CLR_0007,$PC0004_AtkBurst09
+Yuffie,4-Point Shuriken,W_SHR_0001,Elemental Ninjutsu,PC0005_AtkBurst02_Multi_1,Target a weakness with Elemental Ninjutsu,LEARNING_COUNTER_35,$menu_WeaponAbility_Learning_W_SHR_0001,$PC0005_AtkBurst02_00
+Yuffie,Savage Dagger,W_SHR_0101,Blindside,PC0005_AtkBurst07,Defeat a foe,LEARNING_COUNTER_36,$menu_WeaponAbility_Learning_W_SHR_0002,$PC0005_AtkBurst07
+Yuffie,Twin Viper,W_SHR_0102,Windstorm,PC0005_AtkBurst05,Hit at least two foes,LEARNING_COUNTER_37,$menu_WeaponAbility_Learning_W_SHR_0003,$PC0005_AtkBurst05
+Yuffie,Bird of Prey,W_SHR_0103,Doppelgänger,PC0005_AtkBurst08,Defeat a foe with a clone present,LEARNING_COUNTER_38,$menu_WeaponAbility_Learning_W_SHR_0004,$PC0005_AtkBurst08
+Yuffie,Crescent Sickle,W_SHR_0104,Shooting Star,PC0005_AtkBurst06,Hit at least two foes,LEARNING_COUNTER_39,$menu_WeaponAbility_Learning_W_SHR_0005,$PC0005_AtkBurst06
+Yuffie,Crystalline Cross,W_SHR_0105,Banishment,PC0005_AtkBurst03_UsedATB_1,Land a level III attack,LEARNING_COUNTER_40,$menu_WeaponAbility_Learning_W_SHR_0006,$PC0005_AtkBurst03
+Yuffie,Fuma Shuriken,W_SHR_0106,Purification,PC0005_AtkBurst09_UsedATB_1,Land a level III attack,LEARNING_COUNTER_41,$menu_WeaponAbility_Learning_W_SHR_0007,$PC0005_AtkBurst09
+Cait Sith,Yellow Megaphone,W_MGP_0001,Roll o' the Dice,PC0007_AtkBurst02,"Roll 1, 3 or 6",LEARNING_COUNTER_42,$menu_WeaponAbility_Learning_W_MGP_0001,$PC0007_AtkBurst02
+Cait Sith,Iron Megaphone,W_MGP_0101,Fortune Telling,PC0007_AtkBurst03,Defeat a foe,LEARNING_COUNTER_43,$menu_WeaponAbility_Learning_W_MGP_0003,$PC0007_AtkBurst03
+Cait Sith,Red Megaphone,W_MGP_0102,Moogle Kaboom,PC0007_AtkBurst08_0,Hit a foe,LEARNING_COUNTER_44,$menu_WeaponAbility_Learning_W_MGP_0006,$PC0007_AtkBurst08
+Cait Sith,Resounding Megaphone,W_MGP_0103,Moogle Mine,PC0007_AtkBurst04_0,Stagger a foe with a mine,LEARNING_COUNTER_45,$menu_WeaponAbility_Learning_W_MGP_0002,$PC0007_AtkBurst04
+Cait Sith,Crystal Megaphone,W_MGP_0104,Moogle Magic,PC0007_AtkBurst06_0,Defeat a foe,LEARNING_COUNTER_46,$menu_WeaponAbility_Learning_W_MGP_0004,$PC0007_AtkBurst06
+Cait Sith,Golden Megaphone,W_MGP_0105,Moogle Knuckle,PC0007_AtkBurst09_0,Hit a staggered foe,LEARNING_COUNTER_47,$menu_WeaponAbility_Learning_W_MGP_0007,$PC0007_AtkBurst09
+Cait Sith,Gjallarhorn,W_MGP_0106,Lady Luck,PC0007_AtkBurst07,Use with three party members,LEARNING_COUNTER_48,$menu_WeaponAbility_Learning_W_MGP_0005,$PC0007_AtkBurst07

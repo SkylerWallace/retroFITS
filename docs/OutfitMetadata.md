@@ -542,7 +542,9 @@ At configured gil shops, FITS appear under **Buy → All Products** alongside th
 
 A purchased FIT becomes available in Materia & Equipment for its character. Any acquisition source unlocks the same FIT, and acquired FITS are removed from shop offers. Shop ownership follows the game save and is stored locally in `%LOCALAPPDATA%\retroFITS\ShopOwnership`.
 
-## Weapon skins
+<a id="weapon-skins"></a>
+
+## Weapons and appearances
 
 retroFITS discovers skeletal meshes declared in cooked Dresscode Weapon registrations in `End/Mods`. It uses the registered character and display name and converts the mesh format to the running game version when needed. The pack author is responsible for supplying a compatible weapon rig, including the bone hierarchy and skin weights.
 
@@ -550,24 +552,25 @@ Compatible Tifa glove skins use the stock glove preview pose.
 
 To correct joint ordering in a compatible rig, generate a recipe with [`prepare_weapon_rig.py`](../profiles/collection/prepare_weapon_rig.py). Supply the source archive and mesh paths, and a reference archive and mesh path. The tool matches shared bones by name and verifies their hierarchy. Install the recipe as `End/Mods/.rigrules/<plugin>.rfrig`, where `<plugin>` is the filename stem of the mod's `.uplugin` descriptor. retroFITS applies the recipe to matching mesh hashes in its generated cache. A single recipe can cover multiple mesh variants in the same plugin.
 
-To register a skin directly or override a Dresscode entry for the same character and mesh, add `weaponSkins` to a content plugin's `retroFITS.json` beside its `.uplugin` descriptor. A weapon-only profile can omit `outfits`. Cook the skin as a distinct skeletal mesh under the plugin's own mount root and ship it in one IoStore container in `Content/Paks`.
+For weapons, see [weapon profiles](WeaponProfiles.md) and the [weapon skill and ability catalog](WeaponCatalog.md). Use `weapons` to register equipment or customize a Dresscode entry for the same character and mesh. Existing `weaponSkins` profiles still work. A weapon-only profile can omit `outfits`.
 
 ```json
 {
   "schemaVersion": 1,
-  "weaponSkins": [
+  "weapons": [
     {
       "id": "example-weapon",
       "character": "cloud",
       "name": "Example Weapon",
+      "equippable": true,
       "mesh": "/ExampleWeapon/Weapons/SK_ExampleWeapon.SK_ExampleWeapon"
     }
   ]
 }
 ```
 
-Use a stable `id` per character and plugin. The selected skin follows that character when the game is saved. `mesh` is the cooked `SkeletalMesh` object path. If the mesh is intended for specific stock weapons, set `baseMeshes` to an array of their original skeletal mesh object names. A pack can include multiple skins for the same character or skins for different characters.
+This example inherits the Buster Sword's progression. Use a stable `id` per character and plugin. The equipped weapon and the selected appearance are saved separately.
 
-Open **Materia & Equipment** and choose **Weapon Appearance** after the equipment entries in the character's **Weapon** list. Highlight a skin to rotate its standalone 3D model in the pause menu. **Match Equipped Weapon** restores the game's weapon appearance.
+In **Materia & Equipment**, choose **Weapon** to equip an item. Choose **Weapon Appearance** after the equipment entries to change only the model. **Match Equipped Weapon** restores the equipped item's own appearance.
 
-On 1.005, a loose weapon replacement can also use a stock conversion recipe. Run `profiles/collection/prepare_stock_weapon.py` on its IoStore container or Vortex deployment folder and use `End/Mods/.stockweapons` as the output. The helper uses FFVII Rebirth Mesh Patcher and a local Oodle DLL. At startup retroFITS matches the recipe to the source archive and mounts its assets at separate paths. Each resulting skin is available with the stock weapon it was made for.
+On 1.005, a loose weapon replacement can also use a stock conversion recipe. Run `profiles/collection/prepare_stock_weapon.py` on its IoStore container or Vortex deployment folder and use `End/Mods/.stockweapons` as the output. The helper uses FFVII Rebirth Mesh Patcher and a local Oodle DLL. At startup retroFITS matches the recipe to the source archive and mounts its assets at separate paths. Each recipe specifies compatible stock meshes for the appearance picker.
