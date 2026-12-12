@@ -29,8 +29,11 @@ older assets. The code uses Rebirth's built-in decoders to create compatible
 copies in End\Mods\.retrocache when needed.
 
 Loose packs under End\Content\Paks\~mods load through Rebirth.
-A build with stock outfit recipes also recognizes the matching original
-archives and registers them as separate FITS at startup.
+To use an existing stock outfit conversion recipe with the standalone DLL,
+put its stockfit.rfmap, retroFITS.json and original .rfplugin descriptor in
+End\Mods\.stockfits\<sha256-of-source-utoc>. Use lowercase hexadecimal for the
+folder name. Leave the original archive in ~mods. retroFITS checks the source
+.utoc and .ucas against the recipe and mounts a standalone FIT for that archive.
 
 Use End\Mods\Replacements for stock replacements packaged for retroFITS
 with matching .rfpak, .rfutoc and .rfucas files. Equip the corresponding
@@ -65,6 +68,9 @@ If FITS is missing from the menu, check the DLL location and game build.
 If an outfit is missing, check the .uplugin and Content folder layout and
 look for startup or outfit-loading messages in %TEMP%\retroFITS.log.
 An installed outfit with acquisition requirements may need to be unlocked.
+If Rebirth crashes at startup with loose outfit replacements installed,
+disable those replacements to isolate the problem. A matching local stock
+recipe can load the affected outfit as a separate FIT.
 
 The compatibility converter accepts unsigned, unencrypted, single-partition
 Unreal Engine 4 IoStore packs with the supported legacy single-LOD mesh layout.

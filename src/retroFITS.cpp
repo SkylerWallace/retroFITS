@@ -2738,6 +2738,17 @@ void WriteStockResource(const std::filesystem::path& path, std::string_view byte
     if (!output) throw std::runtime_error("Could not write bundled stock FIT resource");
 }
 
+std::wstring LocalStockPlugin(const std::filesystem::path& folder) {
+    std::wstring plugin;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        if (!entry.is_regular_file() || entry.path().extension() != L".rfplugin") continue;
+        if (!plugin.empty()) throw std::runtime_error("Expected one .rfplugin in the local stock recipe");
+        plugin = entry.path().stem().wstring();
+    }
+    if (plugin.empty()) throw std::runtime_error("Missing .rfplugin in the local stock recipe");
+    return plugin;
+}
+
 bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority,
                            const wchar_t* mountPoint, bool useIoStore) {
     namespace fs = std::filesystem;
@@ -2748,6 +2759,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     fs::path author;
     std::wstring preparedPak;
     bool weaponReplacement = false;
+    bool localStockReplacement = false;
     try {
         std::wstring name(pak);
         std::replace(name.begin(), name.end(), L'\\', L'/');
@@ -2766,34 +2778,60 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                 toc.replace_extension(L".utoc");
                 const auto data = fs::path(toc).replace_extension(L".ucas");
                 if (fs::is_regular_file(toc) && fs::is_regular_file(data)) {
-                    const auto weaponRecipes = end / L"Mods" / L".stockweapons";
-                    fs::path weaponRecipe;
-                    if (fs::is_directory(weaponRecipes)) {
-                        const auto digest = StockDigestName(mod_containers::Sha256(toc));
-                        const auto folder = weaponRecipes / digest;
-                        const auto recipe = folder / L"stockfit.rfmap";
-                        if (fs::is_regular_file(recipe) && fs::is_regular_file(folder / L"retroFITS.json")) {
+                    const auto mods = end / L"Mods";
+                    const auto outfitRecipes = mods / L".stockfits";
+                    const auto weaponRecipes = mods / L".stockweapons";
+                    fs::path diskRecipe;
+                    if (fs::is_directory(outfitRecipes) || fs::is_directory(weaponRecipes)) {
+                        const auto sourceToc = mod_containers::Sha256(toc);
+                        const auto digest = StockDigestName(sourceToc);
+                        const auto outfit = outfitRecipes / digest;
+                        const auto weapon = weaponRecipes / digest;
+                        if (fs::is_regular_file(weapon / L"stockfit.rfmap") &&
+                            fs::is_regular_file(weapon / L"retroFITS.json")) {
                             weaponReplacement = true;
-                            weaponRecipe = recipe;
-                            author = folder / L"retroFITS.json";
+                            diskRecipe = weapon / L"stockfit.rfmap";
+                            author = weapon / L"retroFITS.json";
                             plugin = L"RetroFITS_Weapon_" + digest.substr(0, 16);
+                        } else if (fs::is_directory(outfit)) {
+                            localStockReplacement = true;
+                            diskRecipe = outfit / L"stockfit.rfmap";
+                            author = outfit / L"retroFITS.json";
+                            if (!fs::is_regular_file(author)) {
+                                throw std::runtime_error("Missing retroFITS.json in the local stock recipe");
+                            }
+                            std::array<char, 72> header{};
+                            std::ifstream input(diskRecipe, std::ios::binary);
+                            const auto sourceData = mod_containers::Sha256(data);
+                            if (!input.read(header.data(), header.size()) ||
+                                std::memcmp(header.data(), "RFSTOCK1", 8) ||
+                                std::memcmp(header.data() + 8, sourceToc.data(), sourceToc.size()) ||
+                                std::memcmp(header.data() + 40, sourceData.data(), sourceData.size())) {
+                                throw std::runtime_error("Loose outfit archive does not match its local stock recipe");
+                            }
+                            plugin = LocalStockPlugin(outfit);
                         }
                     }
-                    const auto id = weaponReplacement ? 0 : FindLooseStockRecipe(toc);
+                    const auto id = diskRecipe.empty() ? FindLooseStockRecipe(toc) : 0;
                     if (id) plugin = L"RetroFITS_" + std::to_wstring(id);
                     if (!plugin.empty()) {
                         if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
                                         [&](const auto& appearance) { return appearance.plugin == plugin; })) return true;
-                        const auto cache = end / L"Mods" / L".retrocache";
+                        const auto cache = mods / L".retrocache";
                         const auto recipeData = id ? StockResource(id) : std::string_view{};
                         const auto profileData = id ? StockResource(id + 10000) : std::string_view{};
-                        const auto resourceKey = weaponReplacement
-                            ? std::to_wstring(std::hash<std::wstring>{}(
-                                  StockDigestName(mod_containers::Sha256(weaponRecipe)) + L"-" +
-                                  std::to_wstring(fs::file_size(data)) + L"-" +
-                                  std::to_wstring(fs::last_write_time(data).time_since_epoch().count())))
-                            : std::to_wstring(std::hash<std::string_view>{}(recipeData)) +
-                                  L"-" + std::to_wstring(std::hash<std::string_view>{}(profileData));
+                        std::wstring resourceKey;
+                        if (localStockReplacement) {
+                            resourceKey = L"local-" + StockDigestName(mod_containers::Sha256(diskRecipe)).substr(0, 24);
+                        } else if (weaponReplacement) {
+                            resourceKey = std::to_wstring(std::hash<std::wstring>{}(
+                                StockDigestName(mod_containers::Sha256(diskRecipe)) + L"-" +
+                                std::to_wstring(fs::file_size(data)) + L"-" +
+                                std::to_wstring(fs::last_write_time(data).time_since_epoch().count())));
+                        } else {
+                            resourceKey = std::to_wstring(std::hash<std::string_view>{}(recipeData)) +
+                                L"-" + std::to_wstring(std::hash<std::string_view>{}(profileData));
+                        }
                         const auto sourceKey = id ? std::to_wstring(id) : plugin;
                         const auto slot = cache / (L"loose-" + sourceKey + L"-" + resourceKey);
                         if (id) author = slot / L"retroFITS.json";
@@ -2805,7 +2843,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                                 std::to_wstring(GetTickCount64()));
                             fs::create_directories(staging);
                             try {
-                                const auto recipe = weaponReplacement ? weaponRecipe : staging / L"stockfit.rfmap";
+                                const auto recipe = id ? staging / L"stockfit.rfmap" : diskRecipe;
                                 const auto output = staging / L"output";
                                 if (id) WriteStockResource(recipe, recipeData);
                                 custom_model_import::PrepareStockFitRebirth105(toc, recipe, output);
@@ -2842,6 +2880,11 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     }
     if (weaponReplacement) {
         Log("Skipped the original weapon replacement to preserve the stock weapon\r\n");
+        return true;
+    }
+    if (localStockReplacement) {
+        const auto source = fs::path(pak).filename().u8string();
+        Log(("Skipped loose outfit " + source + " because its local recipe could not be mounted\r\n").c_str());
         return true;
     }
     return mount(platform, pak, priority, mountPoint, useIoStore);
