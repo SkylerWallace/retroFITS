@@ -7772,12 +7772,21 @@ void RestoreRows() {
     picker.rows.clear();
 }
 
+void SetAppearanceMode(void* window, bool appearance) {
+    // The appearance list and its finish submenus share the FITS input state.
+    // Restore the native localized category title when returning to inventory.
+    picker.nested = appearance;
+    *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) =
+        appearance ? appearancePickerReady : weaponPickerReady;
+    SetText(Field<void*>(window, 0x520), appearance ? GameText(title) : GameText(L"$menu_mainmenu_0010_0000"));
+}
+
 void ResetPicker() {
     picker.highlight.Clear();
     RestorePreview();
     if (auto* window = picker.nested ? TrackedWeakObject(picker.window) : nullptr;
         window && Field<std::uint8_t>(window, 0x590) == appearancePickerReady) {
-        *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) = weaponPickerReady;
+        SetAppearanceMode(window, false);
     }
     RestoreRows();
     RestoreVisibility(picker.visibility);
@@ -7863,8 +7872,7 @@ void HideGearDetails(void* window) {
 
 void BackToWeapons(void* window) {
     RestorePreview();
-    picker.nested = false;
-    *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) = weaponPickerReady;
+    SetAppearanceMode(window, false);
     picker.draft = stock;
     picker.choices.clear();
     picker.families.clear();
@@ -7906,10 +7914,7 @@ void Open(void* window) {
          std::to_string(picker.choices.size()-1) + " rows\r\n").c_str());
     const auto match = std::find(picker.choices.begin(), picker.choices.end(), equipped);
     const auto selected = match == picker.choices.end() ? 0 : static_cast<int>(match - picker.choices.begin());
-    picker.nested = true;
-    // Reuse the same native picker input state as FITS. Its Back callback
-    // leaves the weapon scene open while we return to the inventory rows.
-    *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) = appearancePickerReady;
+    SetAppearanceMode(window, true);
     picker.draft = picker.choices[selected];
     HideGearDetails(window);
     Refresh(window, static_cast<int>(picker.choices.size()), selected);
