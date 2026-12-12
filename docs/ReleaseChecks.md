@@ -1,6 +1,6 @@
 # retroFITS 1.0.0 release checks
 
-The staged ZIP uses RC15. The shorter weapon appearance header passed on Steam 1.005. Steam 1.004 was last tested in-game with RC11. Nothing has been uploaded.
+The 1.0.0 release uses the RC15 DLL tested on Steam 1.004 and 1.005. GitHub uses the standalone DLL. The ZIP is for the separate Nexus Mods upload.
 
 | File | SHA-256 |
 | --- | --- |
@@ -71,7 +71,7 @@ The player confirmed the following on RC1, Steam build 23447986, after upgrading
 - [x] RC13 on Steam 1.005 verified 231 runtime bindings. The player confirmed the title fix. Cloud and Barret both showed the full Weapon Appearance title beside F3. The title stayed visible in Cloud's four-finish submenu. Back and Match Equipped Weapon both restored Weapon in the inventory.
 - [x] Only the focused row stayed blue when entering and leaving Cloud's finish submenu and wrapping between the first and last rows of Barret's appearance list with the keyboard.
 - [x] RC15 on Steam 1.005 verified 231 runtime bindings. The Wpn. Appearance header left room before the F3 prompt at 2560 × 1440. The menu row still reads Weapon Appearance. An isolated test checked both labels and the title changes on Back, confirmation and reset.
-- [ ] Check RC15 on Steam 1.004 before publication. Verify that Wpn. Appearance switches back to Weapon on exit. Navigate a mix of variants and modular settings, toggle a part, and return from a palette. Check that only the focused row stays blue. Both builds share the same equipment button setup, but the 1.004 visual result is unverified.
+- [x] RC15 launched on Steam 1.004 with 209 of 209 bindings verified, 106 outfit entries and two additional weapon appearances. The player confirmed the Wpn. Appearance header, return to Weapon and the modular outfit highlight. Restored Steam 1.005 with RC15 and the original DLL in the parked depot. Both executable and DLL checksums matched. All 34 Steam files and 18 FITS sidecars were unchanged.
 - [ ] Check mouse selection in Weapon Appearance. During an automated test, a click on the second row confirmed the highlighted first row. Verify whether moving the pointer before clicking changes the result.
 
 ## Offline verification
@@ -79,7 +79,7 @@ The player confirmed the following on RC1, Steam build 23447986, after upgrading
 - [x] Default standalone build, version metadata, ZIP contents and extracted file hashes.
 - [x] File deployment in isolated directories, including clean install, 0.4.0 upgrade, removal and reinstall.
 - [x] Synthetic save tests covering matching snapshots in different slots, AP, ownership, modifier flags, equipment, weapon skins, reset, legacy fallback and corrupt-file write protection.
-- [x] Six portrait worker tests.
+- [x] Re-ran the save, weapon profile, registration, inventory and six portrait worker tests for RC15. Inventory checks also passed on 62 in-memory records from 31 saves.
 - [x] Offline automatic conversion of 14 loose archives. All 433 packages had unique remapped IDs and matching dependencies.
 - [x] Verified that packaging rejects a mismatched candidate checksum.
 
@@ -103,4 +103,4 @@ These scenarios go beyond the five confirmed gameplay checks. Avoid overwriting 
 - [x] Review Nexus copy, credits, compatibility notes and screenshots. Use main-menu.png as the cover, followed by fits-menu.png, changing-booth.png and beachwear-exchange.png from docs/screenshots. The old store-menu.png shows the removed test catalog.
 - [x] The staged 1.0.0 ZIP and standalone DLL match RC15 byte for byte. The ZIP contains the DLL, installation guide and mesh converter license.
 - [x] Launched RC11 on Steam 1.004 using the temporary folder switch. Removed the temporary outfit override. Restored Steam 1.005 with RC11 installed and the previous DLL in the parked 1.004 depot. Verified both executable hashes.
-- [ ] Obtain publication approval before posting on Nexus Mods or GitHub. Check downloaded file hashes afterward.
+- [x] Approved for GitHub as v1.0.0 with D3DCompiler_43.dll as the only attached file. The author will publish on Nexus Mods separately.
