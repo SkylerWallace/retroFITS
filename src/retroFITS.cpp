@@ -5164,6 +5164,38 @@ struct FitInfoScroll {
     bool infoScrollUsesGamepad{};
 };
 
+// Read the packed bit from FBoolProperty so neighboring flags are preserved.
+struct ReflectedBit {
+    int offset{};
+    std::uint8_t mask{};
+
+    static ReflectedBit From(void* property) {
+        if (!property) return {};
+        const auto size = Field<std::uint8_t>(property, 0x78);
+        const auto byte = Field<std::uint8_t>(property, 0x79);
+        const int field = unreal::Offset(property, size);
+        if (field < 0 || byte >= size) return {};
+        const auto bit = Field<std::uint8_t>(property, 0x7A);
+        if (!bit || (bit & (bit - 1)) || bit != Field<std::uint8_t>(property, 0x7B)) return {};
+        return {field + byte, bit};
+    }
+};
+
+struct PortraitStreaming {
+    std::uint64_t texture{};
+    ReflectedBit resident;
+
+    void Release() {
+        if (!texture) return;
+        if (auto* object = TrackedWeakObject(texture)) {
+            static_cast<std::uint8_t*>(object)[resident.offset] &= static_cast<std::uint8_t>(~resident.mask);
+        }
+        texture = 0;
+    }
+
+    void Request(void* artwork);
+};
+
 struct OutfitList : FitInfoScroll {
     PickerHighlight highlight;
     std::optional<bool> displayedModifierState;
@@ -5186,6 +5218,7 @@ struct OutfitList : FitInfoScroll {
     std::uint64_t portraitWidget;
     Size portraitScale;
     std::uint64_t portraitAsset;
+    PortraitStreaming streaming;
     int highlighted;
 };
 
@@ -6499,14 +6532,9 @@ bool UseStockPreviewBounds(void* component, void* root) {
     auto* refresh = modular_outfit::FindNativeFunction(component, "SetBoundsScale", sizeof(float));
     if (!property || !refresh || ObjectProperty(component, "AttachParent") != root) return false;
 
-    // FBoolProperty describes the bit within the reflected component member.
-    const auto size = Field<std::uint8_t>(property, 0x78);
-    const auto byte = Field<std::uint8_t>(property, 0x79);
-    const auto mask = Field<std::uint8_t>(property, 0x7A);
-    if (size != Field<int>(property, 0x3C) || byte >= size || !mask ||
-        (mask & (mask - 1)) || mask != Field<std::uint8_t>(property, 0x7B)) return false;
-    auto* value = static_cast<std::uint8_t*>(component) + Field<int>(property, 0x4C) + byte;
-    *value |= mask;
+    const auto bounds = ReflectedBit::From(property);
+    if (!bounds.mask) return false;
+    static_cast<std::uint8_t*>(component)[bounds.offset] |= bounds.mask;
 
     // The asset's imported bounds still describe the gloves on Tifa's arms.
     // Recompute the render bounds from the colocated, posed stock prop.
@@ -7803,6 +7831,7 @@ void DeletePanelChild(void* widget);
 
 void KeepOutfitPanelVisible() {
     auto* window = ResolveResolveWeakObject()(&outfitList.window);
+    if (!window) outfitList.streaming.Release();
     if (window && outfitList.highlighted >= 0) {
         TickOutfitInfoScroll(outfitList);
         if (Field<std::uint8_t>(window, 0x590) != 0x23) return;
@@ -8099,6 +8128,7 @@ void CloseOutfitList(void* window) {
         return;
     }
 
+    outfitList.streaming.Release();
     outfitList.highlight.Clear();
     modular_outfit::CancelChoice();
     modular_outfit::EndPreview();
@@ -9482,6 +9512,28 @@ void* LoadOutfitPortrait(const OutfitChoice& choice, const std::string& path) {
     return texture;
 }
 
+// A Slate brush doesn't give the level streamer a mesh or a screen size.
+// Request the full mip chain only while this portrait is on screen. Sprites
+// still use the native billboard loader so their atlas coordinates survive.
+void PortraitStreaming::Request(void* artwork) {
+    Release();
+    if (!artwork) return;
+    auto* type = Field<void*>(artwork, 0x10);
+    if (unreal::Named(type, 0x18, "PaperSprite")) {
+        artwork = weapon_appearance::ObjectProperty(artwork, "BakedSourceTexture");
+        if (!artwork) return;
+        type = Field<void*>(artwork, 0x10);
+    }
+    if (!unreal::Named(type, 0x18, "Texture2D")) return;
+    auto* property = modular_outfit::FindProperty(type, "bForceMiplevelsToBeResident", "BoolProperty");
+    resident = ReflectedBit::From(property);
+    if (!resident.mask) return;
+    auto& flags = static_cast<std::uint8_t*>(artwork)[resident.offset];
+    if (flags & resident.mask) return; // Leave pre-existing residency requests alone.
+    SetTrackedWeakObject(texture, artwork);
+    flags |= resident.mask;
+}
+
 void SetOutfitPortrait(void* panel, const OutfitChoice& choice) {
     auto* billboard = FindWidget(panel, "MovieBillboard");
     if (!billboard) {
@@ -9489,6 +9541,9 @@ void SetOutfitPortrait(void* panel, const OutfitChoice& choice) {
     }
     const auto path = OutfitPortraitPath(choice);
     if (path.empty()) {
+        outfitList.streaming.Release();
+        outfitList.portraitAsset = 0;
+        SetBillboardImage(billboard, nullptr);
         SetOutfitVisibility(billboard, kCollapsed);
         return;
     }
@@ -9500,6 +9555,9 @@ void SetOutfitPortrait(void* panel, const OutfitChoice& choice) {
     const auto asset = CostumeSpec(path.c_str());
     if (asset != outfitList.portraitAsset) {
         auto* artwork = LoadOutfitPortrait(choice, path);
+        // A transient PNG import already has a single full-size level.
+        outfitList.streaming.Request(IsEmbeddedPortrait(path) || path.rfind("/RetroFITSNative/", 0) == 0
+            ? nullptr : artwork);
         const auto dimensions = OutfitArtworkSize(artwork);
         auto scale = outfitList.portraitScale;
         if (dimensions.width > 0 && dimensions.height > 0) {
@@ -9510,7 +9568,8 @@ void SetOutfitPortrait(void* panel, const OutfitChoice& choice) {
         }
         SetWidgetScale(billboard, scale);
         if (SetBillboardTexture(billboard, artwork, dimensions)) {
-            Log(("FITS Info assigned portrait texture: " + path + "\r\n").c_str());
+            const auto detail = outfitList.streaming.texture ? " (requested full mips)" : "";
+            Log(("FITS Info assigned portrait texture: " + path + detail + "\r\n").c_str());
         } else if (IsEmbeddedPortrait(path)) {
             SetOutfitVisibility(billboard, kCollapsed);
             return;
@@ -10158,6 +10217,7 @@ bool OpenOutfitList(void* window, const OutfitDialog& options) {
         return false;
     }
 
+    outfitList.streaming.Release();
     outfitList = {};
     SetOutfitListOptions(options);
     EnterOutfitList(window);
