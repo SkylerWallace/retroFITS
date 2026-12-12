@@ -3975,52 +3975,7 @@ void TickChangingRoomInfo();
 void RefreshFitMateria();
 void RefreshOutfitOrbit();
 void TickWeaponSkins();
-
-void UpdateAlphreidWeaponVisibility() {
-    static std::uint64_t hiddenWeapons[2]{};
-    const auto& outfit = customOutfits[0];
-    const bool alphreid = outfit.variant < 0 && outfit.spec == CostumeSpec("PC0000_11_Cloud_Loveless");
-    if (!alphreid && !hiddenWeapons[0] && !hiddenWeapons[1]) {
-        return;
-    }
-    const bool hide = alphreid && ResolveNamedCall<void*(*)(), kNamedGetFieldWorld>()() &&
-        !ResolveNamedCall<bool(*)(), kNamedIsBattleActive>()();
-    const auto resolve = ResolveResolveWeakObject();
-    const auto weak = ResolveSetWeakObject();
-    const auto setHidden = [](void* actor, bool hidden) {
-        const auto* vtable = Field<void**>(actor, 0);
-        reinterpret_cast<void(*)(void*, bool)>(vtable[0x310 / 8])(actor, hidden);
-    };
-    void* weapons[2]{};
-    if (hide) {
-        static const auto fieldAlias = CostumeSpec("Cloud_Weapon");
-        static const auto menuAlias = CostumeSpec("Cloud_Weapon_MainMenu");
-        if (auto* cloud = ResolveNamedCall<void*(*)(std::uint8_t, std::uint8_t), kNamedGetPartyActor>()(0, 0)) {
-            if (auto* level = Field<void*>(cloud, 0x20)) {
-                weapons[0] = FindPreviewActor(fieldAlias, Field<void*>(level, 0x20));
-            }
-        }
-        if (auto* world = ResolveGetMenuWorld()(1)) {
-            weapons[1] = FindPreviewActor(menuAlias, world);
-        }
-    }
-    for (std::size_t i = 0; i < std::size(hiddenWeapons); ++i) {
-        auto*& desired = weapons[i];
-        auto& handle = hiddenWeapons[i];
-        if (auto* previous = resolve(&handle); previous != desired) {
-            if (previous) {
-                setHidden(previous, false);
-            }
-            handle = 0;
-        }
-        // Preserve weapons already hidden by Rebirth. Restore only actors
-        // whose visibility was changed by this outfit.
-        if (desired && !(Field<std::uint8_t>(desired, 0x58) & 0x20)) {
-            weak(&handle, desired);
-            setHidden(desired, true);
-        }
-    }
-}
+void UpdateAlphreidWeaponAttachment();
 
 void TickMenuPreview(void* manager) {
     try {
@@ -4034,7 +3989,7 @@ void TickMenuPreview(void* manager) {
     AdvanceMenuPreview(manager);
     ResolveNamedCall<void(*)(void*), kNamedTickMenuPreview>()(manager);
     TickWeaponSkins();
-    UpdateAlphreidWeaponVisibility();
+    UpdateAlphreidWeaponAttachment();
     KeepOutfitPanelVisible();
     TickChangingRoomInfo();
     RefreshOutfitOrbit();
@@ -6056,7 +6011,71 @@ bool IsOpen(void* window) {
 void ResetPicker();
 void MaintainPicker(void* window);
 void BackToWeapons(void* window);
+}
 
+// Alphreid shares Cloud's spine but omits C_Weapon_a/b, so the inherited
+// Attach_Weapon01 resolves to the mesh origin. Rebind only a sheathed sword
+// to the shared spine. Native draws, visibility and subsequent swaps stay intact.
+void AttachAlphreidSword(void* body, void* root) {
+    static const auto spine = CostumeSpec("C_Spine_d");
+    unreal::Call bone(body, "GetBoneIndex");
+    bone.Put("BoneName", spine).Invoke(modular_outfit::ProcessEvent);
+    if (bone.Get<int>("ReturnValue") < 0) return;
+    bone.Put("BoneName", CostumeSpec("C_Weapon_b")).Invoke(modular_outfit::ProcessEvent);
+    if (bone.Get<int>("ReturnValue") >= 0) return; // A replacement mesh already supports the socket.
+
+    // Standard Cloud's Attach_Weapon01 relative to C_Spine_d in the reference pose.
+    // Let Unreal follow the animated bone instead of updating world position each frame.
+    constexpr weapon_appearance::PreviewTransform back{
+        {-0.135044f, 0.040515f, 0.981993f, -0.125741f},
+        {36.30798f, -6.38806f, 14.83100f}
+    };
+    unreal::Call move(root, "K2_SetRelativeTransform");
+    move.Put("NewTransform", back).Put("bTeleport", true);
+    unreal::Call attach(root, "K2_AttachToComponent");
+    constexpr std::uint8_t keepRelative = 0;
+    attach.Put("Parent", body).Put("SocketName", spine)
+        .Put("LocationRule", keepRelative).Put("RotationRule", keepRelative)
+        .Put("ScaleRule", keepRelative).Put("bWeldSimulatedBodies", false)
+        .Invoke(modular_outfit::ProcessEvent);
+    if (attach.Get<bool>("ReturnValue")) {
+        move.Invoke(modular_outfit::ProcessEvent);
+        static bool reported{};
+        if (!reported) Log("Attached Alphreid sword to Cloud's upper spine\r\n");
+        reported = true;
+    }
+}
+
+void UpdateAlphreidWeaponAttachment() {
+    using namespace weapon_appearance;
+    static bool incompatible{};
+    if (incompatible) return;
+    static const auto alphreid = CostumeSpec("PC0000_11");
+    static const auto sheathed = CostumeSpec("Attach_Weapon01");
+    for (std::size_t i = 0; i < fitActors[0].size(); ++i) {
+        auto& tracked = fitActors[0][i];
+        if (!tracked.actor) continue;
+        auto* cloud = TrackedWeakObject(tracked.actor);
+        auto* body = cloud ? Field<void*>(cloud, 0x288) : nullptr;
+        auto* mesh = body ? Field<void*>(body, legacyRuntime ? 0x518 : 0x508) : nullptr;
+        if (!mesh || Field<std::uint64_t>(mesh, 0x18) != alphreid || !modular_outfit::Available()) continue;
+
+        auto* level = Field<void*>(cloud, 0x20);
+        auto* world = level ? Field<void*>(level, 0x20) : nullptr;
+        auto* actor = WeaponActor(0, world, i == 1);
+        auto* root = ObjectProperty(actor, "RootComponent");
+        if (!root || ObjectProperty(root, "AttachParent") != body) continue;
+        auto* socket = modular_outfit::FindProperty(Field<void*>(root, 0x10), "AttachSocketName", "NameProperty");
+        const auto offset = unreal::Offset(socket, sizeof(sheathed));
+        if (offset < 0 || Field<std::uint64_t>(root, offset) != sheathed) continue;
+        try {
+            AttachAlphreidSword(body, root);
+        } catch (const std::exception& error) {
+            incompatible = true;
+            Log((std::string("Alphreid attachment failed: ") + error.what() + "\r\n").c_str());
+            return;
+        }
+    }
 }
 
 void TickWeaponSkins() {
