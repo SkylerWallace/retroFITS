@@ -1,0 +1,97 @@
+# retroFITS 1.0.0 release checks
+
+The staged ZIP uses RC11, verified on Steam 1.004 and 1.005. The normal Steam 1.005 installation is active. Nothing has been uploaded.
+
+| File | SHA-256 |
+| --- | --- |
+| retroFITS-1.0.0.zip | `6593AACAE2EC595D45B6EEE9464A9C35456D5F49546A9E7A967F3513DE9923F0` |
+| D3DCompiler_43.dll | `1676C6336D1D648E44BE0D8E3F88F32EF6D20A6FE7916DCBF9FB1CF357FCD39D` |
+
+## Steam 1.004 verification
+
+Use the Steam library entry for app 2909400 with the 1.004 depot active. Confirm the game version in the startup log. The executable SHA-256 is `76BD4D539878A8759433F1CD7C7B47D5E3ABDA0EF41572A664D2D606A9F09DC8`.
+
+- [x] RC4 started through Steam Play with 209 of 209 bindings verified. Equipment, save, battle, shop and changing-room hooks installed. Registered 106 playable entries.
+- [x] With profiles and cached portraits parked, the default launch generated both missing portraits without any flags. Each test outfit received a 1024 × 1024 PNG and a profile. FITS Info loaded both, and three Tifa variants inherited the base portrait.
+- [x] The player verified field equip, save and reload. The recorded equipped outfit matched the new save snapshot.
+- [x] A second Steam Play launch registered all 106 entries and queued zero portraits. Both PNGs kept their original hashes and modification times.
+
+## Steam 1.005 in-game sign-off
+
+The player confirmed the following on RC1, Steam build 23447986, after upgrading from 0.4.0.
+
+- [x] Load an existing save and browse FITS for several characters.
+- [x] Equip a modded outfit and confirm its field appearance.
+- [x] Complete a battle and verify FIT AP progression.
+- [x] Save to a spare slot and reload.
+- [x] Confirm that the equipped outfit and AP persist.
+
+## Changes after sign-off
+
+- [x] RC2 removed the Battle Square test catalog and reduced diagnostic logging. A local C++ test with simulated shops verified that unlisted outfits stay hidden and checked authored offers, family grouping, sold-out state, Companion Cards, chapter limits and unreadable save data. The Battle Square change has not been checked in a live shop.
+- [x] RC2 launched on Steam 1.005 with the same mod installation as RC1. Both runs verified 231 runtime bindings and registered 138 playable entries. The game used 14 local outfit recipes and eight weapon replacements.
+- [x] RC3 remapped 41 local Cargo paths in diagnostic strings. Its machine code matches RC2 byte for byte. The only other differences are the two build timestamps.
+- [x] RC4 enabled automatic missing portrait generation on Steam 1.004 and checks that generated artwork can be used on the current game version.
+- [x] Launched the RC4 DLL from the ZIP through Steam Play on 1.005 after restoring the normal installation. All 231 bindings verified and 138 playable entries registered, including support for the installed set of 14 loose outfits and eight weapon replacements.
+
+## LOVELESS
+
+- [x] On Steam 1.005, the diagnostic build loaded the embedded Cloud portrait in FITS Info. It reproduced the missing back attachment in both the equipment menu and the field.
+- [x] RC5 replaced the visibility workaround with an upper-spine attachment. RC6 has identical executable code and removes Blender metadata from the five portraits. Their compressed pixels and color information match the approved renders. Red XIII and Cait Sith keep the native portraits.
+- [x] A local simulation exercised the RC6 attachment logic with the 1.004 and 1.005 layouts for both menu and field actors. The test covered retries, a missing spine, a working back bone, a different parent, a different outfit, 180 attached frames and a draw and return to the back.
+- [x] The installed RC6 DLL matched the package checksum. Steam Play launched 1.005 with 231 of 231 bindings verified and 138 playable outfits registered. No VanillaPortraits.json override was present.
+- [x] The player verified Alphreid on Steam 1.005 in the menu and field. FITS Info loaded the embedded Cloud portrait. The sword followed Cloud's hand during a field attack and returned to his back afterward.
+- [ ] Additional coverage includes the changing room, combat transitions, switching outfits and checking the other four embedded portraits in both menus.
+
+## Weapons and appearances
+
+- [x] Replaced RC7's shared slots with independent item, equipment and upgrade definitions before Rebirth builds the skill index. The initial attempt registered the items too late for the skill list. RC8 failed the live unlock check and was superseded by RC9.
+- [x] Steam 1.005 registered 26 additional items and 260 additional selectable skills for a total of 750. The test weapon profile showed three linked pairs. ATB Charge Rate Up was assigned to the separate item in slot 127. The three existing Buster Sword choices in slot 1 stayed unchanged. Removed the temporary profile.
+- [x] RC9 on Steam 1.005 verified 231 runtime bindings and all 26 item ID lookups with the normal profiles. The inventory and upgrade arrays passed validation.
+- [x] RC9 on Steam 1.004 through Steam Play verified 209 runtime bindings and three additional item ID lookups. Two unconditional grants were in the load buffer. The third weapon unlocked in the field once the game confirmed ownership of the Buster Sword. The player verified three linked pairs, Firebolt Blade, ATB Charge Rate Up, LOVELESS portraits and the Alphreid field attachment. The selected skill occupied slot 125 on the third weapon. Buster Sword remained unchanged.
+- [x] Restored the original Steam folder names and parked depot DLL. Removed the temporary weapon test pack. Verified all 34 Steam files and 18 FITS sidecar files against the pre-weapon backup.
+- [x] Verified all 49 native progression templates against the game tables, including ability help and slot layouts. Cross-checked 49 abilities, 490 selectable skill rows and 441 progression rows in the published catalogs.
+- [x] Exercised grant and extraction in memory on both records of 31 existing saves. Tested the 76-item capacity, duplicate grants, independent loadouts, stock fallback, per-save unlocks, sidecar matching after item ID reassignment and restoration of all original inventory bytes.
+- [x] Tested outfit and weapon appearances in the same sidecar, clearing an override, handling legacy saves, preview cancellation, party separation, helmet states and distinct variants.
+- [x] RC10 on Steam 1.005 registered 138 outfit entries and passed 26 weapon ID lookups. The Outfit Appearance preview showed Tifa's selected model and the equipped FIT's name separately. The player verified the menu and the log recorded direct Shown/Hidden toggles. Selecting the currently equipped FIT by name keeps that look through later equipment changes.
+- [x] RC10 on Steam 1.004 verified 209 bindings, registered 106 outfit entries and passed two weapon ID lookups. The player confirmed an appearance, changed the underlying FIT, checked the field and selected Match Equipped Outfit. Logged both appearance changes and the field actor rebuilds.
+- [x] After both RC10 runs, the Steam and FITS save directories still matched the pre-weapon backup. The appearance settings confirmed in the 1.005 test remain in retroFITS.ini.
+
+## Equipment opt-in and weapon variants
+
+- [x] Verified cosmetics by default with no profiles, registration-only profiles, legacy profiles, and stat or unlock fields. Tested per-entry author and player settings, explicit opt-out, invalid values, same-name Dresscode variants, generated recipes, standalone overrides, single unlocked finishes, distinct owners and keeping one shared equipment item when several finishes opt in.
+- [x] Validated five complete outfit examples and three complete weapon examples against the JSON schema. Re-ran save state, profile, native item, extracted table and inventory tests, including all 62 in-memory save records.
+- [x] RC11 on Steam 1.005 verified 231 bindings. One temporary opt-in yielded one item and 26 appearances across 11 groups. Cloud's list had eight weapons, including a single entry for the test family. The log recorded four-finish and six-finish submenus. The player verified the new behavior and the temporary weapon override was removed.
+
+- [x] RC11 on Steam 1.004 verified 209 bindings and registered 106 outfit entries. A temporary opt-in added one modded outfit to Cloud's regular FITS list. The other modded outfits remained available through Outfit Appearance. With no weapon opt-ins, both weapon looks registered and no new inventory items were created. Appearance confirmation and Match Equipped Outfit both triggered field rebuilds. All Steam and FITS save files matched their backups afterward.
+
+## Offline verification
+
+- [x] Default standalone build, version metadata, ZIP contents and extracted file hashes.
+- [x] File deployment in isolated directories, including clean install, 0.4.0 upgrade, removal and reinstall.
+- [x] Synthetic save tests covering matching snapshots in different slots, AP, ownership, modifier flags, equipment, weapon skins, reset, legacy fallback and corrupt-file write protection.
+- [x] Six portrait worker tests.
+- [x] Offline automatic conversion of 14 loose archives. All 433 packages had unique remapped IDs and matching dependencies.
+- [x] Verified that packaging rejects a mismatched candidate checksum.
+
+## Additional coverage
+
+These scenarios go beyond the five confirmed gameplay checks. Avoid overwriting occupied save slots.
+
+- [ ] Open FITS, switch characters, scroll, preview, cancel and equip a variant. Check Cloud's Infantry Helmet On, field appearance, travel and a cutscene. Check keyboard, mouse and controller.
+- [ ] Record FIT AP before a fight, compare the gain to the reward and check a rank-up. Confirm a passive, stats and linked Materia. Disable modifiers and switch away to check for lingering effects.
+- [ ] Additional coverage includes combat, ability proficiency and level changes with a modded weapon. Live save and reload of the new weapon and outfit appearance selections remains untested. Use an expendable test save when available.
+- [ ] Check manual saves, autosave after restart, earlier saves, identical-state slots and New Game defaults.
+- [ ] Load with an equipped pack absent. Reinstall and reload the original save to verify selection and AP. Check launch after uninstall and reinstall.
+- [ ] Check one chest, shop and quest, including prior completion and duplicate rewards after reload. Verify booth changes and story locks lifting after Junon and Costa del Amor.
+- [ ] Check recovery after a portrait capture failure.
+- [ ] Test a loose body replacement without a recipe and confirm cache reuse on restart. Check an updated pack and duplicate registrations.
+- [ ] Test vanilla-only startup, Vortex deployment and coexistence with Dresscode, Reunion and FFVIIHook. Check safe refusal of unsupported builds.
+- [x] Mark Epic 1.005 as unverified for this release.
+
+## Publication
+
+- [x] Review Nexus copy, credits, compatibility notes and screenshots. Use main-menu.png as the cover, followed by fits-menu.png, changing-booth.png and beachwear-exchange.png from docs/screenshots. The old store-menu.png shows the removed test catalog.
+- [x] The staged 1.0.0 ZIP contains the verified RC11 DLL and mesh converter license, both byte-identical to the candidate files. Only `Readme.txt` changed to use a generic plugin example.
+- [x] Launched RC11 on Steam 1.004 using the temporary folder switch. Removed the temporary outfit override. Restored Steam 1.005 with RC11 installed and the previous DLL in the parked 1.004 depot. Verified both executable hashes.
+- [ ] Obtain publication approval before posting on Nexus Mods or GitHub. Check downloaded file hashes afterward.
