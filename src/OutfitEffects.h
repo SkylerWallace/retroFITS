@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DresscodeCatalog.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -13,18 +14,75 @@ namespace outfit_effects {
 
 inline constexpr int equipmentPlayerCount = 7;
 
+struct MateriaLayout {
+    std::uint8_t linkedPairs{};
+    std::uint8_t single{};
+};
+
+struct WeaponProfile {
+    std::string baseWeapon; // Empty selects this character's starter.
+    int attack = -1, magicAttack = -1; // Inherit. Zero is an explicit override.
+    std::vector<std::string> skills;
+    std::string ability;
+    std::string requiredItem, requiredStoryFlag;
+    std::optional<MateriaLayout> materiaSlots;
+};
+
 struct WeaponSkin {
     std::uint8_t player;
     std::string id;
     std::wstring name;
     std::string mesh;
     std::vector<std::string> baseMeshes;
+    WeaponProfile profile{};
+    bool equippable = false;
+    std::wstring family;
+    bool familyDefault = false;
+    bool familyExplicit = false;
+    std::string familySource; // Automatically inferred names stay local to a plugin.
 };
 
-std::vector<WeaponSkin> LoadWeaponSkins(const std::filesystem::path& author,
-                                        void (*log)(const char*));
+struct WeaponFamily {
+    std::vector<std::size_t> variants;
+    std::optional<std::size_t> equipment;
+};
+
+// Registration sees all definitions. The picker passes only owned, compatible
+// finishes. A preferred preview never changes the equipment ID or skill set.
+template<class Skin>
+std::vector<WeaponFamily> GroupWeaponVariants(const std::vector<Skin>& skins,
+                                             const std::vector<std::size_t>& candidates) {
+    std::vector<WeaponFamily> groups;
+    for (const auto i : candidates) {
+        const auto& skin = skins[i];
+        auto group = groups.end();
+        if (!skin.family.empty()) {
+            group = std::find_if(groups.begin(), groups.end(), [&](const auto& row) {
+                const auto& first = skins[row.variants.front()];
+                return first.player == skin.player && first.family == skin.family &&
+                       first.familySource == skin.familySource;
+            });
+        }
+        auto& row = group == groups.end() ? groups.emplace_back() : *group;
+        if (skin.equippable && !row.equipment) row.equipment = i;
+        row.variants.push_back(i);
+    }
+    for (auto& row : groups) {
+        const auto preferred = std::find_if(row.variants.begin(), row.variants.end(),
+            [&](const auto i) { return skins[i].familyDefault; });
+        if (preferred != row.variants.end()) std::rotate(row.variants.begin(), preferred, preferred+1);
+    }
+    return groups;
+}
+
+// A missing sidecar permits implicit Dresscode entries. A malformed sidecar
+// must not silently turn a gated weapon into a free one.
+using WeaponOverrides = std::optional<std::vector<WeaponSkin>>;
+WeaponOverrides LoadWeaponSkins(const std::filesystem::path& author, void (*log)(const char*));
 std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::Weapon>& weapons,
-                                         std::vector<WeaponSkin> overrides);
+                                         WeaponOverrides overrides,
+                                         const std::filesystem::path& player = {},
+                                         void (*log)(const char*) = nullptr);
 
 struct Stat {
     const char* key;

@@ -8,8 +8,10 @@
   ],
   "anyOf": [
     { "required": ["outfits"] },
+    { "required": ["weapons"] },
     { "required": ["weaponSkins"] }
   ],
+  "not": { "required": ["weapons", "weaponSkins"] },
   "properties": {
     "$schema": {
       "type": "string"
@@ -17,27 +19,10 @@
     "schemaVersion": {
       "const": 1
     },
+    "weapons": { "$ref": "#/$defs/weapons" },
     "weaponSkins": {
-      "type": "array",
-      "description": "Selectable weapon meshes declared in the plugin author's sidecar.",
-      "maxItems": 256,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["id", "character", "name", "mesh"],
-        "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
-          "character": { "$ref": "#/$defs/character" },
-          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "mesh": { "type": "string", "minLength": 1, "maxLength": 1024 },
-          "baseMeshes": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 32,
-            "items": { "type": "string", "pattern": "^[a-zA-Z0-9_]{1,128}$" }
-          }
-        }
-      }
+      "description": "Legacy alias for weapons.",
+      "$ref": "#/$defs/weapons"
     },
     "outfits": {
       "type": "array",
@@ -331,6 +316,117 @@
     }
   },
   "$defs": {
+    "weapons": {
+      "type": "array",
+      "description": "Register a weapon in the plugin's retroFITS.json or match it in an external profile.",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": ["id", "character", "name", "mesh"],
+            "not": { "required": ["match"] }
+          },
+          {
+            "required": ["match"],
+            "not": {
+              "anyOf": [
+                { "required": ["id"] }, { "required": ["character"] },
+                { "required": ["name"] }, { "required": ["mesh"] }, { "required": ["baseMeshes"] }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "id": { "$ref": "#/$defs/weaponId" },
+          "character": { "$ref": "#/$defs/character" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "mesh": { "$ref": "#/$defs/assetPath" },
+          "baseMeshes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": { "type": "string", "pattern": "^[a-zA-Z0-9_]{1,128}$" }
+          },
+          "match": {
+            "description": "External profiles identify a registered weapon by character and either its stable ID or its cooked mesh path.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["character"],
+            "oneOf": [{ "required": ["id"] }, { "required": ["mesh"] }],
+            "properties": {
+              "character": { "$ref": "#/$defs/character" },
+              "id": { "$ref": "#/$defs/weaponId" },
+              "mesh": { "$ref": "#/$defs/assetPath" }
+            }
+          },
+          "equippable": {
+            "description": "Register a native weapon using this profile. Set this on one member of a family. Other finishes share its inventory entry and skills.",
+            "type": "boolean",
+            "default": false
+          },
+          "family": {
+            "description": "Group this character's finishes under one Weapon Appearance row. Null removes automatic grouping.",
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^(?!.*[\\r\\n\\t])(?=.*[^ ]).+$"
+          },
+          "familyDefault": {
+            "description": "Preview this available finish first. This does not change which entry defines the equipment.",
+            "type": "boolean"
+          },
+          "baseWeapon": {
+            "type": "string",
+            "description": "A stock Equipment row for this character. Defaults to their starter weapon.",
+            "pattern": "^W_(TSW|GUN|GLV|ROD|CLR|SHR|MGP)_(0001|010[1-6])$"
+          },
+          "attack": { "type": "integer", "minimum": 0, "maximum": 9999 },
+          "magicAttack": { "type": "integer", "minimum": 0, "maximum": 9999 },
+          "materiaSlots": {
+            "description": "Fixed normal Materia layout at all levels. Omit to inherit the weapon's slot growth. Summon Materia is separate.",
+            "type": "object",
+            "required": ["linkedPairs", "single"],
+            "additionalProperties": false,
+            "properties": {
+              "linkedPairs": { "type": "integer", "minimum": 0, "maximum": 3 },
+              "single": { "type": "integer", "minimum": 0, "maximum": 6 }
+            },
+            "oneOf": [
+              { "properties": { "linkedPairs": { "const": 0 } } },
+              { "properties": { "linkedPairs": { "const": 1 }, "single": { "maximum": 4 } } },
+              { "properties": { "linkedPairs": { "const": 2 }, "single": { "maximum": 2 } } },
+              { "properties": { "linkedPairs": { "const": 3 }, "single": { "const": 0 } } }
+            ]
+          },
+          "ability": {
+            "type": "string",
+            "description": "A BattleAbility row from this character's weapons.",
+            "pattern": "^PC000[0-57]_AtkBurst0[2-9](_[A-Za-z0-9_]+)?$"
+          },
+          "skills": {
+            "type": "array",
+            "description": "Selectable WeaponUpgrade rows in unlock order. Use rows from the same character.",
+            "minItems": 1,
+            "maxItems": 10,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^W_(TSW|GUN|GLV|ROD|CLR|SHR|MGP)_(0001|010[1-6])_0[0-9]_0001$"
+            }
+          },
+          "requiredItem": { "$ref": "#/$defs/weaponRequirement" },
+          "requiredStoryFlag": { "$ref": "#/$defs/weaponRequirement" }
+        }
+      }
+    },
+    "weaponId": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
+    "weaponRequirement": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,128}$",
+      "not": { "pattern": "^[Nn][Oo][Nn][Ee]$" }
+    },
     "modularId": {
       "type": "string",
       "minLength": 1,

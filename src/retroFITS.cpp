@@ -3088,7 +3088,8 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
                                     }
                                     if (discoverSkins) {
                                         skins = outfit_effects::ResolveWeaponSkins(imported.weapons,
-                                            outfit_effects::LoadWeaponSkins(folder / L"retroFITS.json", Log));
+                                            outfit_effects::LoadWeaponSkins(folder / L"retroFITS.json", Log),
+                                            end / L"Mods" / L".retroprofiles" / (plugin + L".json"), Log);
                                     }
                                     it = nativeOutfitMounts.emplace(key,
                                         NativeOutfitMount{std::move(imported), std::move(effects),
@@ -3539,7 +3540,8 @@ void ReadOutfitPacks() {
         const auto& plugin = loose.plugin;
         auto outfits = loose.outfits;
         auto effects = outfit_effects::Load(loose.profile, profiles / (plugin + L".json"), outfits, Log);
-        const auto skins = outfit_effects::LoadWeaponSkins(loose.profile, Log);
+        const auto skins = outfit_effects::ResolveWeaponSkins({}, outfit_effects::LoadWeaponSkins(loose.profile, Log),
+            profiles / (plugin + L".json"), Log);
         if (!outfits.empty() || !skins.empty()) {
             RegisterOutfits(outfits, effects, plugin);
             RegisterWeaponSkins(skins, fs::path(plugin).u8string());
@@ -3641,7 +3643,8 @@ void ReadOutfitPacks() {
                 }
                 auto effects = outfit_effects::Load(
                     author, profiles / (plugin + L".json"), imported.outfits, Log);
-                auto packSkins = outfit_effects::ResolveWeaponSkins(imported.weapons, skins);
+                auto packSkins = outfit_effects::ResolveWeaponSkins(imported.weapons, skins,
+                    profiles / (plugin + L".json"), Log);
                 if (imported.outfits.empty() && packSkins.empty()) {
                     continue;
                 }
