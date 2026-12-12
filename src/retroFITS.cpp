@@ -11569,32 +11569,6 @@ bool InstallRebirth105() {
 
 } // namespace
 
-// The game imports only D3DDisassemble from this module on build 23447986.
-extern "C" __declspec(dllexport) HRESULT WINAPI D3DDisassemble(
-    const void* data, SIZE_T size, UINT flags, const char* comments, void** output) {
-    using Disassemble = HRESULT(WINAPI*)(const void*, SIZE_T, UINT, const char*, void**);
-    static const auto systemFunction = []() -> Disassemble {
-        wchar_t path[MAX_PATH]{};
-        constexpr wchar_t suffix[] = L"\\D3DCompiler_43.dll";
-        const UINT length = GetSystemDirectoryW(path, MAX_PATH);
-        if (!length || length + ARRAYSIZE(suffix) > MAX_PATH) {
-            return nullptr;
-        }
-        std::memcpy(path + length, suffix, sizeof(suffix));
-        HMODULE systemModule = LoadLibraryExW(path, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        return systemModule ? reinterpret_cast<Disassemble>(
-                                  GetProcAddress(systemModule, "D3DDisassemble"))
-                            : nullptr;
-    }();
-    if (!systemFunction) {
-        if (output) {
-            *output = nullptr;
-        }
-        return E_FAIL;
-    }
-    return systemFunction(data, size, flags, comments, output);
-}
-
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         retrofitsModule = module;

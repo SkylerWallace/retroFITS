@@ -1,3 +1,18 @@
+# retroFITS 1.1.0 development checks
+
+## Alternate DLL filenames
+
+These results cover the unpublished filename prototype (DLL SHA-256 `4AE8DC2DD7F4135F920A3ADF84F6437E37FE7673488C1AA2261DD1629B633917`). Repeat the checks on the eventual 1.1.0 release candidate.
+
+On Windows, `tests\RebirthImports.cmd` passed for `D3DCompiler_43.dll`, `d3d9.dll`, `d3d11.dll`, `dxgi.dll`, `dsound.dll`, `winmm.dll`, `xinput1_3.dll`, `hid.dll` and `dwmapi.dll`. It checks loading and representative graphics, audio, timer and input calls in a separate process per filename.
+
+| Isolated Steam startup | Each name alone | Alternate names with a second DLL | Runtime bindings per run |
+| --- | --- | --- | --- |
+| 1.004 | 9/9 | 8/8 | 209/209 |
+| 1.005 | 9/9 | 8/8 | 231/231 |
+
+The second DLL was a test fixture named `D3DCompiler_43.dll` that exported `D3DDisassemble` and recorded process attachment. Both DLLs initialized on all 16 paired runs. Each test used a separate copy of the Steam executable and stopped after the portrait input guard installed. Full gameplay, compatibility with specific third-party mods, Steam Deck and Epic remain unverified for these filenames.
+
 # retroFITS 1.0.0 release checks
 
 The 1.0.0 release uses the RC15 DLL tested on Steam 1.004 and 1.005. GitHub uses the standalone DLL. The ZIP is for the separate Nexus Mods upload.

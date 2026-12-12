@@ -4,7 +4,7 @@
 [size=5][b][color=#69E6FF]Keep your favorite skins on 1.004 and 1.005[/color][/b][/size]
 [b]Automatic model conversion in both directions. No manual patching.[/b]
 
-[url=https://github.com/SkylerWallace/retroFITS]GitHub[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/releases/tag/v1.0.0]1.0.0 release notes[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/Install.txt]Installation guide[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/issues]Report a bug[/url][/center]
+[url=https://github.com/SkylerWallace/retroFITS]GitHub[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/releases/latest]Release notes[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt]Installation guide[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/issues]Report a bug[/url][/center]
 
 Still on [b]1.004[/b] because your favorite outfit never got an update? retroFITS lets you use older skins on [b]1.005[/b] and newer ones on [b]1.004[/b]. It automatically creates a compatible copy of each supported model when needed and leaves your original mod files untouched.
 
@@ -28,10 +28,25 @@ Preview outfits and weapon finishes in [b]Materia & Equipment[/b]. Keep the look
 
 [size=5][color=#69E6FF][b]Install or update[/b][/color][/size]
 
+[b]Already using D3DCompiler_43.dll for another mod?[/b] Leave it in place. Open the filename options below before extracting or deploying retroFITS.
+[spoiler]
+Choose [b]one[/b] filename for retroFITS 1.1.0 or later on Windows.
+[list]
+[*][b]D3DCompiler_43.dll[/b] — default and the only supported name for 1.0.0.[/*]
+[*][b]d3d9.dll[/b] — use this if another mod needs the default name.[/*]
+[*][b]d3d11.dll[/b], [b]dxgi.dll[/b], [b]dsound.dll[/b], [b]winmm.dll[/b], [b]xinput1_3.dll[/b], [b]hid.dll[/b], or [b]dwmapi.dll[/b] — other options if the first two are taken.[/*]
+[/list]
+1. Close Rebirth. If Vortex manages retroFITS, disable retroFITS and deploy that change first.
+2. Extract the archive to a temporary folder. Rename [b]only the retroFITS DLL[/b] to an unused name above, then copy it into [b]End\Binaries\Win64[/b] beside [b]ff7rebirth_.exe[/b].
+3. Keep just one copy of retroFITS. Use the same filename when updating or uninstalling.
+
+If the game fails to start or another mod stops working, try a different unused name. Never overwrite another mod's files.
+[/spoiler]
+
 [b]Windows[/b]  •  Tested on Steam 1.004 and 1.005 (build 23447986). Epic 1.005 is unverified.
 [list]
-[*][b]Close Rebirth.[/b] Extract the Nexus archive into the game folder containing [b]End[/b]. If you downloaded the standalone DLL from GitHub, place it in [b]End\Binaries\Win64[/b].
-[*]Check that [b]D3DCompiler_43.dll[/b] sits beside [b]ff7rebirth_.exe[/b]. Replace an older retroFITS DLL when updating. If another mod uses that filename, stop before overwriting it.
+[*][b]Close Rebirth.[/b] For the default installation, extract the Nexus archive into the game folder containing [b]End[/b]. If you downloaded the standalone DLL from GitHub, place it in [b]End\Binaries\Win64[/b].
+[*]Check that the retroFITS DLL sits beside [b]ff7rebirth_.exe[/b] under the name you chose. Replace only that file when updating.
 [*]Install supported plugins under [b]End\Mods[/b]. Keep each .uplugin, Content folder and supplied retroFITS.json together. Use one version per plugin. On 1.005, leave loose outfit replacements in [b]End\Content\Paks\~mods[/b] for automatic import.
 [*]If you see [b]Generating assets[/b] at the title menu, let it finish. retroFITS creates missing portraits for supported outfits and reuses them on later launches.
 [/list]

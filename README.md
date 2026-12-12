@@ -12,7 +12,26 @@ retroFITS adds outfit and weapon customization to FINAL FANTASY VII REBIRTH. Ope
 
 The standalone DLL includes the outfit and weapon appearance menus. No separate mod loader is required. Custom outfits and weapon packs are separate downloads.
 
-Close Rebirth. Extract the Nexus archive into the game folder containing `End`, or copy the standalone GitHub DLL into `End\Binaries\Win64`. Check that `D3DCompiler_43.dll` sits next to `ff7rebirth_.exe`. If another mod already uses that filename, stop before overwriting it.
+**If another mod uses `D3DCompiler_43.dll`, leave it in place.** Check the filename options below before extracting or deploying retroFITS.
+
+<details>
+<summary>Alternate DLL filenames for Windows (coming in retroFITS 1.1.0)</summary>
+
+Use **one** of these names in `End\Binaries\Win64` beside `ff7rebirth_.exe`.
+
+- `D3DCompiler_43.dll` — default and the only supported name for 1.0.0.
+- `d3d9.dll` — use this if another mod needs the default name.
+- `d3d11.dll`, `dxgi.dll`, `dsound.dll`, `winmm.dll`, `xinput1_3.dll`, `hid.dll`, or `dwmapi.dll` — other options if the first two are taken.
+
+1. Close Rebirth. If Vortex manages retroFITS, disable retroFITS and deploy that change first.
+2. Extract the Nexus archive to a temporary folder or use the standalone GitHub DLL. Rename **only the retroFITS DLL** to an unused name above, then copy it into `End\Binaries\Win64`.
+3. Keep just one copy of retroFITS. Use the same filename when updating or uninstalling.
+
+If the game fails to start or another mod stops working, try a different unused name. Never overwrite another mod's files.
+
+</details>
+
+**Default installation** — Close Rebirth. Extract the Nexus archive into the game folder containing `End`, or copy the standalone GitHub DLL into `End\Binaries\Win64`. Check that `D3DCompiler_43.dll` sits next to `ff7rebirth_.exe`.
 
 See the [installation and troubleshooting guide](docs/Install.txt) for updates, removal, and outfit pack layout.
 

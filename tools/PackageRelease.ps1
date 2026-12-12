@@ -1,12 +1,12 @@
 param(
-    [ValidateRange(1, 999)][int]$Candidate = 15,
+    [ValidateRange(1, 999)][int]$Candidate = 1,
     [switch]$Final,
     [string]$TestedHash
 )
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
-    $version = '1.0.0'
+    $version = '1.1.0'
     $candidateName = "$version-rc.$Candidate"
     if ($Final) {
         # Promote the tested binary without relinking it.
