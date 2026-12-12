@@ -224,6 +224,17 @@ struct FamilyRow {
     std::vector<std::size_t> variants;
 };
 
+enum class SortMode { Rarity, Name };
+
+// Sort displayed rows, after resolving localized labels and grouping variants.
+struct MenuOrder {
+    std::optional<int> rarity;
+    std::wstring name;
+    bool isDefault = false;
+
+    bool Before(const MenuOrder& other, SortMode mode) const;
+};
+
 // Candidates are unlocked outfit indices in picker order.
 std::vector<FamilyRow> GroupVariants(const std::vector<dresscode_catalog::Outfit>& outfits,
                                     const std::vector<Effects>& effects,

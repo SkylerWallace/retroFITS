@@ -752,6 +752,13 @@ std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::
     return {};
 }
 
+bool MenuOrder::Before(const MenuOrder& other, SortMode mode) const {
+    if (isDefault != other.isDefault) return isDefault;
+    if (mode == SortMode::Rarity && rarity != other.rarity)
+        return rarity && (!other.rarity || *rarity < *other.rarity);
+    return CompareStringOrdinal(name.c_str(), -1, other.name.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+}
+
 std::vector<FamilyRow> GroupVariants(const std::vector<dresscode_catalog::Outfit>& outfits,
                                     const std::vector<Effects>& effects,
                                     const std::vector<std::size_t>& candidates) {

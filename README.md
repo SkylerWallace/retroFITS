@@ -70,6 +70,8 @@ During the Nibelheim flashback, Cloud's clean **SOLDIER: First Class** uniform i
 
 Choose **FITS → Outfit Appearance** to wear an unlocked outfit or variant while keeping the equipped FIT's stats, Materia, passives and AP. Select the current outfit by name to keep that look through later equipment changes. **Match Equipped Outfit** follows whatever you equip next.
 
+In **FITS** and **Outfit Appearance**, use **Sort by Name** or **Sort by Rarity** in the bottom button guide. The default outfit stays first. Rarity order runs from Common to Legendary, then unrated outfits, with names in alphabetical order within each group. Your choice is saved in `retroFITS.ini`.
+
 For modular outfits, confirm a **Shown** or **Hidden** row to toggle that part immediately. Color and material options open a palette. These controls work in both **FITS** and **Outfit Appearance**.
 
 <a href="docs/screenshots/modular-outfit.png"><img src="docs/screenshots/modular-outfit.png" alt="Tifa's Outfit Appearance menu with variants, visibility toggles and a color palette option beside the outfit preview" width="560"></a>

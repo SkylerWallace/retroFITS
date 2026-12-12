@@ -5198,6 +5198,11 @@ struct PortraitStreaming {
 
 struct OutfitList : FitInfoScroll {
     PickerHighlight highlight;
+    std::uint64_t footer{};
+    int footerTextOffset{};
+    std::wstring originalHints;
+    std::wstring displayedHints;
+    bool hintsDirty = true;
     std::optional<bool> displayedModifierState;
     std::wstring displayedInfo;
     std::uint64_t window;
@@ -7764,13 +7769,46 @@ void CommitQuestWithOutfitNotification(void* manager, std::uint64_t quest) {
 
 const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice);
 
-int OutfitSortRank(const OutfitChoice& choice) {
-    const auto* costume = choice.custom ? nullptr : FindCostume(choice.spec);
-    if (costume && costume->isDefault) {
-        return 0;
-    }
+using outfit_effects::SortMode;
+
+SortMode& OutfitSortMode() {
+    static SortMode mode = [] {
+        const auto path = modular_outfit::SettingsPath();
+        wchar_t value[16]{};
+        if (!path.empty()) GetPrivateProfileStringW(L"OutfitMenu", L"Sort", L"", value, ARRAYSIZE(value), path.c_str());
+        return _wcsicmp(value, L"Name") == 0 ? SortMode::Name : SortMode::Rarity;
+    }();
+    return mode;
+}
+
+outfit_effects::MenuOrder OutfitOrder(const OutfitChoice& choice, void* textWidget, const std::wstring& family = {}) {
     const auto* effects = OutfitEffects(choice);
-    return effects ? effects->rarity.value_or(6) : 6;
+    const auto* costume = choice.custom ? nullptr : FindCostume(choice.spec);
+    const auto* label = family.empty() ? choice.label : family.c_str();
+    // The native $costume_change keys need the menu's localization context.
+    return {effects ? effects->rarity : std::nullopt, ResolveGameText(label, textWidget),
+            costume && costume->isDefault};
+}
+
+// Resolve game text once per row. Keep choices, families and item IDs together
+// when ordering the picker, its submenus and the native changing room.
+template<class Row, class Order>
+void SortOutfitRows(std::vector<Row>& rows, Order order) {
+    struct Entry {
+        outfit_effects::MenuOrder key;
+        Row row;
+    };
+    std::vector<Entry> entries;
+    entries.reserve(rows.size());
+    for (auto& row : rows) entries.push_back({order(row), std::move(row)});
+    std::stable_sort(entries.begin(), entries.end(),
+        [mode = OutfitSortMode()](const auto& a, const auto& b) { return a.key.Before(b.key, mode); });
+    rows.clear();
+    for (auto& entry : entries) rows.push_back(std::move(entry.row));
+}
+
+void SortOutfitChoices(OutfitDialog& options, void* textWidget) {
+    SortOutfitRows(options.choices, [textWidget](const auto& choice) { return OutfitOrder(choice, textWidget); });
 }
 
 OutfitDialog GetOutfitOptions(void* window, bool appearance = false) {
@@ -7809,8 +7847,6 @@ OutfitDialog GetOutfitOptions(void* window, bool appearance = false) {
             AddOutfit(options, 0, 0, CustomLabel(importedOutfits[i]).c_str(), i + 1);
         }
     }
-    std::stable_sort(options.choices.begin(), options.choices.end(),
-        [](const auto& left, const auto& right) { return OutfitSortRank(left) < OutfitSortRank(right); });
     return options;
 }
 
@@ -7826,6 +7862,7 @@ bool IsEquippedOutfit(void* window, std::uint8_t player, const OutfitChoice& cho
 
 bool UpdateOutfitEffectsPanel(void* window, int index);
 void UpdateOutfitListModifierPrompt(void* window);
+void UpdateOutfitHints();
 void TickOutfitInfoScroll(FitInfoScroll& info);
 void DeletePanelChild(void* widget);
 
@@ -7836,6 +7873,7 @@ void KeepOutfitPanelVisible() {
         TickOutfitInfoScroll(outfitList);
         if (Field<std::uint8_t>(window, 0x590) != 0x23) return;
         UpdateOutfitListModifierPrompt(window);
+        UpdateOutfitHints();
         if (auto* panel = Field<void*>(window, 0x558)) {
             // AccessorySelect_In can overwrite the stock details visibility and opacity.
             const auto visibility = outfitList.infoScroll ? kChildrenHitTestVisible : kHitTestInvisible;
@@ -7941,47 +7979,43 @@ void SetOutfitComparison(void* window, const outfit_effects::Effects* effects,
     RenderOutfitComparison(window, effects, deltas, resourceBase, state != nullptr);
 }
 
-void SetOutfitListOptions(OutfitDialog options) {
+void SetOutfitListOptions(void* window, OutfitDialog options) {
     modular_outfit::CancelChoice();
     modular_outfit::EndPreview();
+    struct Row {
+        OutfitChoice choice;
+        outfit_effects::FamilyRow family;
+    };
+    std::vector<Row> rows;
     std::vector<std::size_t> candidates;
     for (const auto& choice : options.choices) {
         if (choice.custom) {
             candidates.push_back(choice.custom - 1);
+        } else {
+            rows.push_back({choice, {}});
+            if (FindInfantryOutfit(choice.spec)) rows.back().family.family = choice.label;
         }
     }
-    auto groups = outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates);
+    for (auto& group : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates)) {
+        const auto index = group.variants.front();
+        OutfitChoice choice{0, 0, index + 1, {}};
+        lstrcpynW(choice.label, CustomLabel(importedOutfits[index]).c_str(), ARRAYSIZE(choice.label));
+        // Modular outfits need a submenu even when only one base is available.
+        if (group.family.empty() && (modular_outfit::IsChoice(choice) || modular_outfit::CanDiscover(choice)) &&
+            modular_outfit::Available()) group.family = choice.label;
+        rows.push_back({choice, std::move(group)});
+    }
+    SortOutfitRows(rows, [title = Field<void*>(window, 0x520)](const Row& row) {
+        return OutfitOrder(row.choice, title, row.family.family);
+    });
     outfitList.families.clear();
     outfitList.rootChoices.clear();
     outfitList.openFamily = -1;
     outfitList.modularFit = {};
-    auto choices = std::move(options.choices);
     options.choices.clear();
-    auto group = groups.begin();
-    for (auto& choice : choices) {
-        if (!choice.custom) {
-            auto& family = outfitList.families.emplace_back();
-            if (FindInfantryOutfit(choice.spec)) family.family = choice.label;
-        } else if (group != groups.end() &&
-                   std::find(group->variants.begin(), group->variants.end(), choice.custom - 1) != group->variants.end()) {
-            const auto preferred = group->variants.front() + 1;
-            if (preferred != choice.custom) {
-                const auto replacement = std::find_if(choices.begin(), choices.end(),
-                    [&](const auto& candidate) { return candidate.custom == preferred; });
-                if (replacement != choices.end()) {
-                    choice = *replacement;
-                }
-            }
-            // Modular outfits need a submenu even when only one base is available.
-            if (group->family.empty() && (modular_outfit::IsChoice(choice) || modular_outfit::CanDiscover(choice)) &&
-                modular_outfit::Available()) {
-                group->family = choice.label;
-            }
-            outfitList.families.push_back(std::move(*group++));
-        } else {
-            continue;
-        }
-        options.choices.push_back(std::move(choice));
+    for (auto& row : rows) {
+        options.choices.push_back(row.choice);
+        outfitList.families.push_back(std::move(row.family));
     }
     if (options.player >= kPlayerCount) {
         outfitList.options = std::move(options);
@@ -8083,12 +8117,91 @@ void RefreshOutfitList(void* window, void* list, int selected = -1) {
     SelectEquipmentPickerRow(window, selected);
 }
 
+bool CanReorderOutfits() {
+    return !outfitList.refreshing && outfitList.openFamily < 0 && outfitList.modularChoiceRow < 0 &&
+        outfitList.highlight.selected >= 0 &&
+        static_cast<std::size_t>(outfitList.highlight.selected) < outfitList.options.choices.size();
+}
+
+void ReorderOutfits(void* window) {
+    auto* list = EquipmentPickerList(window);
+    if (!list) return;
+    const auto selection = outfitList.options.choices[outfitList.highlight.selected];
+    SetOutfitListOptions(window, GetOutfitOptions(window, outfitList.appearance));
+    const auto& choices = outfitList.options.choices;
+    const auto found = std::find_if(choices.begin(), choices.end(),
+        [&](const auto& choice) { return choice.Same(selection); });
+    outfitList.highlighted = -1;
+    RefreshOutfitList(window, list, found == choices.end() ? -1 : static_cast<int>(found - choices.begin()));
+}
+
+void ToggleOutfitSort(void* window) {
+    auto& mode = OutfitSortMode();
+    mode = mode == SortMode::Rarity ? SortMode::Name : SortMode::Rarity;
+    const auto path = modular_outfit::SettingsPath();
+    if (path.empty() || !WritePrivateProfileStringW(L"OutfitMenu", L"Sort",
+            mode == SortMode::Name ? L"Name" : L"Rarity", path.c_str())) {
+        Log("Could not save outfit sort preference\r\n");
+    }
+    ReorderOutfits(window);
+}
+
+// The menu footer is a separate UMG window. Its EndTextBlock handles input
+// changes, remapped button glyphs and the localized navigation instructions.
+std::wstring_view FooterText(void* label, int offset) {
+    const auto text = Field<GameArray<wchar_t>>(label, offset);
+    if (!text.data || text.count <= 1 || text.count > 4096 || text.data[text.count - 1]) return {};
+    return {text.data, static_cast<std::size_t>(text.count - 1)};
+}
+
+void SetFooterText(void* label, const std::wstring& text) {
+    const auto size = static_cast<int>(text.size() + 1);
+    SetText(label, {text.c_str(), size, size});
+}
+
+void FindOutfitFooter() {
+    int cursor = 0;
+    while (const auto object = rebirth_addr::live_find_instance("Foot_C", nullptr, cursor)) {
+        auto* label = FindWidget(reinterpret_cast<void*>(object), "Txt_Btn");
+        if (!label || !Field<void*>(label, 0x220)) continue;
+        auto* text = modular_outfit::FindProperty(Field<void*>(label, 0x10), "Text", "StrProperty");
+        const int offset = unreal::Offset(text, sizeof(GameArray<wchar_t>));
+        if (offset < 0) continue;
+        SetTrackedWeakObject(outfitList.footer, label);
+        outfitList.footerTextOffset = offset;
+        return;
+    }
+}
+
+void UpdateOutfitHints() {
+    auto* label = outfitList.footer ? TrackedWeakObject(outfitList.footer) : nullptr;
+    if (!label) return;
+    const auto current = FooterText(label, outfitList.footerTextOffset);
+    // Only replace the equipment-priority command, which doesn't apply to FITS.
+    // Rebirth can rebuild the footer after a character or input change.
+    if (current != outfitList.displayedHints) {
+        if (current.find(L"<button=square>") != 0 || current.find(L"<button=L2>") == current.npos) return;
+        outfitList.originalHints = current;
+    } else if (!outfitList.hintsDirty) return;
+    if (outfitList.originalHints.empty()) return;
+    outfitList.hintsDirty = false;
+    std::wstring hints;
+    if (CanReorderOutfits()) {
+        hints = OutfitSortMode() == SortMode::Rarity
+            ? L"<button=triangle>\u00a0Sort by Name  " : L"<button=triangle>\u00a0Sort by Rarity  ";
+    }
+    hints.append(outfitList.originalHints, outfitList.originalHints.find(L"<button=L2>"));
+    if (hints == current) return;
+    outfitList.displayedHints = std::move(hints);
+    SetFooterText(label, outfitList.displayedHints);
+}
+
 void SwitchOutfitListMode(void* window, bool appearance) {
     auto* picker = Field<void*>(window, 0x540);
     auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr;
     if (!list) return;
     outfitList.appearance = appearance;
-    SetOutfitListOptions(GetOutfitOptions(window, appearance));
+    SetOutfitListOptions(window, GetOutfitOptions(window, appearance));
     outfitList.highlighted = -1;
     SetText(Field<void*>(window, 0x520), appearance ? GameText(kOutfitAppearance) : GameText(kLabel));
     const int last = static_cast<int>(outfitList.options.choices.size()) - 1;
@@ -8130,6 +8243,11 @@ void CloseOutfitList(void* window) {
 
     outfitList.streaming.Release();
     outfitList.highlight.Clear();
+    if (auto* label = outfitList.footer ? TrackedWeakObject(outfitList.footer) : nullptr) {
+        if (!outfitList.originalHints.empty() &&
+            FooterText(label, outfitList.footerTextOffset) == outfitList.displayedHints)
+            SetFooterText(label, outfitList.originalHints);
+    }
     modular_outfit::CancelChoice();
     modular_outfit::EndPreview();
     SetOutfitComparison(window, nullptr);
@@ -8655,6 +8773,7 @@ void SelectEquipmentPickerRow(void* window, int index) {
     // Settings and palette rows have focus too, even though they do not
     // change the outfit displayed in FITS Info.
     outfitList.highlight.Select(EquipmentPickerList(window), index);
+    outfitList.hintsDirty = true;
     const int choosing = outfitList.modularChoiceRow;
     if (choosing >= 0) {
         if (index >= 0 && index < modular_outfit::ChoiceCount(choosing) &&
@@ -10048,6 +10167,7 @@ void PressEquipmentPickerRow(void* window, int index) {
                         AddOutfit(variants, 0, 0, CustomLabel(importedOutfits[variant]).c_str(), variant + 1);
                     }
                 }
+                SortOutfitChoices(variants, Field<void*>(window, 0x520));
                 outfitList.rootChoices = std::move(outfitList.options.choices);
                 outfitList.options.choices = std::move(variants.choices);
                 outfitList.openFamily = index;
@@ -10093,7 +10213,7 @@ void SwitchOutfitMember(void* window, int member) {
     SetOutfitComparison(window, nullptr);
     ResolveNamedCall<void(*)(void*, int), kNamedSwitchPickerMember>()(window, member);
     *reinterpret_cast<int*>(static_cast<std::byte*>(window) + 0x7B4) = kAccessories;
-    SetOutfitListOptions(GetOutfitOptions(window, outfitList.appearance));
+    SetOutfitListOptions(window, GetOutfitOptions(window, outfitList.appearance));
     outfitList.highlighted = -1;
     auto* picker = Field<void*>(window, 0x540);
     if (auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr) {
@@ -10105,6 +10225,12 @@ void SwitchOutfitMember(void* window, int member) {
 
 void* EquipmentKeyDown(void* window, void* reply, void* geometry, void* event) {
     const auto key = Field<std::uint64_t>(event, 0x18);
+    // The equipment menu reports the same action for keyboard and controller.
+    if (IsOutfitList(window) && CanReorderOutfits() && key == CostumeSpec("Gamepad_FaceButton_Top")) {
+        if (!Field<std::uint8_t>(event, 0xA)) ToggleOutfitSort(window);
+        ResolveNamedCall<void(*)(void*), kNamedSetInputHandled>()(reply);
+        return reply;
+    }
     constexpr auto removeKey = Binding::removeInputKey;
     if ((!legacyRuntime && key == *At<const std::uint64_t*>(removeKey)) || key == CostumeSpec("G") ||
         key == CostumeSpec("Gamepad_FaceButton_Left")) {
@@ -10219,8 +10345,9 @@ bool OpenOutfitList(void* window, const OutfitDialog& options) {
 
     outfitList.streaming.Release();
     outfitList = {};
-    SetOutfitListOptions(options);
+    SetOutfitListOptions(window, options);
     EnterOutfitList(window);
+    FindOutfitFooter();
     ShowOutfitPicker(window, panel, picker, list);
     RefreshOutfitList(window, list);
     Log("Outfit list opened in the party scene\r\n");
@@ -10273,6 +10400,7 @@ void PressCategory(void* window, int index) {
     if (OpenOutfitList(window, next)) {
         return;
     }
+    SortOutfitChoices(next, Field<void*>(window, 0x520));
     if (next.choices.size() > kMaxOutfitChoices) {
         next.choices.resize(kMaxOutfitChoices);
     }
@@ -10533,7 +10661,6 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
         std::uint64_t item;
         OutfitChoice choice;
         outfit_effects::FamilyRow family;
-        int rank;
         bool equipped;
     };
     std::vector<BoothRow> rows;
@@ -10551,9 +10678,12 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
             match = std::find_if(std::begin(kCostumeLabels), std::end(kCostumeLabels),
                 [player](const auto& entry) { return entry.player == player && entry.isDefault; });
         }
-        const OutfitChoice choice{match == std::end(kCostumeLabels) ? 0 : CostumeSpec(match->spec),
-                                  0, 0, {}};
-        rows.push_back({item, choice, {}, OutfitSortRank(choice), i == equipped});
+        OutfitChoice choice{};
+        if (match != std::end(kCostumeLabels)) {
+            choice.spec = CostumeSpec(match->spec);
+            lstrcpynW(choice.label, match->text.data, ARRAYSIZE(choice.label));
+        }
+        rows.push_back({item, choice, {}, i == equipped});
     }
     bool customEquipped = false;
     if (!beachwear) {
@@ -10569,7 +10699,7 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
             OutfitChoice choice{spec, -1, 0, {}};
             lstrcpynW(choice.label, costume.text.data, ARRAYSIZE(choice.label));
             const bool worn = active.variant < 0 && active.spec == spec;
-            rows.push_back({currentItem, choice, {}, OutfitSortRank(choice), worn});
+            rows.push_back({currentItem, choice, {}, worn});
             customEquipped |= worn;
         }
     }
@@ -10585,9 +10715,6 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
         }
         candidates.push_back(i);
     }
-    std::stable_sort(candidates.begin(), candidates.end(), [](auto left, auto right) {
-        return OutfitSortRank({0, 0, left + 1, {}}) < OutfitSortRank({0, 0, right + 1, {}});
-    });
     for (auto& family : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates)) {
         const auto activeVariant = std::find_if(family.variants.begin(), family.variants.end(),
             [&](std::size_t i) { return active.custom == i + 1; });
@@ -10597,13 +10724,16 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
                                    : currentItem;
         OutfitChoice choice{0, 0, i + 1, {}};
         lstrcpynW(choice.label, CustomLabel(importedOutfits[i]).c_str(), ARRAYSIZE(choice.label));
-        const int rank = OutfitSortRank({0, 0, family.variants.front() + 1, {}});
         const bool worn = activeVariant != family.variants.end();
         customEquipped |= worn;
-        rows.push_back({item, choice, std::move(family), rank, worn});
+        rows.push_back({item, choice, std::move(family), worn});
     }
-    std::stable_sort(rows.begin(), rows.end(), [](const auto& left, const auto& right) {
-        return left.rank < right.rank;
+    auto* title = ResolveNamedCall<void*(*)(void*, const std::uint64_t*), kNamedFindNamedTextWidget>()(
+        menu, WidgetName("Txt_Title"));
+    SortOutfitRows(rows, [title](const BoothRow& row) {
+        auto base = row.choice;
+        if (!row.family.variants.empty()) base.custom = row.family.variants.front() + 1;
+        return OutfitOrder(base, title, row.family.family);
     });
     while (items.count < static_cast<int>(rows.size())) {
         const int index = items.count++;
@@ -10862,6 +10992,8 @@ void PressChangingRoomOutfit(void* menu, int index) {
     for (const auto variant : family.variants) {
         AddOutfit(options, 0, 0, CustomLabel(importedOutfits[variant]).c_str(), variant + 1);
     }
+    SortOutfitChoices(options, ResolveNamedCall<void*(*)(void*, const std::uint64_t*), kNamedFindNamedTextWidget>()(
+        menu, WidgetName("Txt_Title")));
     std::vector<GameArray<wchar_t>> labels;
     labels.reserve(options.choices.size() + 1);
     for (const auto& choice : options.choices) {
@@ -10879,7 +11011,9 @@ void PressChangingRoomOutfit(void* menu, int index) {
         ResolveSetWeakObject()(&boothVariantDialog.panel, panel);
         ResolveSetWeakObject()(&boothVariantDialog.menu, menu);
         boothVariantDialog.row = index;
-        boothVariantDialog.variants = family.variants;
+        for (const auto& choice : options.choices) {
+            boothVariantDialog.variants.push_back(choice.custom - 1);
+        }
     }
 }
 

@@ -187,8 +187,31 @@ Bytes Registration(bool weapon) {
 }
 }
 
+static void CheckMenuOrder() {
+    using outfit_effects::MenuOrder;
+    std::vector<MenuOrder> rows{
+        {std::nullopt, L"Zulu"}, {5, L"Ancient"}, {2, L"Wild Surf"},
+        {1, L"Summer Orange"}, {2, L"ocean Chocobo"}, {1, L"alpha"},
+        {std::nullopt, L"Blue"}, {2, L"Ocean Chocobo"}, {4, L"SOLDIER", true}
+    };
+    using outfit_effects::SortMode;
+    const auto sort = [&](SortMode mode) {
+        std::stable_sort(rows.begin(), rows.end(),
+            [mode](const auto& a, const auto& b) { return a.Before(b, mode); });
+    };
+    sort(SortMode::Rarity);
+    const wchar_t* expected[]{L"SOLDIER", L"alpha", L"Summer Orange", L"ocean Chocobo", L"Ocean Chocobo",
+                              L"Wild Surf", L"Ancient", L"Blue", L"Zulu"};
+    for (std::size_t i = 0; i < rows.size(); ++i) assert(rows[i].name == expected[i]);
+    sort(SortMode::Name);
+    const wchar_t* alphabetical[]{L"SOLDIER", L"alpha", L"Ancient", L"Blue", L"ocean Chocobo",
+                                  L"Ocean Chocobo", L"Summer Orange", L"Wild Surf", L"Zulu"};
+    for (std::size_t i = 0; i < rows.size(); ++i) assert(rows[i].name == alphabetical[i]);
+}
+
 int main() {
     namespace fs = std::filesystem;
+    CheckMenuOrder();
     CheckWardrobe();
     auto entries = dresscode_catalog::Read(Registration(false));
     auto& outfits = entries.outfits;
