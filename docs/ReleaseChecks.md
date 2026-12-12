@@ -1,11 +1,11 @@
 # retroFITS 1.0.0 release checks
 
-The staged ZIP uses RC12. The picker highlight fix passed on Steam 1.005. Steam 1.004 was last tested in-game with RC11. Nothing has been uploaded.
+The staged ZIP uses RC13. The weapon appearance header passed on Steam 1.005. Steam 1.004 was last tested in-game with RC11. Nothing has been uploaded.
 
 | File | SHA-256 |
 | --- | --- |
-| retroFITS-1.0.0.zip | `9A45C6B279903D99DCCA6CA2C2207CEAE1E45632F02C8C299DF7ACBAC6197CED` |
-| D3DCompiler_43.dll | `F00376686F99DAFD683A579E9275DD45C007B92D5ADB0ED5804343CABBC1A569` |
+| retroFITS-1.0.0.zip | `D6163462769C8D5D7DAA214B55D47E849AF1A70CDF9C7FB76A06C9E28CBD4C77` |
+| D3DCompiler_43.dll | `72BE4EE41A4555821050E65F16043C9ABA1B035C32B8DD0A169439AC746BD553` |
 
 ## Steam 1.004 verification
 
@@ -65,11 +65,13 @@ The player confirmed the following on RC1, Steam build 23447986, after upgrading
 
 - [x] RC11 on Steam 1.004 verified 209 bindings and registered 106 outfit entries. A temporary opt-in added one modded outfit to Cloud's regular FITS list. The other modded outfits remained available through Outfit Appearance. With no weapon opt-ins, both weapon looks registered and no new inventory items were created. Appearance confirmation and Match Equipped Outfit both triggered field rebuilds. All Steam and FITS save files matched their backups afterward.
 
-## Picker highlight
+## Picker highlights and headers
 
 - [x] RC12 on Steam 1.005 verified 231 runtime bindings. The player confirmed that the blue background and white text follow keyboard or controller selection in the modular outfit picker, including toggles and the color submenu.
-- [ ] Check RC12 on Steam 1.004 before publication. Navigate a mix of variants and modular settings, toggle a part, and return from a palette. Check that only the focused row stays blue. Both builds share the same equipment button setup, but the 1.004 visual result is unverified.
-- [ ] Scroll through Weapon Appearance, enter a family, then back out to the stock weapon list. Check for missing or lingering highlights as the list reuses rows.
+- [x] RC13 on Steam 1.005 verified 231 runtime bindings. The player confirmed the title fix. Cloud and Barret both showed the full Weapon Appearance title beside F3. The title stayed visible in Cloud's four-finish submenu. Back and Match Equipped Weapon both restored Weapon in the inventory.
+- [x] Only the focused row stayed blue when entering and leaving Cloud's finish submenu and wrapping between the first and last rows of Barret's appearance list with the keyboard.
+- [ ] Check RC13 on Steam 1.004 before publication. Verify that Weapon Appearance switches back to Weapon on exit. Navigate a mix of variants and modular settings, toggle a part, and return from a palette. Check that only the focused row stays blue. Both builds share the same equipment button setup, but the 1.004 visual result is unverified.
+- [ ] Check mouse selection in Weapon Appearance. During an automated test, a click on the second row confirmed the highlighted first row. Verify whether moving the pointer before clicking changes the result.
 
 ## Offline verification
 
@@ -98,6 +100,6 @@ These scenarios go beyond the five confirmed gameplay checks. Avoid overwriting 
 ## Publication
 
 - [x] Review Nexus copy, credits, compatibility notes and screenshots. Use main-menu.png as the cover, followed by fits-menu.png, changing-booth.png and beachwear-exchange.png from docs/screenshots. The old store-menu.png shows the removed test catalog.
-- [x] The staged 1.0.0 ZIP and standalone DLL match RC12 byte for byte. The ZIP contains the DLL, installation guide and mesh converter license.
+- [x] The staged 1.0.0 ZIP and standalone DLL match RC13 byte for byte. The ZIP contains the DLL, installation guide and mesh converter license.
 - [x] Launched RC11 on Steam 1.004 using the temporary folder switch. Removed the temporary outfit override. Restored Steam 1.005 with RC11 installed and the previous DLL in the parked 1.004 depot. Verified both executable hashes.
 - [ ] Obtain publication approval before posting on Nexus Mods or GitHub. Check downloaded file hashes afterward.
