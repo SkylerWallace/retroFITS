@@ -3366,8 +3366,11 @@ void PrepareStartupPortraits(std::vector<dresscode_catalog::Outfit>& outfits,
             outfit.portraitPath.clear();
             if (!legacyRuntime) outfit.shopPortraitPath.clear();
         }
-        if (!legacyRuntime && (outfit.portraitPath.rfind("/RetroFITSCapture_", 0) == 0 ||
-            outfit.portraitPath.rfind("/RetroFITSGenerated_", 0) == 0) && !IsMountedPortrait(outfit.portraitPath)) {
+        const bool nativePng = outfit.portraitPath.rfind("/RetroFITSNative/", 0) == 0;
+        const bool cooked = outfit.portraitPath.rfind("/RetroFITSCapture_", 0) == 0 ||
+                            outfit.portraitPath.rfind("/RetroFITSGenerated_", 0) == 0;
+        if ((nativePng && (!legacyRuntime || NativePortraitPng(outfit.portraitPath).empty())) ||
+            (cooked && (legacyRuntime || !IsMountedPortrait(outfit.portraitPath)))) {
             outfit.portraitPath.clear();
         }
         if (!outfit.portraitPath.empty() || !outfit_effects::CanUseGeneratedPortrait(i, outfits, effects, capturePortraitVariants)) {
@@ -3398,9 +3401,9 @@ void InitializeLegacyNativePortraits() {
     if (!length || length >= ARRAYSIZE(executable)) return;
     const auto end = fs::path(executable).parent_path().parent_path().parent_path();
     const auto root = end / L"Mods";
-    if (!fs::is_regular_file(root / L".retrofits-native-portraits")) return;
-
     RegisterMountedOutfits104();
+    Log(("Registered " + std::to_string(importedOutfits.size()) + " playable outfit entries\r\n").c_str());
+    if (importedOutfits.empty() && portraitOnlyOutfits.empty()) return;
     generatedPortraitMods = root;
     ignoreIncludedPortraits = fs::is_regular_file(root / L".retrofits-ignore-included-portraits");
     capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants");
@@ -3663,6 +3666,7 @@ void ReadOutfitPacks() {
         }
     }
     ApplyOutfitFamilyEffects(importedOutfits, importedEffects);
+    Log(("Registered " + std::to_string(importedOutfits.size()) + " playable outfit entries\r\n").c_str());
     const bool regenerate = fs::is_regular_file(root / L".retrofits-regenerate-portraits", error);
     QueueStartupPortraits(end, regenerate);
 }

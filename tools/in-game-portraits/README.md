@@ -1,6 +1,6 @@
 # In-game portrait capture
 
-On Steam 1.005, retroFITS finds outfits missing portraits and generates their artwork when the title menu opens after the opening prompt. It prestreams outfit textures, applies a saved pose, and uses face and chest landmarks to aim the camera. The square crop uses rePoser's character-specific framing anchored to the head. The worker captures a 2048 × 2048 color image and publishes a transparent 1024 × 1024 texture.
+On Steam 1.004 and 1.005, retroFITS finds outfits missing portraits and generates their artwork when the title menu opens after the opening prompt. It prestreams outfit textures, applies a saved pose, and uses face and chest landmarks to aim the camera. The square crop uses rePoser's character-specific framing anchored to the head. The worker captures a 2048 × 2048 color image and publishes a transparent 1024 × 1024 texture.
 
 While portraits are generating, the black **Generating assets…** screen shows a spinner, progress bar, portrait count, and estimated time remaining. Rebirth ignores keyboard, mouse, and controller input during the batch. Controls resume when the cover closes.
 
@@ -18,7 +18,7 @@ The worker preloads up to eight models and refills four slots at a time. PNG exp
 
 Portrait packs live in `End/.retrocache/portraits`. The running game attaches the cooked texture to the outfit even if that texture already existed in its mounted cache. Under `%LOCALAPPDATA%/retroFITS/Portraits/<run>`, `benchmark.json` records the queue, unsupported Blueprint-driven outfits, selected poses, and stage, render, export, and bake timings. `bake.log` records publication results.
 
-On Steam 1.004, native capture is opt-in. Create an empty `End/Mods/.retrofits-native-portraits` file to enable it.
+Steam 1.004 automatically writes PNGs to `End/.retrocache/native-portraits` and records the generated artwork in `End/Mods/.retroprofiles`. If the cached artwork is missing, retroFITS queues a replacement on the next launch.
 
 ## Customize startup portraits
 
