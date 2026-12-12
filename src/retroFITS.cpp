@@ -4845,6 +4845,54 @@ struct VisibilityChange {
     std::uint8_t value;
 };
 
+void* EquipmentPickerList(void* window) {
+    auto* panel = Field<void*>(window, 0x540);
+    return panel ? Field<void*>(panel, 0x3D0) : nullptr;
+}
+
+// The scroll box moves its arrow independently of the cell's blue background.
+// Stock equipment setup replaces the button's Blueprint hover delegates with
+// native handlers that play BtnHover. Our rows can get either a recycled cell
+// with those handlers or a fresh one that still needs the animation.
+struct PickerHighlight {
+    int selected = -1;
+    std::uint64_t animated{};
+
+    static void Play(void* row, bool reverse) {
+        static const auto hover = CostumeSpec("BtnHover");
+        ResolveNamedCall<void(*)(void*, std::uint64_t, float, int, int, float), kNamedPlayWidgetAnimation>()(
+            row, hover, 0.0f, 1, reverse ? 1 : 0, 1.0f);
+    }
+
+    void Show(void* row) {
+        auto* previous = animated ? TrackedWeakObject(animated) : nullptr;
+        if (previous && previous == row) return;
+        if (previous) Play(previous, true);
+        animated = 0;
+        auto* button = row ? FindWidget(row, "MainMenu_Btn") : nullptr;
+        if (!button) return;
+        auto* event = unreal::Property(Field<void*>(button, 0x10), "OnHovered", true);
+        const int offset = unreal::Offset(event, sizeof(GameArray<void*>));
+        if (offset < 0 || Field<GameArray<void*>>(button, offset).count <= 0) return;
+        SetTrackedWeakObject(animated, row);
+        Play(row, false);
+    }
+
+    void Select(void* list, int index) {
+        selected = index;
+        Show(list && index >= 0 ?
+            ResolveNamedCall<void*(*)(void*, int), kNamedGetListRow>()(list, index) : nullptr);
+    }
+
+    void Bind(void* row, int index) {
+        // Scrolling can materialize the selected row after the selection callback.
+        if (index == selected) Show(row);
+        else if (animated && TrackedWeakObject(animated) == row) Show(nullptr);
+    }
+
+    void Clear() { Select(nullptr, -1); }
+};
+
 struct FitInfoScroll {
     std::uint64_t infoScroll{};
     std::uint64_t infoText{};
@@ -4858,6 +4906,7 @@ struct FitInfoScroll {
 };
 
 struct OutfitList : FitInfoScroll {
+    PickerHighlight highlight;
     std::optional<bool> displayedModifierState;
     std::wstring displayedInfo;
     std::uint64_t window;
@@ -5443,6 +5492,7 @@ struct StaticPreview {
 
 struct Picker {
     std::uint64_t window{};
+    PickerHighlight highlight;
     std::uint8_t player = kNoPlayer;
     bool nested{};
     bool refreshing{};
@@ -6359,11 +6409,6 @@ void TickPreview(void* window, void* world) {
     if (ReplaceMesh(component, preview, original, desired) && picker.draft != stock && desired != original) {
         PreviewEmissiveSettings(actor, desired);
     }
-}
-
-void* List(void* window) {
-    auto* panel = Field<void*>(window, 0x540);
-    return panel ? Field<void*>(panel, 0x3D0) : nullptr;
 }
 
 bool IsOpen(void* window) {
@@ -7560,6 +7605,7 @@ void RefreshOutfitList(void* window, void* list, int selected = -1) {
     const int setting = outfitList.modularChoiceRow;
     const int rows = setting >= 0 ? modular_outfit::ChoiceCount(setting) : count + settingsCount;
     outfitList.refreshing = true;
+    outfitList.highlight.Clear();
     ResolveNamedCall<void(*)(void*, int), kNamedSetItemCount>()(list, rows);
     ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(list);
     ResolveNamedCall<void(*)(void*, float, bool), kNamedSetPickerScrollOffset>()(list, 0.0f, false);
@@ -7613,6 +7659,7 @@ void CloseOutfitList(void* window) {
         return;
     }
 
+    outfitList.highlight.Clear();
     modular_outfit::CancelChoice();
     modular_outfit::EndPreview();
     SetOutfitComparison(window, nullptr);
@@ -7726,6 +7773,7 @@ void RestoreRows() {
 }
 
 void ResetPicker() {
+    picker.highlight.Clear();
     RestorePreview();
     if (auto* window = picker.nested ? TrackedWeakObject(picker.window) : nullptr;
         window && Field<std::uint8_t>(window, 0x590) == appearancePickerReady) {
@@ -7758,21 +7806,25 @@ bool OwnsLook(void* window, const RegisteredWeaponSkin& skin) {
 }
 
 void Refresh(void* window, int count, int focus = -1) {
-    auto* list = List(window);
+    auto* list = EquipmentPickerList(window);
     if (!list) return;
     picker.refreshing = true;
+    picker.highlight.Clear();
     RestoreRows();
     ResolveNamedCall<void(*)(void*, int), kNamedSetItemCount>()(list, count);
     ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(list);
     if (focus >= 0) FocusListRow(list, focus);
     picker.refreshing = false;
+    if (focus >= 0 && (picker.nested || focus == AppearanceRow(window))) {
+        picker.highlight.Select(list, focus);
+    }
 }
 
 void Attach(void* window) {
     AddStockAppearances();
     const auto state = Field<std::uint8_t>(window, 0x590);
     if ((legacyRuntime && !fitsEquip104Installed) ||
-        !SkeletalMeshSetterSlot() || !List(window) || Field<int>(window, 0x7B4) != kWeapon ||
+        !SkeletalMeshSetterSlot() || !EquipmentPickerList(window) || Field<int>(window, 0x7B4) != kWeapon ||
         state < 0x14 || state > weaponPickerReady) return;
     const auto player = SelectedPlayer(window);
     if (player >= kPlayerCount || std::none_of(weaponSkins.begin(), weaponSkins.end(), [&](const auto& skin) {
@@ -7796,7 +7848,7 @@ void MaintainPicker(void* window) {
         return;
     }
     if (!picker.nested && Field<std::uint8_t>(window, 0x590) == weaponPickerReady) {
-        auto* list = List(window);
+        auto* list = EquipmentPickerList(window);
 
         const auto count = AppearanceRow(window) + 1;
         if (list && Field<int>(list, 0x838) != count) Refresh(window, count);
@@ -7897,12 +7949,15 @@ bool SetupRow(void* window, void* row, int index) {
         text = weaponSkins[selection].family + L"  \u203A";
     const auto length = static_cast<int>(text.size() + 1);
     SetText(FindWidget(row, "Txt_Title"), {text.c_str(), length, length});
+    picker.highlight.Bind(row, index);
     return true;
 }
 
 bool SelectRow(void* window, int index) {
     if (!IsOpen(window)) return false;
     if (picker.refreshing) return true;
+    if (picker.nested || index == AppearanceRow(window)) picker.highlight.Select(EquipmentPickerList(window), index);
+    else picker.highlight.Clear();
     if (picker.nested) {
         if (index >= 0 && static_cast<std::size_t>(index) < picker.Rows().size()) {
             picker.draft = picker.Rows()[index];
@@ -8010,6 +8065,7 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
         }
         SetOutfitVisibility(badge, equippedRow ? kChildrenHitTestVisible : kCollapsed);
     }
+    outfitList.highlight.Bind(row, index);
 }
 
 void SelectEquipmentPickerRow(void* window, int index) {
@@ -8019,6 +8075,9 @@ void SelectEquipmentPickerRow(void* window, int index) {
         return;
     }
     if (outfitList.refreshing) return;
+    // Settings and palette rows have focus too, even though they do not
+    // change the outfit displayed in FITS Info.
+    outfitList.highlight.Select(EquipmentPickerList(window), index);
     const int choosing = outfitList.modularChoiceRow;
     if (choosing >= 0) {
         if (index >= 0 && index < modular_outfit::ChoiceCount(choosing) &&
