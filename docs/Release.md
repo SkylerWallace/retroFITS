@@ -1,8 +1,8 @@
 # Standalone Nexus Mods and GitHub release
 
-Run `tests\SaveState.cmd`, `tests\WeaponProfiles.cmd` and `cargo test --release --locked --manifest-path tools/in-game-portraits/headless/Cargo.toml --target-dir build/portrait-target` from the repository root. In PowerShell 7, use `tools\PackageRelease.ps1 -Candidate 11` to build the standalone DLL and verify all three Nexus ZIP entries. The script keeps each candidate in its own folder under `build/releases`. Use a new candidate number for any rebuild.
+Run `tests\SaveState.cmd`, `tests\WeaponProfiles.cmd` and `cargo test --release --locked --manifest-path tools/in-game-portraits/headless/Cargo.toml --target-dir build/portrait-target` from the repository root. In PowerShell 7, use `tools\PackageRelease.ps1 -Candidate 12` to build the standalone DLL and verify all three Nexus ZIP entries. The script keeps each candidate in its own folder under `build/releases`. Use a new candidate number for any rebuild.
 
-Use the [release checklist](ReleaseChecks.md) and update the [Nexus description](Nexus.bbcode) with actual compatibility results. Promote the verified candidate without recompiling. Pass the recorded DLL checksum from the checklist in place of `<hash>` in `tools\PackageRelease.ps1 -Candidate 11 -Final -TestedHash <hash>`. Check the final ZIP and standalone DLL against `build/releases/1.0.0/SHA256SUMS.txt`.
+Use the [release checklist](ReleaseChecks.md) and update the [Nexus description](Nexus.bbcode) with actual compatibility results. Promote the verified candidate without recompiling. Pass the recorded DLL checksum from the checklist in place of `<hash>` in `tools\PackageRelease.ps1 -Candidate 12 -Final -TestedHash <hash>`. Check the final ZIP and standalone DLL against `build/releases/1.0.0/SHA256SUMS.txt`.
 
 After publication approval, upload only the final ZIP to Nexus and the standalone DLL to GitHub. Use the [release notes](ReleaseNotes.md) with the matching GitHub tag. Keep the candidates private.
 

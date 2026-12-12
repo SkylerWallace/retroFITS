@@ -1,11 +1,11 @@
 # retroFITS 1.0.0 release checks
 
-The staged ZIP uses RC11, verified on Steam 1.004 and 1.005. The normal Steam 1.005 installation is active. Nothing has been uploaded.
+The staged ZIP uses RC12. The picker highlight fix passed on Steam 1.005. Steam 1.004 was last tested in-game with RC11. Nothing has been uploaded.
 
 | File | SHA-256 |
 | --- | --- |
-| retroFITS-1.0.0.zip | `6593AACAE2EC595D45B6EEE9464A9C35456D5F49546A9E7A967F3513DE9923F0` |
-| D3DCompiler_43.dll | `1676C6336D1D648E44BE0D8E3F88F32EF6D20A6FE7916DCBF9FB1CF357FCD39D` |
+| retroFITS-1.0.0.zip | `9A45C6B279903D99DCCA6CA2C2207CEAE1E45632F02C8C299DF7ACBAC6197CED` |
+| D3DCompiler_43.dll | `F00376686F99DAFD683A579E9275DD45C007B92D5ADB0ED5804343CABBC1A569` |
 
 ## Steam 1.004 verification
 
@@ -65,6 +65,12 @@ The player confirmed the following on RC1, Steam build 23447986, after upgrading
 
 - [x] RC11 on Steam 1.004 verified 209 bindings and registered 106 outfit entries. A temporary opt-in added one modded outfit to Cloud's regular FITS list. The other modded outfits remained available through Outfit Appearance. With no weapon opt-ins, both weapon looks registered and no new inventory items were created. Appearance confirmation and Match Equipped Outfit both triggered field rebuilds. All Steam and FITS save files matched their backups afterward.
 
+## Picker highlight
+
+- [x] RC12 on Steam 1.005 verified 231 runtime bindings. The player confirmed that the blue background and white text follow keyboard or controller selection in the modular outfit picker, including toggles and the color submenu.
+- [ ] Check RC12 on Steam 1.004 before publication. Navigate a mix of variants and modular settings, toggle a part, and return from a palette. Check that only the focused row stays blue. Both builds share the same equipment button setup, but the 1.004 visual result is unverified.
+- [ ] Scroll through Weapon Appearance, enter a family, then back out to the stock weapon list. Check for missing or lingering highlights as the list reuses rows.
+
 ## Offline verification
 
 - [x] Default standalone build, version metadata, ZIP contents and extracted file hashes.
@@ -92,6 +98,6 @@ These scenarios go beyond the five confirmed gameplay checks. Avoid overwriting 
 ## Publication
 
 - [x] Review Nexus copy, credits, compatibility notes and screenshots. Use main-menu.png as the cover, followed by fits-menu.png, changing-booth.png and beachwear-exchange.png from docs/screenshots. The old store-menu.png shows the removed test catalog.
-- [x] The staged 1.0.0 ZIP contains the verified RC11 DLL and mesh converter license, both byte-identical to the candidate files. Only `Readme.txt` changed to use a generic plugin example.
+- [x] The staged 1.0.0 ZIP and standalone DLL match RC12 byte for byte. The ZIP contains the DLL, installation guide and mesh converter license.
 - [x] Launched RC11 on Steam 1.004 using the temporary folder switch. Removed the temporary outfit override. Restored Steam 1.005 with RC11 installed and the previous DLL in the parked 1.004 depot. Verified both executable hashes.
 - [ ] Obtain publication approval before posting on Nexus Mods or GitHub. Check downloaded file hashes afterward.

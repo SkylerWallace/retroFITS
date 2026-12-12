@@ -1,5 +1,5 @@
 param(
-    [ValidateRange(1, 999)][int]$Candidate = 11,
+    [ValidateRange(1, 999)][int]$Candidate = 12,
     [switch]$Final,
     [string]$TestedHash
 )
