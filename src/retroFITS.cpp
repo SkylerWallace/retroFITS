@@ -12,6 +12,7 @@
 #include "OutfitAppearance.h"
 #include "MateriaCatalog.h"
 #include "ShopOwnership.h"
+#include "Version.h"
 #include "WeaponInventory.h"
 #include "UnrealCall.h"
 
@@ -11205,6 +11206,7 @@ bool Install() {
         return false;
     }
 
+    Log("\r\nretroFITS " RETROFITS_VERSION " starting\r\n");
     game = reinterpret_cast<std::byte*>(GetModuleHandleW(nullptr));
     const auto build = DetectRebirthBuild();
     if (build == RebirthBuild::Unsupported) {

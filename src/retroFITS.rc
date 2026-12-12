@@ -1,4 +1,5 @@
 #include <winver.h>
+#include "Version.h"
 
 MESH_COMPATIBILITY_LICENSE RCDATA "MeshCompatibility.LICENSE"
 LOVELESS_CLOUD  RCDATA "src\\portraits\\loveless\\Cloud.png"
@@ -8,8 +9,8 @@ LOVELESS_AERITH RCDATA "src\\portraits\\loveless\\Aerith.png"
 LOVELESS_YUFFIE RCDATA "src\\portraits\\loveless\\Yuffie.png"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,4,0,0
- PRODUCTVERSION 0,4,0,0
+ FILEVERSION RETROFITS_VERSION_NUMBERS
+ PRODUCTVERSION RETROFITS_VERSION_NUMBERS
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS 0
  FILEOS VOS_NT_WINDOWS32
@@ -21,10 +22,10 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "Outfit system for FINAL FANTASY VII REBIRTH"
-            VALUE "FileVersion", "0.4.0"
+            VALUE "FileVersion", RETROFITS_VERSION
             VALUE "OriginalFilename", "D3DCompiler_43.dll"
             VALUE "ProductName", "retroFITS"
-            VALUE "ProductVersion", "0.4.0"
+            VALUE "ProductVersion", RETROFITS_VERSION
         END
     END
     BLOCK "VarFileInfo"
