@@ -3171,7 +3171,13 @@ void RegisterOutfits(std::vector<dresscode_catalog::Outfit>& outfits,
             }
             continue;
         }
-        outfitPurchaseKeys.push_back(OutfitSaveKey(outfit));
+        auto key = OutfitSaveKey(outfit);
+        if (std::find(outfitPurchaseKeys.begin(), outfitPurchaseKeys.end(), key) != outfitPurchaseKeys.end()) {
+            Log(("Skipping duplicate FIT in " + std::filesystem::path(profile).u8string() +
+                 ": " + outfit.meshPath + "\r\n").c_str());
+            continue;
+        }
+        outfitPurchaseKeys.push_back(std::move(key));
         importedOutfits.push_back(std::move(outfit));
         importedEffects.push_back(std::move(effects[i]));
     }
@@ -6323,12 +6329,6 @@ bool IsCatchUpShop(std::uint64_t shop) {
         !IsStoryFlagSet(kCatchUpChapter14);
 }
 
-int CatchUpPrice(std::size_t index) {
-    constexpr int prices[] = {25000, 50000, 75000, 100000};
-    const int rarity = importedEffects[index].rarity.value_or(1);
-    return rarity >= 1 && rarity <= static_cast<int>(std::size(prices)) ? prices[rarity - 1] : 0;
-}
-
 int ShopOfferPrice(std::size_t index, std::uint64_t shop) {
     if (shop == CostumeSpec(kCatchUpShop) && !IsCatchUpShop(shop)) {
         return 0;
@@ -6400,21 +6400,6 @@ void BuildShopProducts(void* model, std::uint64_t shop, std::uint8_t category,
     const bool gilShop = currency && !*currency;
     const bool cardShop = currency && *currency && IsCompanionCardShop(shop);
     if ((gilShop || cardShop) && legacyRuntime) RegisterMountedOutfits104();
-    const char* goldSaucerShop = "other";
-    for (const auto* id : {"GOLDS_ITEM_000", "GOLDS_ITEM_001", "GOLDS_ITEM_002", "GOLDS_ITEM_003"}) {
-        if (shop == CostumeSpec(id)) {
-            goldSaucerShop = id;
-            break;
-        }
-    }
-    char trace[192]{};
-    std::snprintf(trace, sizeof(trace),
-                  "FITS catch-up trace: shop=%s key=%llX category=%u gil=%d story12=%d story13=%d story14=%d outfits=%zu\r\n",
-                  goldSaucerShop, static_cast<unsigned long long>(shop), static_cast<unsigned>(category),
-                  gilShop, IsStoryFlagSet(kCatchUpChapter12),
-                  IsStoryFlagSet(kCatchUpChapter13), IsStoryFlagSet(kCatchUpChapter14),
-                  importedOutfits.size());
-    Log(trace);
     const auto previous = std::exchange(shopBuild,
         !importedOutfits.empty() && ((gilShop && (category == items || category == allProducts)) || cardShop)
             ? ShopBuild{model, shop} : ShopBuild{});
@@ -6425,39 +6410,27 @@ void BuildShopProducts(void* model, std::uint64_t shop, std::uint8_t category,
 
 void AppendFitsToShopProducts(void* productNames, int count) {
     auto* model = shopBuild.model;
-    if (model && static_cast<std::byte*>(model) + 0x78 == productNames) {
+    if (model && static_cast<std::byte*>(model) + 0x78 == productNames && fits_shop::CanPurchase()) {
         try {
             // The native Buy list is about to enumerate keys from its product map.
             const auto existing = Field<GameArray<std::uint64_t>>(model, 0x78);
-            const bool catchUp = IsCatchUpShop(shopBuild.shop);
-            const bool canPurchase = fits_shop::CanPurchase();
             std::vector<std::size_t> candidates;
             for (std::size_t i = 0; i < importedOutfits.size(); ++i) {
-                if (importedEffects[i].hidden) {
-                    continue;
-                }
-                if ((catchUp && CatchUpPrice(i)) || (canPurchase && ShopOfferPrice(i, shopBuild.shop))) {
+                if (!importedEffects[i].hidden && ShopOfferPrice(i, shopBuild.shop) > 0) {
                     candidates.push_back(i);
                 }
             }
             for (const auto& row : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates)) {
-                // Explicit acquisition offers take precedence over preview-only rows.
-                const auto offer = canPurchase ? std::find_if(row.variants.begin(), row.variants.end(),
-                    [&](auto variant) { return ShopOfferPrice(variant, shopBuild.shop) != 0; }) :
-                    row.variants.end();
-                const bool purchaseOffer = offer != row.variants.end();
-                const auto i = purchaseOffer ? *offer : row.variants.front();
-                const int catchUpPrice = catchUp ? CatchUpPrice(i) : 0;
-                const int price = purchaseOffer ? ShopOfferPrice(i, shopBuild.shop) : catchUpPrice;
+                // Only group variants explicitly offered at this shop.
+                const auto i = row.variants.front();
+                const int price = ShopOfferPrice(i, shopBuild.shop);
                 ShopProduct product;
                 product.id = CostumeSpec(("retroFITS_Shop_" + std::to_string(i)).c_str());
                 // The native detail panel requires a real ItemData record.
                 // Checkout identifies the FIT by its separate shop product ID.
                 product.item = CostumeSpec("key_CostaClothes_card");
                 product.price = price;
-                // The catalog preview leaves save ownership and acquisition alone.
-                // Catch-up listings are deliberately sold out for this test.
-                const bool unlocked = !purchaseOffer || IsCustomOutfitUnlocked(i);
+                const bool unlocked = IsCustomOutfitUnlocked(i);
                 SetFitShopStock(product, unlocked);
                 const auto* end = existing.data ? existing.data + existing.count : nullptr;
                 const auto* prior = existing.data ? std::find(existing.data, end, product.id) : nullptr;
