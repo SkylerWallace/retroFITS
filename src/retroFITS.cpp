@@ -5461,7 +5461,8 @@ bool IsStoryFlagSet(const char* name);
 
 namespace weapon_appearance {
 
-constexpr wchar_t title[] = L"Weapon Appearance";
+constexpr wchar_t rowLabel[] = L"Weapon Appearance";
+constexpr wchar_t pickerTitle[] = L"Wpn. Appearance"; // Leave room for Auto-Upgrade Settings.
 constexpr wchar_t stockLabel[] = L"Match Equipped Weapon";
 constexpr std::size_t stock = static_cast<std::size_t>(-1);
 constexpr std::uint8_t weaponPickerReady = 0x17;
@@ -7778,7 +7779,7 @@ void SetAppearanceMode(void* window, bool appearance) {
     picker.nested = appearance;
     *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) =
         appearance ? appearancePickerReady : weaponPickerReady;
-    SetText(Field<void*>(window, 0x520), appearance ? GameText(title) : GameText(L"$menu_mainmenu_0010_0000"));
+    SetText(Field<void*>(window, 0x520), appearance ? GameText(pickerTitle) : GameText(L"$menu_mainmenu_0010_0000"));
 }
 
 void ResetPicker() {
@@ -7949,7 +7950,7 @@ bool SetupRow(void* window, void* row, int index) {
         localized = ResolveGameText(weaponSkins[selection].vanilla->label, nullptr);
     const auto* label = selection == stock ? stockLabel :
         localized.empty() ? weaponSkins[selection].name.c_str() : localized.c_str();
-    std::wstring text = picker.nested ? label : std::wstring(title) + L"  \u203A  " + label;
+    std::wstring text = picker.nested ? label : std::wstring(rowLabel) + L"  \u203A  " + label;
     if (picker.nested && picker.openFamily == stock && picker.families[index].variants.size() > 1)
         text = weaponSkins[selection].family + L"  \u203A";
     const auto length = static_cast<int>(text.size() + 1);
