@@ -182,6 +182,7 @@ struct ModularOption {
     std::vector<ModularMaterial> materials;
     std::uint64_t discoveredSlot = 0;
     int defaultValue = 0;
+    int visibilityIndex = -1;
 };
 
 struct ModularOutfit {

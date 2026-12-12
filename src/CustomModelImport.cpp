@@ -233,13 +233,9 @@ ImportedContainer Prepare(const std::filesystem::path& tocPath,
         if (!wardrobe->settings.empty() && !wardrobe->controller.empty() &&
             (!wardrobe->slots.empty() || palette)) {
             for (auto& outfit : imported.outfits) {
-                const auto& path = outfit.AppearanceAsset();
-                const auto dot = path.rfind('.');
                 // Actor variants can reference a whitelisted mesh by a different
                 // asset name. Check their resolved mesh before exposing controls.
-                if (!outfit.actorPath.empty() ||
-                    (dot != path.npos && std::find(wardrobe->meshes.begin(), wardrobe->meshes.end(),
-                        path.substr(dot + 1)) != wardrobe->meshes.end())) outfit.wardrobe = wardrobe;
+                if (!outfit.actorPath.empty() || wardrobe->TargetsMesh(outfit.meshPath)) outfit.wardrobe = wardrobe;
             }
         }
     }

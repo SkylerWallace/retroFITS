@@ -506,6 +506,8 @@ sidecar for the save slot.
 
 FITS reads authored wardrobe settings from the installed outfit's cooked RML configuration and companion Blueprint defaults. Supported settings include material-slot toggles and palettes for meshes listed by the author. FITS applies those choices directly, and palettes follow the pack's order.
 
+For automatic visibility controls, use matching keys in `DA_ModConfig.ModConfiguration` and the `ModActor` default `SlotToggles` map. Both `Name` and `String` keys are supported. Each value is a zero-based material index on the target mesh. FITS accepts short names in `WhitelistMeshNames` or full object paths in a string array ending in `MeshPaths` (for example, `JacketMeshPaths`). Full paths must belong to the outfit plugin. Both `MetaData/DA_ModConfig` and `Metadata/DA_ModConfig` are recognized. Variants listed by the same controller share saved settings.
+
 Add a `modular` object to an outfit entry to choose which slots appear or give them custom labels. Each option specifies a stable `id`, a display `label`, and the cooked mesh's material slot name in `slot`. An option with no `materials` is a Shown/Hidden toggle. To offer a palette, give each material an `id`, a `label`, and its cooked object path in `asset`. Put the default material first. A mesh slot supplies its name and current material. A palette also needs the list of alternate materials.
 
 The `modular.id` and option IDs identify saved selections in `retroFITS.ini`. Reuse these IDs across variants when they share the same choices. Keep material IDs stable when adding or reordering colors. A profile can use `"modular": null` to disable customization. The settings affect appearance and leave FIT ownership and equipment effects to the outfit's existing profile.

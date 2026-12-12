@@ -124,7 +124,7 @@ struct Tagged {
 };
 
 struct Tag {
-    std::string_view name, type, inner;
+    std::string_view name, type, inner, mapValue;
     std::size_t end;
     bool boolean = false;
 };
@@ -137,7 +137,7 @@ Tag ReadTag(Tagged& tagged) {
     const auto type = tagged.Name();
     const auto size = tagged.bytes.Take<std::uint32_t>();
     tagged.bytes.Skip(4);
-    std::string_view inner;
+    std::string_view inner, mapValue;
     bool boolean = false;
     if (type == "StructProperty") {
         inner = tagged.Name();
@@ -147,7 +147,7 @@ Tag ReadTag(Tagged& tagged) {
         inner = tagged.Name();
     } else if (type == "MapProperty") {
         inner = tagged.Name();
-        tagged.Name();
+        mapValue = tagged.Name();
     } else if (type == "BoolProperty") {
         boolean = tagged.bytes.Take<std::uint8_t>() != 0;
     }
@@ -155,7 +155,7 @@ Tag ReadTag(Tagged& tagged) {
     Require(hasGuid <= 1);
     tagged.bytes.Skip(hasGuid ? 16 : 0);
     Require(size <= tagged.bytes.end - tagged.bytes.position);
-    return {name, type, inner, tagged.bytes.position + size, boolean};
+    return {name, type, inner, mapValue, tagged.bytes.position + size, boolean};
 }
 
 bool IsField(std::string_view tag, std::string_view name) {
@@ -529,6 +529,15 @@ Registrations Read(const std::vector<std::uint8_t>& package) {
     return registrations;
 }
 
+bool Wardrobe::TargetsMesh(std::string_view path) const {
+    const auto dot = path.rfind('.');
+    if (dot == path.npos) return false;
+    return std::any_of(meshes.begin(), meshes.end(), [&](const Mesh& mesh) {
+        return mesh.name == path.substr(dot + 1) &&
+            (mesh.package.empty() || mesh.package == path.substr(0, dot));
+    });
+}
+
 void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe) {
     try {
         Cursor header{package, 24, package.size()};
@@ -552,7 +561,8 @@ void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe) 
         if (packagePath.empty() || packagePath.front() != '/' || mountEnd == packagePath.npos) return;
         const auto relativePath = packagePath.substr(mountEnd);
         // Match the metadata path constructed by RML's GetModConfigDA.
-        const bool configPackage = relativePath == "/MetaData/DA_ModConfig";
+        const bool configPackage = relativePath == "/MetaData/DA_ModConfig" ||
+                                   relativePath == "/Metadata/DA_ModConfig";
         const bool actorPackage = relativePath == "/ModActor";
         if (!configPackage && !actorPackage) return;
         const auto count = (bundles - exports) / 72;
@@ -602,25 +612,42 @@ void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe) 
             } else if (actorPackage && name == "Default__ModActor_C") {
                 next.controller = std::string(packagePath) + ".ModActor_C";
                 Properties(payload, [&](Tag tag, Tagged value) {
-                    if ((tag.name == "WhitelistMeshNames" || tag.name == "ColorMaterials") &&
-                        tag.type == "ArrayProperty") {
+                    // Older controllers prefix MeshPaths with the outfit name and
+                    // compare full object paths instead of short mesh names.
+                    constexpr std::string_view suffix = "MeshPaths";
+                    const bool paths = tag.inner == "StrProperty" && tag.name.size() >= suffix.size() &&
+                        tag.name.substr(tag.name.size() - suffix.size()) == suffix;
+                    const bool namesOnly = tag.name == "WhitelistMeshNames" && tag.inner == "NameProperty";
+                    const bool colors = tag.name == "ColorMaterials" && tag.inner == "SoftObjectProperty";
+                    if (tag.type == "ArrayProperty" && (paths || namesOnly || colors)) {
                         const auto rows = value.bytes.Take<std::uint32_t>();
                         Require(rows <= 64);
-                        auto& list = tag.name == "WhitelistMeshNames" ? next.meshes : next.colors;
-                        list.clear();
+                        if (colors) next.colors.clear();
+                        else next.meshes.clear();
                         for (unsigned row = 0; row < rows; ++row) {
-                            if (tag.name == "WhitelistMeshNames" && tag.inner == "NameProperty") list.emplace_back(value.Name());
-                            else if (tag.name == "ColorMaterials" && tag.inner == "SoftObjectProperty") list.push_back(value.SoftPath());
+                            if (colors) next.colors.push_back(value.SoftPath());
+                            else if (namesOnly) next.meshes.push_back({std::string(value.Name()), {}});
+                            else {
+                                const auto path = value.String();
+                                const auto dot = path.rfind('.');
+                                if (dot == path.npos || dot <= mountEnd + 1 || dot + 1 == path.size() ||
+                                    path.compare(0, mountEnd + 1, packagePath.substr(0, mountEnd + 1)) != 0 ||
+                                    path.find('\0') != path.npos) continue;
+                                next.meshes.push_back({path.substr(dot + 1), path.substr(0, dot)});
+                            }
                         }
-                    } else if (tag.name == "SlotToggles" && tag.type == "MapProperty" && tag.inner == "NameProperty") {
+                    } else if (tag.name == "SlotToggles" && tag.type == "MapProperty" &&
+                               tag.mapValue == "IntProperty" &&
+                               (tag.inner == "NameProperty" || tag.inner == "StrProperty")) {
                         Require(value.bytes.Take<std::uint32_t>() == 0);
                         const auto rows = value.bytes.Take<std::uint32_t>();
                         Require(rows <= 64);
                         next.slots.clear();
                         for (unsigned row = 0; row < rows; ++row) {
-                            const std::string key(value.Name());
+                            const auto key = tag.inner == "StrProperty" ? value.String() : std::string(value.Name());
                             next.slots.emplace_back(key, value.bytes.Take<std::int32_t>());
                         }
+                        Require(value.bytes.position == value.bytes.end);
                     } else if (tag.type == "NameProperty") {
                         if (tag.name == "ColorConfigKey") next.colorKey = value.Name();
                         if (tag.name == "ColorSlotName") next.colorSlot = value.Name();

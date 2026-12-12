@@ -10,6 +10,110 @@
 namespace {
 using Bytes = std::vector<std::uint8_t>;
 
+// One cooked export with create/serialize commands, as used by ReadWardrobe.
+Bytes WardrobePackage(bool config, bool alternateCase, bool stringKeys, bool fullPaths,
+                      bool invalidMap = false) {
+    Bytes data(64);
+    auto put = [&](std::size_t offset, auto value) {
+        std::memcpy(data.data() + offset, &value, sizeof(value));
+    };
+    auto append = [&](auto value) {
+        data.resize(data.size() + sizeof(value));
+        put(data.size() - sizeof(value), value);
+    };
+    auto name = [&](int id) { append(std::uint64_t(id)); };
+    auto string = [&](std::string_view text) {
+        append(int(text.size() + 1));
+        data.insert(data.end(), text.begin(), text.end());
+        data.push_back(0);
+    };
+    const std::string_view names[] = {
+        config ? (alternateCase ? "/Pack/Metadata/DA_ModConfig" : "/Pack/MetaData/DA_ModConfig") : "/Pack/ModActor",
+        config ? "DA_ModConfig" : "Default__ModActor_C", "None", "MapProperty", "ArrayProperty",
+        "NameProperty", "StrProperty", "IntProperty", "StructProperty", "SlotToggles",
+        "ExampleMeshPaths", "WhitelistMeshNames", "Body", "ModConfiguration", "hidehat", "Label",
+    };
+    for (auto text : names) {
+        append(std::uint8_t{0});
+        append(std::uint8_t(text.size()));
+        data.insert(data.end(), text.begin(), text.end());
+    }
+    const auto table = unsigned(data.size());
+    data.resize(table + 72 + 24);
+    put(24, 64);
+    put(28, table - 64);
+    put(36, unsigned((std::size(names) + 1) * 8));
+    put(44, table);
+    put(48, table + 72);
+    put(52, table + 96);
+    put(table + 16, 1);
+    put(table + 92, 1);
+    auto property = [&](int field, int type, int inner, int mapValue, auto write) {
+        name(field);
+        name(type);
+        const auto size = data.size();
+        append(0);
+        append(0);
+        if (inner) name(inner);
+        if (mapValue) name(mapValue);
+        data.push_back(0);
+        const auto start = data.size();
+        write();
+        put(size, unsigned(data.size() - start));
+    };
+    if (config) {
+        property(13, 3, 5, 8, [&] {
+            append(0); append(1); name(14);
+            property(15, 6, 0, 0, [&] { string("Hide Hat"); });
+            name(2);
+        });
+    } else {
+        property(9, 3, stringKeys ? 6 : 5, invalidMap ? 6 : 7, [&] {
+            append(0); append(1);
+            if (stringKeys) string("hidehat");
+            else name(14);
+            append(10);
+        });
+        property(fullPaths ? 10 : 11, 4, fullPaths ? 6 : 5, 0, [&] {
+            append(fullPaths ? 3 : 1);
+            if (fullPaths) {
+                string("/Pack/A/Body.Body");
+                string("/Pack/B/Variant.Variant");
+                string("/Other/Foreign.Foreign");
+            } else name(12);
+        });
+    }
+    name(2);
+    put(table + 8, std::uint64_t(data.size() - table - 96));
+    return data;
+}
+
+void CheckWardrobe() {
+    // Mix the conventions independently, including both package orders.
+    for (int combination = 0; combination < 16; ++combination) {
+        const bool alternateCase = (combination & 1) != 0;
+        const bool stringKeys = (combination & 2) != 0;
+        const bool fullPaths = (combination & 4) != 0;
+        const bool configFirst = (combination & 8) != 0;
+        dresscode_catalog::Wardrobe wardrobe;
+        for (bool config : {configFirst, !configFirst}) {
+            dresscode_catalog::ReadWardrobe(WardrobePackage(config, alternateCase, stringKeys, fullPaths), wardrobe);
+        }
+        assert(wardrobe.settings.size() == 1 && wardrobe.settings[0].label == "Hide Hat");
+        assert(wardrobe.slots.size() == 1 && wardrobe.slots[0].first == wardrobe.settings[0].key);
+        assert(wardrobe.slots[0].second == 10);
+        assert(wardrobe.TargetsMesh("/Pack/A/Body.Body"));
+        assert(wardrobe.TargetsMesh("/Pack/B/Variant.Variant") == fullPaths);
+        assert(wardrobe.TargetsMesh("/Pack/B/Body.Body") == !fullPaths);
+        assert(!wardrobe.TargetsMesh("/Other/Foreign.Foreign"));
+    }
+    for (bool stringKeys : {false, true}) {
+        dresscode_catalog::Wardrobe invalid;
+        dresscode_catalog::ReadWardrobe(WardrobePackage(false, false, stringKeys, false, true), invalid);
+        assert(invalid.slots.empty());
+    }
+}
+
 // Minimal cooked registration with a single Character Data array. Use the
 // public reader so the test covers both enum decoding and catalog filtering.
 Bytes Registration(bool weapon) {
@@ -85,6 +189,7 @@ Bytes Registration(bool weapon) {
 
 int main() {
     namespace fs = std::filesystem;
+    CheckWardrobe();
     auto entries = dresscode_catalog::Read(Registration(false));
     auto& outfits = entries.outfits;
     assert(outfits.size() == 5 && entries.weapons.empty());

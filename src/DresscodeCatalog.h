@@ -16,10 +16,17 @@ struct WardrobeSetting {
 };
 
 struct Wardrobe {
+    struct Mesh {
+        std::string name;
+        std::string package; // Empty for WhitelistMeshNames.
+    };
     std::vector<WardrobeSetting> settings;
     std::vector<std::pair<std::string, int>> slots;
-    std::vector<std::string> meshes, colors;
+    std::vector<Mesh> meshes;
+    std::vector<std::string> colors;
     std::string colorKey, colorSlot, controller;
+
+    bool TargetsMesh(std::string_view path) const;
 };
 
 struct Outfit {

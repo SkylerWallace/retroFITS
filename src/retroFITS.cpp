@@ -5267,8 +5267,11 @@ void Discover(const OutfitChoice& choice, void* mesh) {
     effects.modularResolved = true;
     const auto& authored = importedOutfits[choice.custom - 1].wardrobe;
     const auto meshName = Field<std::uint64_t>(mesh, 0x18);
-    if (std::none_of(authored->meshes.begin(), authored->meshes.end(), [&](const auto& name) {
-        return CostumeSpec(name.c_str()) == meshName;
+    if (std::none_of(authored->meshes.begin(), authored->meshes.end(), [&](const auto& target) {
+        if (CostumeSpec(target.name.c_str()) != meshName) return false;
+        if (target.package.empty()) return true;
+        auto* package = Field<void*>(mesh, 0x20);
+        return package && Field<std::uint64_t>(package, 0x18) == CostumeSpec(target.package.c_str());
     })) return;
     auto* meshType = Field<void*>(mesh, 0x10);
     auto* materials = FindProperty(meshType, "Materials", "ArrayProperty");
@@ -5337,8 +5340,9 @@ void Discover(const OutfitChoice& choice, void* mesh) {
                 const auto mapping = std::find_if(authored->slots.begin(), authored->slots.end(),
                     [&](const auto& candidate) { return candidate.first == setting.key; });
                 if (mapping == authored->slots.end() || mapping->second < 0 || mapping->second >= array.count) continue;
-                option.discoveredSlot = slotName(mapping->second);
-                if (!option.discoveredSlot) continue;
+                // SlotToggles addresses sections by index. Resolving a slot
+                // name back to an index loses unnamed or repeated slots.
+                option.visibilityIndex = mapping->second;
                 option.defaultValue = setting.hidden;
             }
             options.push_back(std::move(option));
@@ -5467,12 +5471,14 @@ void StopCompetingController(const outfit_effects::ModularOutfit& profile) {
 }
 
 bool Apply(void* component, const outfit_effects::ModularOption& option, int value) {
-    auto* findMaterial = FindNativeFunction(component, "GetMaterialIndex", 12);
-    if (!findMaterial) return false;
-    struct { std::uint64_t slot; int index; } lookup{
-        option.discoveredSlot ? option.discoveredSlot : CostumeSpec(option.slot.c_str()), -1};
-    ProcessEvent(component, findMaterial, &lookup);
-    if (lookup.index < 0) return false;
+    struct { std::uint64_t slot; int index; } lookup{0, option.visibilityIndex};
+    if (lookup.index < 0) {
+        auto* findMaterial = FindNativeFunction(component, "GetMaterialIndex", 12);
+        if (!findMaterial) return false;
+        lookup.slot = option.discoveredSlot ? option.discoveredSlot : CostumeSpec(option.slot.c_str());
+        ProcessEvent(component, findMaterial, &lookup);
+        if (lookup.index < 0) return false;
+    }
 
     if (!option.materials.empty()) {
         auto* setMaterial = FindNativeFunction(component, "SetMaterialByName", 16);
@@ -7929,12 +7935,7 @@ void SetOutfitListOptions(OutfitDialog options) {
             if (FindInfantryOutfit(choice.spec)) family.family = choice.label;
         } else if (group != groups.end() &&
                    std::find(group->variants.begin(), group->variants.end(), choice.custom - 1) != group->variants.end()) {
-            auto preferred = group->variants.front() + 1;
-            if (outfitList.appearance && options.player < kPlayerCount) {
-                const auto pinned = wardrobe.looks[options.player].custom;
-                if (pinned && std::find(group->variants.begin(), group->variants.end(), pinned - 1)
-                    != group->variants.end()) preferred = pinned;
-            }
+            const auto preferred = group->variants.front() + 1;
             if (preferred != choice.custom) {
                 const auto replacement = std::find_if(choices.begin(), choices.end(),
                     [&](const auto& candidate) { return candidate.custom == preferred; });
@@ -8015,6 +8016,15 @@ bool IsEquippedPickerRow(void* window, int index) {
         });
     }
     return IsEquippedOutfit(window, player, outfitList.options.choices[index]);
+}
+
+const OutfitChoice& PickerPreviewChoice(void* window, int index) {
+    // Back restores the original family list. Preview its latest confirmed
+    // variant without replacing the base choice used to build the submenu.
+    if (outfitList.appearance && PickerFamily(index) && IsEquippedPickerRow(window, index)) {
+        return wardrobe.looks[outfitList.options.player];
+    }
+    return outfitList.options.choices[index];
 }
 
 void SelectEquipmentPickerRow(void* window, int index);
@@ -8626,7 +8636,7 @@ void SelectEquipmentPickerRow(void* window, int index) {
     if (modular_outfit::Row(index) >= 0) return;
     UpdateOutfitEffectsPanel(window, index);
     if (index < 0 || static_cast<std::size_t>(index) >= outfitList.options.choices.size()) return;
-    const auto& choice = outfitList.options.choices[index];
+    const auto& choice = PickerPreviewChoice(window, index);
     if (outfitList.appearance) {
         const auto player = outfitList.options.player;
         if (wardrobe.PreviewLook(player, choice)) QueueMenuPreview(player, EquippedSpec(player));
@@ -9802,7 +9812,7 @@ bool UpdateOutfitEffectsPanel(void* window, int index) {
     }
     std::vector<InfoDescriptionRange> descriptions;
     const auto player = outfitList.options.player;
-    auto portrait = choices[index];
+    auto portrait = PickerPreviewChoice(window, index);
     std::wstring description;
     if (cosmetic) {
         auto equipped = ActiveFit(player);
@@ -9990,7 +10000,9 @@ void PressEquipmentPickerRow(void* window, int index) {
         const auto player = outfitList.options.player;
         const auto choice = outfitList.options.choices[index];
         if (outfitList.appearance) {
-            if (ConfirmOutfitAppearance(player, choice)) SwitchOutfitListMode(window, false);
+            if (!ConfirmOutfitAppearance(player, choice)) return;
+            if (outfitList.openFamily >= 0) RefreshEquippedOutfitRow(window, index);
+            else SwitchOutfitListMode(window, false);
             return;
         }
         if (!choice.Selected()) {

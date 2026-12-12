@@ -92,8 +92,9 @@ with retroFITS or supplied by the game. No extra portrait pack is needed.
 Load a save and open Materia & Equipment.
 Select a party member, move below Accessories to the FITS row, and confirm.
 Choose an outfit in the same list used for gear. If a row groups outfit
-variants, confirm to open the variants or press Back from the variant list
-to return to the family. The party stays visible while you browse.
+variants, confirm to open the variants. In FITS and Outfit Appearance,
+confirming a variant keeps its row selected so you can keep browsing
+or adjust modular options. Press Back to return to the family.
 Confirm an outfit to equip it. Save the game to keep your selection.
 
 Choose Outfit Appearance at the end of the FITS list to wear another
@@ -139,6 +140,9 @@ the pack and load the original save to recover the selection.
 If FITS is missing from the menu, check the DLL location and game build.
 If an outfit is missing, check the .uplugin and Content folder layout and
 look for startup or outfit-loading messages in %TEMP%\retroFITS.log.
+If clothing renders but the skin is gray or checkered, check the outfit
+author's required material packs. Install each dependency in its own
+folder under End\Mods and restart Rebirth.
 An installed outfit with acquisition requirements may need to be unlocked.
 If Rebirth crashes at startup with loose outfit replacements installed,
 disable those replacements to isolate the problem. If retroFITS skips a
