@@ -204,6 +204,7 @@ struct Effects {
     std::optional<int> beachwear;
     std::wstring displayName;
     bool hidden = false;
+    bool equippable = false;
     std::vector<RankUpgrade> progression;
     std::optional<int> familyStartingRank;
     std::optional<std::size_t> familyBase;

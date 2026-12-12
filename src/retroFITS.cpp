@@ -9,6 +9,7 @@
 #include "ModularNativeBindings.h"
 #include "NativePortrait.h"
 #include "OutfitEffects.h"
+#include "OutfitAppearance.h"
 #include "MateriaCatalog.h"
 #include "ShopOwnership.h"
 #include "WeaponInventory.h"
@@ -2516,17 +2517,21 @@ std::uint64_t EquippedSpec(std::uint8_t player) {
 
 constexpr int kPlayerCount = outfit_effects::equipmentPlayerCount;
 
-struct OutfitChoice {
-    std::uint64_t spec;
-    int variant;
-    std::size_t custom;
-    wchar_t label[64];
-};
+using OutfitChoice = outfit_appearance::Choice;
 
 std::uint64_t pendingOutfitWindow{};
 OutfitChoice pendingOutfits[kPlayerCount]{};
 OutfitChoice customOutfits[kPlayerCount]{};
-std::optional<OutfitChoice> modularMenuPreview;
+outfit_appearance::Wardrobe<kPlayerCount> wardrobe;
+std::array<bool, kPlayerCount> validateLoadedLook{};
+constexpr wchar_t kOutfitAppearance[] = L"Outfit Appearance";
+constexpr wchar_t kMatchOutfit[] = L"Match Equipped Outfit";
+
+const OutfitChoice& VisibleOutfit(std::uint8_t player, bool menu = false) {
+    return wardrobe.Visible(player, customOutfits[player], menu);
+}
+
+bool CanWearLook(std::uint8_t player, const OutfitChoice& choice);
 std::uint64_t fitMateriaLoadGeneration{};
 std::array<bool, kPlayerCount> fieldOutfitRebuildPending{};
 std::array<bool, kPlayerCount> boothOutfitRebuildPending{};
@@ -4022,9 +4027,9 @@ custom_model_import::Appearance LoadOutfitAppearance(const OutfitChoice& choice)
         if (!appearance.mesh) Log(("Could not load outfit: " + outfit.AppearanceAsset() + "\r\n").c_str());
         return appearance;
     }
-    if (choice.variant < 0) {
+    if (choice.spec) {
         const auto* costume = FindCostume(choice.spec);
-        if (costume && costume->useModelFallback) {
+        if (costume) {
             if (std::string_view(costume->spec) == "PC0000_07_Cloud_Soldier") {
                 // Keep the stable FIT identity used by saves. The stock package
                 // for Cloud's helmeted mesh uses the SoldierSenior directory.
@@ -4035,13 +4040,10 @@ custom_model_import::Appearance LoadOutfitAppearance(const OutfitChoice& choice)
             dresscode_catalog::Outfit stock{};
             const std::string spec = costume->spec;
             stock.actorPath = "/Game/BluePrint/Character/Player/" + spec + "." + spec;
-            if (costume->unlock == OutfitRequirement::Loveless ||
-                spec.find("_Soldier") != std::string::npos) {
-                const auto model = spec.substr(0, 9);
-                stock.meshPath = "/Game/Character/Player/" + spec + "/Model/" + model + "." + model;
-                if (costume->player == 4 && costume->unlock == OutfitRequirement::Loveless) {
-                    stock.meshPath = "/Game/Character/Player/PC0004_08_RedXIII_Dirty/Model/PC0004_08.PC0004_08";
-                }
+            const auto model = spec.substr(0, 9);
+            stock.meshPath = "/Game/Character/Player/" + spec + "/Model/" + model + "." + model;
+            if (costume->player == 4 && costume->unlock == OutfitRequirement::Loveless) {
+                stock.meshPath = "/Game/Character/Player/PC0004_08_RedXIII_Dirty/Model/PC0004_08.PC0004_08";
             }
             return custom_model_import::LoadAppearance(stock, target);
         }
@@ -4064,12 +4066,19 @@ std::uint8_t OutfitPlayerForClass(void* type) {
     return kPlayerCount;
 }
 
-const OutfitChoice* ModelOverrideForClass(void* type) {
-    if (std::none_of(std::begin(customOutfits), std::end(customOutfits), UsesModelOverride)) {
-        return nullptr;
+const OutfitChoice* ModelOverride(std::uint8_t player, bool menu) {
+    if (player >= kPlayerCount) return nullptr;
+    // Wait for the new world's inventory and story flags before checking a
+    // restored appearance. The save reader still sees the previous world.
+    if (validateLoadedLook[player]) {
+        validateLoadedLook[player] = false;
+        if (!CanWearLook(player, wardrobe.looks[player])) {
+            wardrobe.looks[player] = {};
+            Log("Saved outfit appearance unavailable. Matching equipped outfit.\r\n");
+        }
     }
-    const auto player = OutfitPlayerForClass(type);
-    return player < kPlayerCount && UsesModelOverride(customOutfits[player]) ? &customOutfits[player] : nullptr;
+    const auto& visible = VisibleOutfit(player, menu);
+    return visible.Selected() ? &visible : nullptr;
 }
 
 thread_local void* currentFieldOutfitJob = nullptr;
@@ -4198,9 +4207,7 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
             fieldOutfitRebuildPending[player] = false;
         }
     }
-    const bool modularPreview = menu && modularMenuPreview &&
-        player == modular_outfit::Player(*modularMenuPreview);
-    const auto* custom = modularPreview ? &*modularMenuPreview : ModelOverrideForClass(type);
+    const auto* custom = ModelOverride(player, menu);
     if (!custom) {
         return recordActor(stock());
     }
@@ -4861,6 +4868,7 @@ struct OutfitList : FitInfoScroll {
     int modularChoiceRow = -1;
     int modularChoiceValue = 0;
     bool refreshing = false;
+    bool appearance = false;
     std::uint8_t previousState;
     int previousCategory;
     std::vector<VisibilityChange> visibility;
@@ -5227,27 +5235,22 @@ void ApplyToActor(void* actor, const OutfitChoice& choice, bool menu, bool spawn
 }
 
 void FinalizeFieldWardrobe(std::uint8_t player) {
-    if (player >= kPlayerCount || !IsChoice(customOutfits[player])) return;
-    ApplyToActor(TrackedWeakObject(fitActors[player][0].actor), customOutfits[player], false, false);
+    if (player >= kPlayerCount || !IsChoice(VisibleOutfit(player))) return;
+    ApplyToActor(TrackedWeakObject(fitActors[player][0].actor), VisibleOutfit(player), false, false);
 }
 
 void EndPreview() {
-    if (!modularMenuPreview) return;
-    const auto player = Player(*modularMenuPreview);
-    modularMenuPreview.reset();
+    if (!wardrobe.preview) return;
+    const auto player = wardrobe.preview->player;
+    wardrobe.preview.reset();
     if (player < kPlayerCount) QueueMenuPreview(player, EquippedSpec(player));
 }
 
 void Preview(const OutfitChoice& choice) {
     const auto player = Player(choice);
     if (player >= kPlayerCount || !IsChoice(choice)) return;
-    if (choice.custom == customOutfits[player].custom) {
-        EndPreview();
-        return;
-    }
-    if (modularMenuPreview && modularMenuPreview->custom == choice.custom) return;
-    modularMenuPreview = choice;
-    QueueMenuPreview(player, EquippedSpec(player));
+    if (choice.Same(VisibleOutfit(player))) EndPreview();
+    else if (wardrobe.PreviewLook(player, choice)) QueueMenuPreview(player, EquippedSpec(player));
 }
 
 int OptionCount(const OutfitChoice& choice = outfitList.modularFit) {
@@ -5313,7 +5316,7 @@ bool ConfirmChoice(int row, int next) {
     const auto key = SettingKey(profile, option);
     const auto id = option.materials.empty() ? (next ? L"hidden" : L"shown") : option.materials[next].id;
     savedValues[key] = id;
-    const auto& active = customOutfits[player];
+    const auto& active = VisibleOutfit(player);
     const auto* activeProfile = Profile(active);
     if (activeProfile && activeProfile->id == profile.id) {
         const auto match = std::find_if(activeProfile->options.begin(), activeProfile->options.end(),
@@ -7022,7 +7025,59 @@ std::wstring_view NativeSaveName(void* work, std::size_t offset) {
     return {name.data, static_cast<std::size_t>(name.count - 1)};
 }
 
+bool CanWearLook(std::uint8_t player, const OutfitChoice& choice) {
+    if (player >= kPlayerCount) return false;
+    if (choice.custom) {
+        const auto i = choice.custom - 1;
+        return i < importedOutfits.size() && i < importedEffects.size() &&
+            importedOutfits[i].player == player && !importedEffects[i].hidden && IsCustomOutfitUnlocked(i);
+    }
+    if (!choice.spec) return true; // Match Equipped Outfit
+    const auto* costume = FindCostume(choice.spec);
+    return costume && costume->player == player && IsVanillaOutfitUnlocked(*costume);
+}
+
+std::string StockLookKey(const CostumeLabel& costume) {
+    return fits_shop::OutfitKey(std::string("stock-outfit:") + costume.spec);
+}
+
+fits_shop::OutfitSkins OutfitLookKeys() {
+    fits_shop::OutfitSkins keys{};
+    for (std::size_t i=0; i<wardrobe.looks.size(); ++i) {
+        const auto& look = wardrobe.looks[i];
+        if (look.custom && look.custom <= outfitPurchaseKeys.size()) keys[i] = outfitPurchaseKeys[look.custom-1];
+        else if (look.spec) {
+            if (const auto* costume = FindCostume(look.spec)) keys[i] = StockLookKey(*costume);
+        }
+    }
+    return keys;
+}
+
+void RestoreOutfitLooks(const fits_shop::OutfitSkins& keys) {
+    for (std::size_t player=0; player<keys.size(); ++player) {
+        if (keys[player].empty()) continue;
+        auto& look = wardrobe.looks[player];
+        const auto it = std::find(outfitPurchaseKeys.begin(), outfitPurchaseKeys.end(), keys[player]);
+        if (it != outfitPurchaseKeys.end()) {
+            const auto i = static_cast<std::size_t>(it - outfitPurchaseKeys.begin());
+            if (i >= importedOutfits.size() || importedOutfits[i].player != player) continue;
+            look = {0, 0, i+1, {}};
+            lstrcpynW(look.label, CustomLabel(importedOutfits[i]).c_str(), ARRAYSIZE(look.label));
+        } else {
+            for (const auto& costume : kCostumeLabels) {
+                if (costume.player != player || keys[player] != StockLookKey(costume)) continue;
+                look = {CostumeSpec(costume.spec), -1, 0, {}};
+                lstrcpynW(look.label, costume.text.data, ARRAYSIZE(look.label));
+                break;
+            }
+        }
+        validateLoadedLook[player] = look.Selected();
+    }
+}
+
 void ResetLoadedOutfits() {
+    wardrobe = {};
+    validateLoadedLook.fill(false);
     ++fitMateriaLoadGeneration;
     std::fill(std::begin(customOutfits), std::end(customOutfits), OutfitChoice{});
     std::fill(std::begin(pendingOutfits), std::end(pendingOutfits), OutfitChoice{});
@@ -7056,7 +7111,7 @@ void SaveWithShopOwnership(void* work) {
                 fits_shop::WeaponLoadouts skills;
                 weapon_appearance::ExtractInventory(const_cast<std::byte*>(data.data), data.count, items, skills);
                 fits_shop::Save(data.data, data.count, NativeSaveName(work, 0x140), equipped,
-                                equippedWeaponSkins, items, skills);
+                                equippedWeaponSkins, items, skills, OutfitLookKeys());
             }
         } catch (const std::exception& failure) {
             Log(failure.what());
@@ -7077,9 +7132,12 @@ void LoadWithShopOwnership(void* work) {
     try {
         // The native reader copies the string at +0x130 for the same service.
         if (legacyRuntime) RegisterMountedOutfits104();
+        fits_shop::OutfitSkins looks{};
         const auto equipped = fits_shop::Load(data.data, data.count, NativeSaveName(work, 0x130),
-            equippedWeaponSkins, equippedWeaponItems, &weapon_appearance::savedSkills);
+            equippedWeaponSkins, equippedWeaponItems, &weapon_appearance::savedSkills, &looks);
+        RestoreOutfitLooks(looks);
         weapon_appearance::PopulateInventory(const_cast<std::byte*>(data.data), data.count);
+        std::size_t restoredCount = 0;
         for (std::size_t i = 0; i < outfitPurchaseKeys.size(); ++i) {
             if (!equipped.count(outfitPurchaseKeys[i])) continue;
             auto restored = i;
@@ -7094,9 +7152,16 @@ void LoadWithShopOwnership(void* work) {
                 }
             }
             const auto& outfit = importedOutfits[restored];
-            if (outfit.player < kPlayerCount && IsCustomOutfitUnlocked(restored)) {
-                auto& choice = customOutfits[outfit.player];
+            if (outfit.player < kPlayerCount && !importedEffects[restored].hidden && IsCustomOutfitUnlocked(restored)) {
+                const bool gear = importedEffects[restored].equippable;
+                if (!gear && wardrobe.looks[outfit.player].Selected()) {
+                    ++restoredCount;
+                    continue;
+                }
+                auto& choice = gear ? customOutfits[outfit.player] : wardrobe.looks[outfit.player];
+                if (!gear) validateLoadedLook[outfit.player] = true;
                 choice = {0, 0, restored + 1, {}};
+                ++restoredCount;
                 lstrcpynW(choice.label, CustomLabel(outfit).c_str(), ARRAYSIZE(choice.label));
             }
         }
@@ -7107,7 +7172,11 @@ void LoadWithShopOwnership(void* work) {
             if (!costume || !IsVanillaOutfitUnlocked(*costume)) continue;
             auto& choice = customOutfits[infantry.player];
             choice = {spec, -1, 0, {}};
+            ++restoredCount;
             lstrcpynW(choice.label, costume->text.data, ARRAYSIZE(choice.label));
+        }
+        if (restoredCount < equipped.size()) {
+            Log("Saved FIT unavailable or locked. Keeping the game's outfit for affected characters.\r\n");
         }
     } catch (const std::exception& failure) {
         Log(failure.what());
@@ -7204,7 +7273,7 @@ int OutfitSortRank(const OutfitChoice& choice) {
     return effects ? effects->rarity.value_or(6) : 6;
 }
 
-OutfitDialog GetOutfitOptions(void* window) {
+OutfitDialog GetOutfitOptions(void* window, bool appearance = false) {
     if (legacyRuntime) RegisterMountedOutfits104();
     OutfitDialog options{};
     options.player = SelectedPlayer(window);
@@ -7226,7 +7295,7 @@ OutfitDialog GetOutfitOptions(void* window) {
     }
     for (std::size_t i = 0; i < importedOutfits.size(); ++i) {
         if (!importedEffects[i].hidden && importedOutfits[i].player == options.player &&
-            IsCustomOutfitUnlocked(i)) {
+            (appearance || importedEffects[i].equippable) && IsCustomOutfitUnlocked(i)) {
             AddOutfit(options, 0, 0, CustomLabel(importedOutfits[i]).c_str(), i + 1);
         }
     }
@@ -7384,7 +7453,12 @@ void SetOutfitListOptions(OutfitDialog options) {
             if (FindInfantryOutfit(choice.spec)) family.family = choice.label;
         } else if (group != groups.end() &&
                    std::find(group->variants.begin(), group->variants.end(), choice.custom - 1) != group->variants.end()) {
-            const auto preferred = group->variants.front() + 1;
+            auto preferred = group->variants.front() + 1;
+            if (outfitList.appearance && options.player < kPlayerCount) {
+                const auto pinned = wardrobe.looks[options.player].custom;
+                if (pinned && std::find(group->variants.begin(), group->variants.end(), pinned - 1)
+                    != group->variants.end()) preferred = pinned;
+            }
             if (preferred != choice.custom) {
                 const auto replacement = std::find_if(choices.begin(), choices.end(),
                     [&](const auto& candidate) { return candidate.custom == preferred; });
@@ -7402,6 +7476,21 @@ void SetOutfitListOptions(OutfitDialog options) {
             continue;
         }
         options.choices.push_back(std::move(choice));
+    }
+    if (options.player >= kPlayerCount) {
+        outfitList.options = std::move(options);
+        return;
+    }
+    // Keep synthetic actions outside the catalog so they cannot enter a
+    // variant family, the equipment state or an ownership record.
+    OutfitChoice action{};
+    lstrcpynW(action.label, outfitList.appearance ? kMatchOutfit : kOutfitAppearance, ARRAYSIZE(action.label));
+    if (outfitList.appearance) {
+        options.choices.insert(options.choices.begin(), action);
+        outfitList.families.insert(outfitList.families.begin(), outfit_effects::FamilyRow{});
+    } else {
+        options.choices.push_back(action);
+        outfitList.families.emplace_back();
     }
     outfitList.options = std::move(options);
 }
@@ -7425,6 +7514,17 @@ GameArray<wchar_t> PickerOutfitText(int index) {
 
 bool IsEquippedPickerRow(void* window, int index) {
     const auto player = outfitList.options.player;
+    const auto& choice = outfitList.options.choices[index];
+    if (outfitList.appearance) {
+        const auto& look = wardrobe.looks[player];
+        if (const auto* family = PickerFamily(index)) {
+            if (family->variants.empty()) return !look.custom && SharedInfantrySpec(look.spec) == choice.spec;
+            return std::any_of(family->variants.begin(), family->variants.end(),
+                [&](std::size_t variant) { return look.custom == variant+1; });
+        }
+        return look.Same(choice);
+    }
+    if (!choice.Selected()) return false;
     if (const auto* family = PickerFamily(index)) {
         if (family->variants.empty()) {
             const auto& active = customOutfits[player];
@@ -7465,6 +7565,19 @@ void RefreshOutfitList(void* window, void* list, int selected = -1) {
     FocusListRow(list, selected);
     outfitList.refreshing = false;
     SelectEquipmentPickerRow(window, selected);
+}
+
+void SwitchOutfitListMode(void* window, bool appearance) {
+    auto* picker = Field<void*>(window, 0x540);
+    auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr;
+    if (!list) return;
+    outfitList.appearance = appearance;
+    SetOutfitListOptions(GetOutfitOptions(window, appearance));
+    outfitList.highlighted = -1;
+    SetText(Field<void*>(window, 0x520), appearance ? GameText(kOutfitAppearance) : GameText(kLabel));
+    const int last = static_cast<int>(outfitList.options.choices.size()) - 1;
+    RefreshOutfitList(window, list, appearance ? -1 : last);
+    Log(appearance ? "Outfit Appearance opened\r\n" : "Returned to FITS equipment\r\n");
 }
 
 void ReturnToModularSetting(void* window, void* list, int setting) {
@@ -7578,6 +7691,10 @@ void BackOutfitList(void* window) {
             RefreshOutfitList(window, list, selected);
             return;
         }
+    }
+    if (IsOutfitList(window) && outfitList.appearance) {
+        SwitchOutfitListMode(window, false);
+        return;
     }
     CloseOutfitList(window);
 }
@@ -7866,6 +7983,13 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
         } else {
             SetOutfitVisibility(icon, kCollapsed);
         }
+    } else if (!outfitList.appearance && !outfitList.options.choices[index].Selected()) {
+        const auto& look = wardrobe.looks[outfitList.options.player];
+        std::wstring text = std::wstring(kOutfitAppearance) + L"  \u203A  ";
+        text += look.Selected() ? ResolveGameText(look.label, label) : kMatchOutfit;
+        const auto length = static_cast<int>(text.size()+1);
+        SetText(label, {text.c_str(), length, length});
+        SetPickerItemIcon(outfitList.visibility, icon, kSettingsIconLayer, kSettingsIcon);
     } else {
         SetText(label, PickerOutfitText(index));
         SetCostumeIcon(icon);
@@ -7904,23 +8028,29 @@ void SelectEquipmentPickerRow(void* window, int index) {
     }
     if (modular_outfit::Row(index) >= 0) return;
     UpdateOutfitEffectsPanel(window, index);
-    if (outfitList.openFamily < 0 || index < 0 ||
-        static_cast<std::size_t>(index) >= outfitList.options.choices.size()) return;
+    if (index < 0 || static_cast<std::size_t>(index) >= outfitList.options.choices.size()) return;
     const auto& choice = outfitList.options.choices[index];
+    if (outfitList.appearance) {
+        const auto player = outfitList.options.player;
+        if (wardrobe.PreviewLook(player, choice)) QueueMenuPreview(player, EquippedSpec(player));
+    }
+    if (outfitList.openFamily < 0) return;
     modular_outfit::DiscoverForPicker(choice);
     const auto settings = modular_outfit::IsChoice(choice) && modular_outfit::Available() ? choice : OutfitChoice{};
     if (settings.custom != outfitList.modularFit.custom) {
         const bool updateRows = modular_outfit::OptionCount() || modular_outfit::OptionCount(settings);
         outfitList.modularFit = settings;
-        if (settings.custom) modular_outfit::Preview(settings);
-        else modular_outfit::EndPreview();
+        if (!outfitList.appearance) {
+            if (settings.custom) modular_outfit::Preview(settings);
+            else modular_outfit::EndPreview();
+        }
         if (updateRows) {
             auto* picker = Field<void*>(window, 0x540);
             if (auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr) {
                 RefreshOutfitList(window, list, index);
             }
         }
-    } else if (settings.custom) {
+    } else if (settings.custom && !outfitList.appearance) {
         modular_outfit::Preview(settings);
     }
 }
@@ -9032,12 +9162,13 @@ bool UpdateOutfitEffectsPanel(void* window, int index) {
     if (!valid) {
         return true;
     }
-    const auto* effects = OutfitEffects(choices[index]);
+    const bool cosmetic = outfitList.appearance || !choices[index].Selected();
+    const auto* effects = cosmetic ? nullptr : OutfitEffects(choices[index]);
     const bool changed = outfitList.highlighted != index;
     outfitList.highlighted = index;
     UpdateOutfitListModifierPrompt(window);
     SetOutfitComparison(window, OutfitModifiersEnabled(outfitList.options.player) ? effects : nullptr,
-                       &choices[index]);
+                        cosmetic ? nullptr : &choices[index]);
     auto* panel = Field<void*>(window, 0x558); // EquipInfoDetail_Ability
     auto* title = panel ? Field<void*>(panel, 0x3D0) : nullptr;
     auto* body = panel ? Field<void*>(panel, 0x3D8) : nullptr;
@@ -9053,7 +9184,30 @@ bool UpdateOutfitEffectsPanel(void* window, int index) {
         }
     }
     std::vector<InfoDescriptionRange> descriptions;
-    auto description = OutfitEffectText(choices[index], outfitList.options.player, body, &descriptions);
+    const auto player = outfitList.options.player;
+    auto portrait = choices[index];
+    std::wstring description;
+    if (cosmetic) {
+        auto equipped = ActiveFit(player);
+        if (!equipped.custom && !UsesModelOverride(equipped)) {
+            if (const auto* pending = PendingOutfit(window, player)) equipped = *pending;
+        }
+        const auto name = ResolveGameText(EquippedOutfitText(equipped).data, body);
+        if (!outfitList.appearance) {
+            portrait = wardrobe.looks[player];
+            description = L"Choose an unlocked outfit or variant to change your look.";
+        } else if (portrait.Selected()) {
+            description = L"Use this appearance even when you equip another outfit.";
+        } else {
+            description = L"Return to the equipped outfit's appearance.";
+        }
+        if (!portrait.Selected()) portrait = equipped;
+        description += L"\n\nStats, Materia and AP stay with the equipped FIT";
+        if (!name.empty()) description += L" (" + name + L")";
+        description += L".";
+    } else {
+        description = OutfitEffectText(choices[index], player, body, &descriptions);
+    }
     if (description.empty()) {
         description = L"No outfit effects.";
     }
@@ -9079,10 +9233,10 @@ bool UpdateOutfitEffectsPanel(void* window, int index) {
         });
         outfitList.displayedInfo = scrollText ? std::move(description) : std::wstring{};
     }
-    SetText(FindWidget(panel, "Txt_Title"), GameText(L"FITS Info"));
+    SetText(FindWidget(panel, "Txt_Title"), cosmetic ? GameText(kOutfitAppearance) : GameText(L"FITS Info"));
     SetOutfitVisibility(Field<void*>(panel, 0x3C8), kCollapsed);
     SetOutfitVisibility(FindWidget(panel, "BonusTitleBox"), kCollapsed);
-    SetOutfitPortrait(panel, choices[index]);
+    SetOutfitPortrait(panel, portrait);
     SetOutfitVisibility(panel, scrollText ? kChildrenHitTestVisible : kHitTestInvisible);
     SetOutfitOpacity(panel, 1.0f);
     return true;
@@ -9119,6 +9273,37 @@ bool ShowOutfitDetails(void* window, std::uint8_t player, const OutfitChoice& ch
         return true;
     }
     return false;
+}
+
+bool ConfirmOutfitAppearance(std::uint8_t player, const OutfitChoice& choice) {
+    if (IsMainMenuFitChangeLocked() || !CanWearLook(player, choice)) return false;
+    if (choice.Same(wardrobe.looks[player])) return true;
+    if (choice.Selected()) {
+        const auto appearance = LoadOutfitAppearance(choice);
+        if (!appearance.mesh) {
+            Log("Outfit appearance could not load. Keeping the previous look.\r\n");
+            return false;
+        }
+        if (auto* actor = TrackedWeakObject(fitActors[player][0].actor)) {
+            auto* body = Field<void*>(actor, 0x288);
+            auto* mesh = body ? Field<void*>(body, legacyRuntime ? 0x518 : 0x508) : nullptr;
+            if (mesh && Field<void*>(mesh, 0x88) != Field<void*>(appearance.mesh, 0x88)) {
+                Log("Outfit appearance has an incompatible skeleton.\r\n");
+                return false;
+            }
+        }
+    }
+    wardrobe.Confirm(player, choice);
+    validateLoadedLook[player] = false;
+    // Rebuild both actors using the current costume slot. The FIT, its
+    // progression and any native story costume remain equipped.
+    QueueMenuPreview(player, EquippedSpec(player));
+    fieldOutfitRebuildPending[player] = true;
+    const auto variant = ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(player);
+    ResolveNamedCall<void(*)(std::uint8_t, int), kNamedSetCostumeVariant>()(player, variant);
+    ResolveNamedCall<void(*)(std::uint8_t), kNamedRequestFieldUpdate>()(0);
+    Log(choice.Selected() ? "Confirmed outfit appearance\r\n" : "Matching equipped outfit\r\n");
+    return true;
 }
 
 void PressEquipmentPickerRow(void* window, int index) {
@@ -9190,6 +9375,14 @@ void PressEquipmentPickerRow(void* window, int index) {
         }
         const auto player = outfitList.options.player;
         const auto choice = outfitList.options.choices[index];
+        if (outfitList.appearance) {
+            if (ConfirmOutfitAppearance(player, choice)) SwitchOutfitListMode(window, false);
+            return;
+        }
+        if (!choice.Selected()) {
+            SwitchOutfitListMode(window, true);
+            return;
+        }
         if (UpdateOutfitEffectsPanel(window, index) || !ShowOutfitDetails(window, player, choice)) {
             modular_outfit::EndPreview();
             QueueOutfitChange(window, player, choice);
@@ -9215,7 +9408,7 @@ void SwitchOutfitMember(void* window, int member) {
     SetOutfitComparison(window, nullptr);
     ResolveNamedCall<void(*)(void*, int), kNamedSwitchPickerMember>()(window, member);
     *reinterpret_cast<int*>(static_cast<std::byte*>(window) + 0x7B4) = kAccessories;
-    SetOutfitListOptions(GetOutfitOptions(window));
+    SetOutfitListOptions(GetOutfitOptions(window, outfitList.appearance));
     outfitList.highlighted = -1;
     auto* picker = Field<void*>(window, 0x540);
     if (auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr) {
@@ -9233,6 +9426,10 @@ void* EquipmentKeyDown(void* window, void* reply, void* geometry, void* event) {
         const bool inList = IsOutfitList(window);
         const bool onCategory = Field<std::uint8_t>(window, 0x590) == 4 &&
             ResolveResolveWeakObject()(&outfitCategoryWindow) == window;
+        if (inList && outfitList.appearance) {
+            ResolveNamedCall<void(*)(void*), kNamedSetInputHandled>()(reply);
+            return reply;
+        }
         if (inList || onCategory) {
             const auto player = inList ? outfitList.options.player : SelectedPlayer(window);
             if (player < kPlayerCount && !Field<std::uint8_t>(event, 0xA)) {
@@ -9260,6 +9457,11 @@ void UpdateOutfitListModifierPrompt(void* window) {
     auto* category = Field<void*>(window, 0x538);
     auto* prompt = category ? Field<void*>(category, 0x3E8) : nullptr;
     if (!prompt) return;
+    if (outfitList.appearance) {
+        if (ResolveNamedCall<std::uint8_t(*)(void*), kNamedGetWidgetVisibility>()(prompt) != kCollapsed)
+            SetOutfitVisibility(prompt, kCollapsed);
+        return;
+    }
     if (ResolveNamedCall<std::uint8_t(*)(void*), kNamedGetWidgetVisibility>()(category) != kChildrenHitTestVisible) {
         SetOutfitVisibility(category, kChildrenHitTestVisible);
     }
@@ -9306,7 +9508,7 @@ void ShowOutfitPickerLayout(void* window, void* panel, void* picker, void* list,
 void ShowOutfitPicker(void* window, void* panel, void* picker, void* list) {
     ShowOutfitPickerLayout(window, panel, picker, list, outfitList.visibility, outfitList.opacity);
     UpdateOutfitListModifierPrompt(window);
-    SetText(Field<void*>(window, 0x520), GameText(kLabel));
+    SetText(Field<void*>(window, 0x520), outfitList.appearance ? GameText(kOutfitAppearance) : GameText(kLabel));
 }
 
 void EnterOutfitList(void* window) {
@@ -9686,7 +9888,7 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
     for (std::size_t i = 0; i < importedOutfits.size(); ++i) {
         const auto& outfit = importedOutfits[i];
         const auto& effects = importedEffects[i];
-        if (outfit.player != player || effects.hidden || !IsCustomOutfitUnlocked(i)) {
+        if (outfit.player != player || effects.hidden || !effects.equippable || !IsCustomOutfitUnlocked(i)) {
             continue;
         }
         if (beachwear && (!effects.beachwear || !BeachwearCostume(player, *effects.beachwear))) {

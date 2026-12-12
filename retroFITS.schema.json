@@ -146,6 +146,11 @@
             "description": "Hide this registration from the FITS picker and shops. False restores it.",
             "type": "boolean"
           },
+          "equippable": {
+            "description": "Include this unlocked outfit in FITS equipment and changing rooms. Without this flag it is available through Outfit Appearance only.",
+            "type": "boolean",
+            "default": false
+          },
           "family": {
             "description": "Shared picker label for variants of the same character. Omit to inherit or use null for a standalone outfit.",
             "type": ["string", "null"],

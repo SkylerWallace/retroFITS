@@ -9,6 +9,12 @@ Both files use [retroFITS.schema.json](../retroFITS.schema.json).
 retroFITS applies the bundled profile first, then the matching file in
 `.retroprofiles`.
 
+## Appearance or equipment
+
+Modded outfits appear in **FITS → Outfit Appearance** by default. Set `"equippable": true` on an outfit entry beside `match` or `registration` to include it in the FITS equipment list and changing rooms. Set the flag on each variant you want available as equipment. The appearance menu keeps all unlocked, visible variants. Vanilla outfits are unchanged.
+
+An omitted flag inherits the previous layer, or defaults to false. An external profile can set `false` to disable the author's opt-in. Portraits, stats and acquisition rules alone leave a mod cosmetic. Existing unlocks still apply. When a previously equipped mod becomes cosmetic, its appearance is retained if available and there is no separate override. The current equipment supplies all gameplay effects.
+
 ## Choose how to register the outfit
 
 - **DressCode** uses the cooked DressCode registration. retroFITS reads it automatically, including its preview image and description.
@@ -44,6 +50,7 @@ A dual-support profile can add FITS effects to Tifa's existing `Example Jacket` 
   "outfits": [
     {
       "match": { "character": "tifa", "name": "Example Jacket" },
+      "equippable": true,
       "description": "A jacket for magic-focused builds.",
       "rarity": 3,
       "stats": { "magic": { "percent": 10 }, "defense": { "percent": -5 } },
@@ -78,6 +85,7 @@ starting rarity, stat modifiers, Materia, AP upgrades, and shop price.
         "name": "Example Jacket",
         "mesh": "/ExampleJacket/Models/SK_Jacket.SK_Jacket"
       },
+      "equippable": true,
       "portraitPose": "Tifa-HandsOnHips-1.tsv",
       "description": "A lightweight jacket for magic-focused builds.",
       "rarity": 3,
@@ -473,7 +481,7 @@ upgrades to live effects is pending.
 
 ## Changing rooms and Beachwear
 
-Unlocked, visible modded outfits appear for their character in the vanilla
+Unlocked, visible modded outfits with `"equippable": true` appear in the vanilla
 changing room. Highlight a modded outfit to see its name and FITS Info.
 The Beachwear list during the Costa del Sol story shows modded outfits
 with a matching group for Cloud, Tifa, or Aerith.
@@ -501,7 +509,9 @@ Add a `modular` object to an outfit entry to choose which slots appear or give t
 
 The `modular.id` and option IDs identify saved selections in `retroFITS.ini`. Reuse these IDs across variants when they share the same choices. Keep material IDs stable when adding or reordering colors. A profile can use `"modular": null` to disable customization. The settings affect appearance and leave FIT ownership and equipment effects to the outfit's existing profile.
 
-Use Confirm on a setting to open its choices, move through the list to preview, and use Back to restore the committed value. retroFITS applies appearance settings to the gameplay model as its field outfit finishes loading. The optional `competingController` property identifies a Blueprint actor from the same outfit mount whose tick would otherwise reapply the original pack's appearance. Omit it for packs without their own wardrobe controller.
+Both **FITS** and **Outfit Appearance** use the same families, variants and modular settings. Confirm a Shown/Hidden row to toggle the part in place. Confirm a palette to open its choices, move through the list to preview, and use Back to restore the committed value. These settings apply to the visible model. An appearance override leaves the equipped FIT's progression, Materia and modifiers intact. **Match Equipped Outfit** clears the override for that character.
+
+retroFITS applies appearance settings to the gameplay model as its field outfit finishes loading. The optional `competingController` property identifies a Blueprint actor from the same outfit mount whose tick would otherwise reapply the original pack's appearance. Omit it for packs without their own wardrobe controller.
 
 Each mapping requires a supported native binding and the specified mesh slot. An unresolved binding disables modular controls for that game build.
 
