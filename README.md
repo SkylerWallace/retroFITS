@@ -4,7 +4,7 @@
 
 [![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SkylerWallace/retroFITS/releases/latest/download/D3DCompiler_43.dll)
 
-retroFITS adds outfit and weapon customization to FINAL FANTASY VII REBIRTH. Open **Materia & Equipment**, select a party member, and choose **FITS → Outfit Appearance** or **Weapon → Weapon Appearance** to browse unlocked looks.
+retroFITS adds outfit and weapon customization to FINAL FANTASY VII REBIRTH. Open **Materia & Equipment**, select a party member, and choose [**FITS → Outfit Appearance**](#outfit-appearance) or [**Weapon → Weapon Appearance**](#weapon-appearance) to browse unlocked looks.
 
 <img src="docs/screenshots/main-menu.png" alt="FITS in the Materia &amp; Equipment menu" width="640">
 
@@ -25,19 +25,31 @@ See the [installation and troubleshooting guide](docs/Install.txt) for updates, 
 
 ## Features
 
-On both Steam versions, retroFITS generates missing portraits for supported outfits at the title menu. It keeps included artwork and reuses cached portraits on later launches.
-
-Choose **FITS → Outfit Appearance** to wear an unlocked outfit or variant while keeping the equipped FIT's stats, Materia, passives and AP. Select the current outfit by name to keep that look through later equipment changes. **Match Equipped Outfit** follows whatever you equip next. In either list, confirm a Shown/Hidden row to toggle the part immediately. Color and material palettes open a submenu.
-
 **Modded outfits and weapons are appearance-only by default.** Add `"equippable": true` to an [outfit](docs/OutfitMetadata.md#appearance-or-equipment) or [weapon](docs/WeaponProfiles.md) entry in the author or player sidecar to add it to the equipment list. Existing unlock requirements still apply. Vanilla gear is unchanged.
 
-**Weapon Appearance** groups finishes into families. Each opted-in family has one equipment item with shared stats and skill choices. The item inherits the character's starter progression by default, including Buster Sword for Cloud. Authors can set attack, magic attack, the ability, skills and linked or single Materia slots.
+### Outfit Appearance
 
-Choose **Weapon Appearance** to preview and wear any owned weapon for that character, including vanilla weapons, without changing stats. **Match Equipped Weapon** restores the equipped model. See the [weapon profile guide](docs/WeaponProfiles.md) and the [skills, abilities and progression catalog](docs/WeaponCatalog.md).
+Choose **FITS → Outfit Appearance** to wear an unlocked outfit or variant while keeping the equipped FIT's stats, Materia, passives and AP. Select the current outfit by name to keep that look through later equipment changes. **Match Equipped Outfit** follows whatever you equip next.
+
+For modular outfits, confirm a **Shown** or **Hidden** row to toggle that part immediately. Color and material options open a palette. These controls work in both **FITS** and **Outfit Appearance**.
+
+<a href="docs/screenshots/modular-outfit.png"><img src="docs/screenshots/modular-outfit.png" alt="Tifa's Outfit Appearance menu with variants, visibility toggles and a color palette option beside the outfit preview" width="560"></a>
+
+### Weapon Appearance
+
+Choose **Weapon → Weapon Appearance** to preview unlocked looks, including vanilla weapons you own. Select a weapon family to browse its finishes. Your equipped weapon keeps its stats and skills. **Match Equipped Weapon** restores its original look.
+
+<a href="docs/screenshots/weapon-appearance.png"><img src="docs/screenshots/weapon-appearance.png" alt="Barret's Weapon Appearance menu with a red finish highlighted and a preview of his gun-arm" width="560"></a>
+
+If a profile makes a weapon family equippable, all its finishes share one item in the **Weapon** list. By default, its stats, skills and progression come from the character's starter weapon, such as Buster Sword for Cloud. Authors can set attack, magic attack, the ability, skills and linked or single Materia slots. See the [weapon profile guide](docs/WeaponProfiles.md) and the [skills, abilities and progression catalog](docs/WeaponCatalog.md).
+
+### FITS Info and unlocks
 
 Highlight a FIT to see its description, AP progression, and any stat changes, Materia, or passives in **FITS Info**. Scroll longer descriptions with the right stick, Page Up and Page Down, or the mouse wheel over the panel. The Attributes panel previews stat changes in the game's comparison colors. Use the **Enable Modifiers** or **Disable Modifiers** prompt while FITS is focused to control outfit effects for that character. Saving the game records each character's setting with that save.
 
 <img src="docs/screenshots/fits-menu.png" alt="The FITS outfit list and FITS Info panel" width="560">
+
+On both Steam versions, retroFITS generates missing portraits for supported outfits at the title menu. It keeps included artwork and reuses cached portraits on later launches.
 
 Some FITS unlock through chests, shops, or quests. Outfit mods without acquisition requirements are available immediately. The LOVELESS outfits unlock after the play. retroFITS includes portraits for Cloud, Barret, Tifa, Aerith and Yuffie. Red XIII and Cait Sith use their in-game artwork.
 
