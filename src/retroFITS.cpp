@@ -2258,10 +2258,6 @@ void* ResolveNamedCallAddress(const NamedNativeCall& common) {
     const auto verified104 = legacyRuntime && binding.expectedTarget104 != Binding::none
         ? At<std::uintptr_t>(binding.expectedTarget104) : 0;
     const auto accepted = verified104 && target != verified104 ? 0 : target;
-    char line[192]{};
-    std::snprintf(line, sizeof(line), "retroFITS native %s: %s\r\n", binding.name,
-                  accepted ? "resolved by name" : "using runtime address map");
-    Log(line);
     return accepted ? reinterpret_cast<void*>(accepted)
                     : verified104 ? reinterpret_cast<void*>(verified104) : At<void*>(binding.fallback());
 }
@@ -2532,7 +2528,6 @@ std::optional<OutfitChoice> modularMenuPreview;
 std::uint64_t fitMateriaLoadGeneration{};
 std::array<bool, kPlayerCount> fieldOutfitRebuildPending{};
 std::array<bool, kPlayerCount> boothOutfitRebuildPending{};
-std::array<std::uint32_t, kPlayerCount> fieldOutfitJobTrace{};
 
 bool IsMainMenuFitChangeLocked();
 
@@ -3073,9 +3068,6 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
                                 const std::lock_guard lock(nativeOutfitMountMutex);
                                 auto it = nativeOutfitMounts.find(key);
                                 if (it == nativeOutfitMounts.end()) {
-                                    Log("Inspecting a native End/Mods outfit: ");
-                                    Log(toc.u8string().c_str());
-                                    Log("\r\n");
                                     auto imported = PrepareInstalledPack(end / L"Mods" / L".retrocache",
                                                                          toc, plugin, target);
                                     std::vector<outfit_effects::Effects> effects;
@@ -3105,9 +3097,6 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
                                     auto pak = imported.tocPath;
                                     pak.replace_extension(L".pak");
                                     preparedPath = pak.generic_wstring();
-                                    Log("Native End/Mods mount uses prepared outfit: ");
-                                    Log(toc.u8string().c_str());
-                                    Log("\r\n");
                                 }
                             }
                         }
@@ -3327,7 +3316,6 @@ bool MountGeneratedPortraits(const std::filesystem::path& end) {
             if (custom_model_import::MountRebirth105(portraitPack, plugin)) {
                 mountedPortraitRoots.push_back(virtualRoot);
                 newlyMounted = true;
-                Log("Mounted a generated portrait pack\r\n");
             } else {
                 Log("Could not mount a generated portrait pack\r\n");
             }
@@ -3471,7 +3459,6 @@ void ReadOutfitPacks() {
         return;
     }
     read = true;
-    Log("Startup trace: outfit discovery entered\r\n");
     wchar_t executable[MAX_PATH]{};
     const auto length = GetModuleFileNameW(nullptr, executable, ARRAYSIZE(executable));
     if (!length || length >= ARRAYSIZE(executable)) {
@@ -3581,10 +3568,6 @@ void ReadOutfitPacks() {
         bool hasDresscodeOutfits = false;
         for (const auto& pack : packs) {
             try {
-                const auto tracePath = pack.u8string();
-                Log("Startup trace: preparing ");
-                Log(tracePath.c_str());
-                Log("\r\n");
                 auto mountedPack = pack;
                 if (stockFit) {
                     std::wstring key = plugin + L"-stock-1";
@@ -3649,24 +3632,16 @@ void ReadOutfitPacks() {
                 if (imported.outfits.empty() && packSkins.empty()) {
                     continue;
                 }
-                // Diagnostic: leave native plugin assets unloaded until equip.
+                // Leave native plugin assets unloaded until equip.
                 const bool alreadyAvailable = convertedPackMounted ||
                     (!privatePlugin && !imported.convertedMeshes && imported.tocPath == pack);
-                if (!alreadyAvailable) {
-                    const auto mountTrace = "Startup trace: mounting outfit pack at " +
-                        imported.tocPath.u8string() + "\r\n";
-                    Log(mountTrace.c_str());
-                }
                 if (!alreadyAvailable && !custom_model_import::MountRebirth105(imported, stockFit ? L"" : plugin)) {
-                    Log("Startup trace: mount failed\r\n");
+                    Log(("Could not mount outfit pack: " + pack.filename().u8string() + "\r\n").c_str());
                     continue;
                 }
-                Log("Startup trace: outfit pack ready\r\n");
                 RegisterOutfits(imported.outfits, effects, plugin);
                 RegisterWeaponSkins(packSkins, fs::path(plugin).u8string());
                 mounted.push_back(plugin);
-                Log(alreadyAvailable ? "Discovered an outfit pack in End/Mods without loading its assets\r\n" :
-                                       "Mounted an outfit pack from End/Mods\r\n");
                 break;
             } catch (const std::exception& failure) {
                 Log("Skipping an unreadable outfit pack. ");
@@ -4057,14 +4032,10 @@ void* LoadMenuObject(const wchar_t* name);
 custom_model_import::Appearance LoadOutfitAppearance(const OutfitChoice& choice) {
     if (choice.custom && choice.custom <= importedOutfits.size()) {
         const auto& outfit = importedOutfits[choice.custom - 1];
-        const auto& path = outfit.actorPath.empty() ? outfit.meshPath : outfit.actorPath;
-        const auto trace = "Equip trace: native appearance load begins: " + path + "\r\n";
-        Log(trace.c_str());
         const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
                                                               : mesh_compatibility::Target::Rebirth105;
         const auto appearance = custom_model_import::LoadAppearance(outfit, target);
-        Log(appearance.mesh ? "Equip trace: appearance load returned mesh\r\n" :
-                              "Equip trace: appearance load returned no mesh\r\n");
+        if (!appearance.mesh) Log(("Could not load outfit: " + outfit.AppearanceAsset() + "\r\n").c_str());
         return appearance;
     }
     if (choice.variant < 0) {
@@ -4126,20 +4097,7 @@ void FinalizeFieldWardrobe(std::uint8_t player);
 void TickFieldOutfitJob(void* job, void* manager) {
     auto* previous = std::exchange(currentFieldOutfitJob, job);
     const auto player = Field<std::uint8_t>(job, 8);
-    const auto stage = Field<std::uint8_t>(job, 0);
     const auto context = Field<std::uint8_t>(job, 9);
-    if (player < kPlayerCount && fieldOutfitRebuildPending[player] && stage < 32 &&
-        !(fieldOutfitJobTrace[player] & (1u << stage))) {
-        fieldOutfitJobTrace[player] |= 1u << stage;
-        char trace[192];
-        std::snprintf(trace, sizeof(trace),
-            "FIT field job: player=%u stage=%u context=%u kind=%u alias=%llx\r\n",
-            static_cast<unsigned>(player), static_cast<unsigned>(stage),
-            static_cast<unsigned>(context),
-            static_cast<unsigned>(Field<std::uint8_t>(job, 0xB)),
-            static_cast<unsigned long long>(Field<std::uint64_t>(job, 0x2C)));
-        Log(trace);
-    }
     ResolveNamedCall<void(*)(void*, void*), kNamedTickFieldOutfitJob>()(job, manager);
     currentFieldOutfitJob = previous;
     if (player < kPlayerCount && context == 0) {
@@ -4260,19 +4218,8 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
         player == modular_outfit::Player(*modularMenuPreview);
     const auto* custom = modularPreview ? &*modularMenuPreview : ModelOverrideForClass(type);
     if (!custom) {
-        auto* actor = recordActor(stock());
-        if (worldName == CostumeSpec("EndGame")) {
-            if (player < kPlayerCount) {
-                char trace[96];
-                std::snprintf(trace, sizeof(trace), "FIT trace: stock field spawn player=%u actor=%d\r\n",
-                              static_cast<unsigned>(player), actor != nullptr);
-                Log(trace);
-            }
-        }
-        return actor;
+        return recordActor(stock());
     }
-    Log(worldName == CostumeSpec("EndGame") ? "Equip trace: gameplay rebuild begins\r\n" :
-                                             "Equip trace: menu actor rebuild begins\r\n");
     const auto appearance = LoadOutfitAppearance(*custom);
     auto* defaults = Field<void*>(type, 0x118);
     auto* component = defaults ? Field<void*>(defaults, 0x288) : nullptr;
@@ -4288,16 +4235,12 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
     // its template as soon as the engine has copied it into the new instance.
     auto& templateMesh = *reinterpret_cast<void**>(static_cast<std::byte*>(component) + meshOffset);
     templateMesh = appearance.mesh;
-    Log("Equip trace: native spawn begins\r\n");
     auto* const actor = recordActor(stock());
     templateMesh = original;
-    Log("Equip trace: native spawn returned\r\n");
     if (actor && appearance.materialPack) {
-        Log("Equip trace: applying material pack\r\n");
         const auto setter = MaterialPackSetter();
         if (setter) setter(actor, appearance.materialPack);
         else if (!legacy) At<ObjectSetter>(Binding::setMaterialPackFallback)(actor, appearance.materialPack);
-        Log("Equip trace: material pack applied\r\n");
     }
     if (actor && player < kPlayerCount && modular_outfit::Available()) {
         modular_outfit::Discover(*custom, appearance.mesh);
@@ -4308,10 +4251,7 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
         tracked.custom = custom->custom;
         modular_outfit::ApplyToActor(actor, *custom, menu, true);
     }
-    if (worldName == CostumeSpec("EndGame")) {
-        Log(actor ? "FIT trace: field actor spawned with replacement mesh\r\n" :
-            "FIT trace: field actor spawn returned no actor\r\n");
-    }
+    if (!actor) Log("Could not spawn replacement outfit actor\r\n");
     return actor;
 }
 
@@ -4406,7 +4346,6 @@ void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& se
         return;
     }
     if (UsesModelOverride(selected)) {
-        Log("Equip trace: custom outfit confirmation\r\n");
         if ((selected.custom != custom.custom || selected.spec != custom.spec) &&
             StageChangingRoomOutfit(player, &selected)) {
             const auto equipped = EquippedSpec(player);
@@ -4414,11 +4353,8 @@ void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& se
             const auto variant = spec == equipped ? ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(player)
                 : ResolveNamedCall<int(*)(std::uint8_t, std::uint64_t), kNamedFindCostumeVariant>()(player, spec);
             QueueMenuPreview(player, spec);
-            Log("Equip trace: menu preview queued\r\n");
             fieldOutfitRebuildPending[player] = spec == equipped;
-            fieldOutfitJobTrace[player] = 0;
             ResolveNamedCall<void(*)(std::uint8_t, int), kNamedSetCostumeVariant>()(player, variant);
-            Log("Equip trace: native outfit setter returned\r\n");
             ResolveNamedCall<void(*)(std::uint8_t), kNamedRequestFieldUpdate>()(0);
             Log("Queued a custom outfit for the native character rebuild\r\n");
         }
@@ -4430,7 +4366,6 @@ void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& se
     }
     const auto previousVariant = ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(player);
     fieldOutfitRebuildPending[player] = UsesModelOverride(custom) && previousVariant == selected.variant;
-    fieldOutfitJobTrace[player] = 0;
     custom = {};
     if (!pendingOutfitWindow ||
         ResolveResolveWeakObject()(&pendingOutfitWindow) != window) {
@@ -4438,10 +4373,6 @@ void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& se
         ResolveSetWeakObject()(&pendingOutfitWindow, window);
     }
     ResolveNamedCall<void(*)(std::uint8_t, int), kNamedSetCostumeVariant>()(player, selected.variant);
-    char trace[128];
-    std::snprintf(trace, sizeof(trace), "FIT trace: stock outfit queued player=%u previous=%d requested=%d\r\n",
-                  static_cast<unsigned>(player), previousVariant, selected.variant);
-    Log(trace);
     pendingOutfits[player] = selected;
     ResolveNamedCall<void(*)(std::uint8_t), kNamedRequestFieldUpdate>()(0);
     QueueMenuPreview(player, selected.spec);
@@ -4802,6 +4733,7 @@ std::uint64_t equipmentOrbitWindow{};
 std::uint8_t orbitFlashPlayer = kNoPlayer;
 ULONGLONG orbitFlashStarted{};
 
+
 void SetupCategory(void* window, void* row, int index) {
     static std::uint64_t dimmedRow{};
     const auto setOpacity = ResolveNamedCall<void(*)(void*, float), kNamedSetRenderOpacity>();
@@ -4817,6 +4749,7 @@ void SetupCategory(void* window, void* row, int index) {
 
     ConfigureEquipmentLayout(window);
     ResolveSetWeakObject()(&equipmentOrbitWindow, window);
+
     if (index == kOutfits) {
         SetOutfitName(window, Field<void*>(row, 0x3C8));
         SetCostumeIcon(Field<void*>(row, 0x3D8));
@@ -9578,7 +9511,6 @@ void UpdateFieldAfterChangingRoom(std::uint8_t mode) {
     for (std::size_t player = 0; player < boothOutfitRebuildPending.size(); ++player) {
         if (std::exchange(boothOutfitRebuildPending[player], false)) {
             fieldOutfitRebuildPending[player] = true;
-            fieldOutfitJobTrace[player] = 0;
             Log("FITS handed a booth appearance change to the native field update\r\n");
         }
     }
@@ -9675,13 +9607,6 @@ FitStatValues FitPreviewDeltas(std::uint8_t player,
     for (std::size_t i = 0; i < deltas.size(); ++i) {
         deltas[i] = candidate[i] - baseline[i];
     }
-    char line[256]{};
-    std::snprintf(line, sizeof(line),
-        "FITS native stat preview player %u: ATK %+d MAT %+d DEF %+d MDF %+d STR %+d MAG %+d "
-        "VIT %+d SPR %+d LCK %+d SPD %+d HP %+d MP %+d\r\n",
-        static_cast<unsigned>(player), deltas[0], deltas[1], deltas[2], deltas[3], deltas[4],
-        deltas[5], deltas[6], deltas[7], deltas[8], deltas[9], deltas[10], deltas[11]);
-    Log(line);
     return deltas;
 }
 
@@ -9766,12 +9691,6 @@ void CollectFitAccessoryEffects(void* combined, const outfit_effects::Effects* f
             // Use the same find-or-add routine as the native equipment constructor.
             ResolveNamedCall<void(*)(void*, std::uint64_t), kNamedRegisterAccessorySource>()(combined, source);
             ResolveNamedCall<void(*)(void*, std::uint64_t, void*, bool), kNamedMergeAccessoryEffects>()(combined, source, accessor.data(), false);
-            if (auto* entries = ResolveNamedCall<void*(*)(void*, std::uint64_t), kNamedFindAccessorySource>()(combined, source)) {
-                char diagnostic[112]{};
-                std::snprintf(diagnostic, sizeof(diagnostic), "FITS accessory %s merged %d effect(s)\r\n",
-                    effect.accessory, Field<int>(entries, 8));
-                Log(diagnostic);
-            }
         }
     }
 }
@@ -9913,12 +9832,6 @@ void* CollectAbilitiesWithFitMateria(void* context, void* abilities) {
                     [](wchar_t ch) { return static_cast<char>(ch); });
                 const auto name = CostumeSpec(asciiId.c_str());
                 const auto level = (std::min)(entry.level, static_cast<int>(row->maxLevel));
-                char diagnostic[192]{};
-                std::snprintf(diagnostic, sizeof(diagnostic),
-                    "FITS materia dispatch: player=%u id=%s type=%u level=%d link=%d armor=%d mode=unlinked\r\n",
-                    static_cast<unsigned>(player), asciiId.c_str(), static_cast<unsigned>(row->type),
-                    level, entry.link, entry.armorVariant ? 1 : 0);
-                Log(diagnostic);
                 using Append = void(*)(void*, std::uint64_t, int, std::uint64_t, void*);
                 const auto append = ResolveNamedCall<Append, kNamedAppendMateriaAbility>();
                 append(context, name, level, 0, nullptr);
@@ -9967,6 +9880,7 @@ void RefreshFitMateria() {
             Field<std::uint8_t>(state, 0xC) != player)) {
             continue;
         }
+
         previous = {entries, accessoryFit, directFit, state, fitMateriaLoadGeneration};
         if (!refresh) {
             continue;
@@ -9978,15 +9892,6 @@ void RefreshFitMateria() {
         std::memcpy(request.data() + 0xC8, &state, sizeof(state));
         ResolveNamedCall<void(*)(void*), kNamedPreviewRecalculate>()(request.data());
         ResolveNamedCall<void(*)(void*), kNamedPreviewDestroyRequest>()(request.data());
-        if (changedDirectStats) {
-            char message[192]{};
-            std::snprintf(message, sizeof(message),
-                "FITS equipped stats player %u (%s): HP %d, STR %d, ATK %d, MAG %d, MAT %d\r\n",
-                static_cast<unsigned>(player), directFit ? "active" : "cleared",
-                Field<int>(state, 0x94), Field<int>(state, 0xAC), Field<int>(state, 0x9C),
-                Field<int>(state, 0xB0), Field<int>(state, 0xA0));
-            Log(message);
-        }
         if (auto* window = ResolveResolveWeakObject()(&equipmentWindow);
             window && SelectedPlayer(window) == player) {
             auto* status = Field<void*>(window, 0x4F0);
@@ -10614,11 +10519,14 @@ bool Install() {
     game = reinterpret_cast<std::byte*>(GetModuleHandleW(nullptr));
     const auto build = DetectRebirthBuild();
     if (build == RebirthBuild::Unsupported) {
-        Log("Unsupported Rebirth executable. Outfits is inactive.\r\n");
+        Log("Unsupported Rebirth executable. retroFITS is inactive.\r\n");
         return false;
     }
     if (build == RebirthBuild::Epic105) {
         Log("Rebirth Epic Games Store 1.005 detected.\r\n");
+    } else {
+        Log(build == RebirthBuild::Steam104 ? "Rebirth Steam 1.004 detected.\r\n" :
+                                              "Rebirth Steam 1.005 detected.\r\n");
     }
 
     const bool legacy = build == RebirthBuild::Steam104;
