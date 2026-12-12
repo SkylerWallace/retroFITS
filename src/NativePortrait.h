@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string_view>
 
 namespace native_portrait {
 
@@ -31,5 +32,6 @@ bool BlocksGameInput();
 bool ReadyToFinishBatch();
 void FinishBatch(Logger log);
 void* LoadTexture(const wchar_t* filename, std::size_t length, Dispatch dispatch, Logger log);
+void* LoadEmbeddedTexture(std::string_view png, Dispatch dispatch, Logger log);
 
 }

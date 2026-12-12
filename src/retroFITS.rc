@@ -1,6 +1,11 @@
 #include <winver.h>
 
 MESH_COMPATIBILITY_LICENSE RCDATA "MeshCompatibility.LICENSE"
+LOVELESS_CLOUD  RCDATA "src\\portraits\\loveless\\Cloud.png"
+LOVELESS_BARRET RCDATA "src\\portraits\\loveless\\Barret.png"
+LOVELESS_TIFA   RCDATA "src\\portraits\\loveless\\Tifa.png"
+LOVELESS_AERITH RCDATA "src\\portraits\\loveless\\Aerith.png"
+LOVELESS_YUFFIE RCDATA "src\\portraits\\loveless\\Yuffie.png"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 0,4,0,0

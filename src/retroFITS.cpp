@@ -11,6 +11,7 @@
 #include "OutfitEffects.h"
 #include "MateriaCatalog.h"
 #include "ShopOwnership.h"
+#include "UnrealCall.h"
 
 #include <cstdio>
 #include <cmath>
@@ -2479,12 +2480,12 @@ constexpr CostumeLabel kCostumeLabels[] = {
     {"PC0005_01_Yuffie_Moogle", GameText(L"$costume_change_0005_01"), 5, false, "Yuffie_02", L"$costume_change_0005_01_help", false, OutfitRequirement::StoryFlag, "stfStory2250_CORLM_Ch07_Parent"},
     {"PC0005_03_Yuffie_CostaClothing", GameText(L"Summer Orange"), 5, false, "Yuffie_03", L"$costume_change_0005_03_help", false, OutfitRequirement::StoryFlag, "stfStory2100_Ch06_Parent_End"},
     {"PC0007_00_CaitSith_Standard", GameText(L"$costume_change_0006_00"), 6, true, "CaitSith_01", L"$costume_change_0006_00_help", false},
-    {"PC0000_11_Cloud_Loveless", GameText(L"Alphreid"), 0, false, "", L"Cloud's costume for the wandering hero of LOVELESS.", true, OutfitRequirement::Loveless},
-    {"PC0001_04_Barret_Loveless", GameText(L"Dragon King Varvados"), 1, false, "", L"Barret's armored costume for the Dragon King in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
-    {"PC0002_10_Tifa_Loveless", GameText(L"Loveless Songstress"), 2, false, "", L"Tifa's stage costume for Rosa in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
-    {"PC0003_09_Aerith_Loveless", GameText(L"Loveless Songstress"), 3, false, "", L"Aerith's stage costume for Rosa in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
+    {"PC0000_11_Cloud_Loveless", GameText(L"Alphreid"), 0, false, "LOVELESS_CLOUD", L"Cloud's costume for the wandering hero of LOVELESS.", true, OutfitRequirement::Loveless},
+    {"PC0001_04_Barret_Loveless", GameText(L"Dragon King Varvados"), 1, false, "LOVELESS_BARRET", L"Barret's armored costume for the Dragon King in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
+    {"PC0002_10_Tifa_Loveless", GameText(L"Loveless Songstress"), 2, false, "LOVELESS_TIFA", L"Tifa's stage costume for Rosa in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
+    {"PC0003_09_Aerith_Loveless", GameText(L"Loveless Songstress"), 3, false, "LOVELESS_AERITH", L"Aerith's stage costume for Rosa in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
     {"PC0004_02_RedXIII_Loveless", GameText(L"$keyitem_LovelessClothes_RedXIII"), 4, false, "RedXIII_02", L"$keyitem_LovelessClothes_RedXIII_help", true, OutfitRequirement::Loveless},
-    {"PC0005_08_Yuffie_Loveless", GameText(L"Loveless Songstress"), 5, false, "", L"Yuffie's stage costume for Rosa in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
+    {"PC0005_08_Yuffie_Loveless", GameText(L"Loveless Songstress"), 5, false, "LOVELESS_YUFFIE", L"Yuffie's stage costume for Rosa in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
     {"PC0007_01_CaitSith_Loveless", GameText(L"$keyitem_LovelessClothes_CaitSith"), 6, false, "CaitSith_02", L"$keyitem_LovelessClothes_CaitSith_help", true, OutfitRequirement::Loveless},
     {"PC0005_04_Yuffie_WelcomeDance", GameText(L"$keyitem_WelcomeDance_Yuffie"), 5, false, "Yuffie_04", L"$keyitem_WelcomeDance_Yuffie_help", true, OutfitRequirement::KeyItem, "key_WelcomeDance_Yuffie"},
 };
@@ -2704,12 +2705,15 @@ std::wstring StockDigestName(const mod_containers::Sha256Digest& digest) {
     return name;
 }
 
-std::string_view StockResource(unsigned id) {
-    const auto resource = FindResourceW(retrofitsModule, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
+std::string_view ResourceBytes(HRSRC resource) {
     if (!resource) return {};
     const auto data = LoadResource(retrofitsModule, resource);
     const auto* bytes = static_cast<const char*>(LockResource(data));
     return bytes ? std::string_view(bytes, SizeofResource(retrofitsModule, resource)) : std::string_view{};
+}
+
+std::string_view StockResource(unsigned id) {
+    return ResourceBytes(FindResourceW(retrofitsModule, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10)));
 }
 
 unsigned FindLooseStockRecipe(const std::filesystem::path& toc) {
@@ -8220,6 +8224,10 @@ void SetFitShopPortrait(void* panel, std::size_t outfitIndex) {
     SetVisibility(billboard, kCollapsed);
 }
 
+bool IsEmbeddedPortrait(std::string_view name) {
+    return name.rfind("LOVELESS_", 0) == 0;
+}
+
 std::string OutfitPortraitPath(const OutfitChoice& choice) {
     if (choice.custom) {
         return CustomPortraitPath(choice.custom);
@@ -8231,8 +8239,32 @@ std::string OutfitPortraitPath(const OutfitChoice& choice) {
     if (!costume || !costume->portrait[0]) {
         return {};
     }
+    if (IsEmbeddedPortrait(costume->portrait)) return costume->portrait;
     const auto sprite = std::string("U_Com_ChangeClothes_") + costume->portrait + "_Sprite";
     return "/Game/Menu/Billboard/Common/" + sprite + "." + sprite;
+}
+
+void* LoadOutfitPortrait(const OutfitChoice& choice, const std::string& path) {
+    // Honor VanillaPortraits.json, even for LOVELESS. A missing override pack
+    // can still fall back to the PNG supplied by the DLL.
+    if (!IsEmbeddedPortrait(path)) {
+        auto* artwork = LoadOutfitArtwork(path);
+        if (artwork || choice.custom) return artwork;
+    }
+    const auto* costume = FindCostume(choice.spec);
+    if (!costume || !IsEmbeddedPortrait(costume->portrait) || !modular_outfit::Available()) return nullptr;
+
+    // A brush holds the texture while visible. Re-import it if Unreal collected it.
+    static std::array<std::uint64_t, std::size(kCostumeLabels)> textures{};
+    auto& handle = textures[costume - kCostumeLabels];
+    if (handle) {
+        if (auto* texture = TrackedWeakObject(handle)) return texture;
+    }
+    const auto png = ResourceBytes(FindResourceA(retrofitsModule, costume->portrait, MAKEINTRESOURCEA(10)));
+    auto* texture = native_portrait::LoadEmbeddedTexture(png, modular_outfit::ProcessEvent, Log);
+    if (texture) SetTrackedWeakObject(handle, texture);
+    else Log((std::string("Could not load embedded portrait: ") + costume->portrait + "\r\n").c_str());
+    return texture;
 }
 
 void SetOutfitPortrait(void* panel, const OutfitChoice& choice) {
@@ -8252,7 +8284,7 @@ void SetOutfitPortrait(void* panel, const OutfitChoice& choice) {
     }
     const auto asset = CostumeSpec(path.c_str());
     if (asset != outfitList.portraitAsset) {
-        auto* artwork = LoadOutfitArtwork(path);
+        auto* artwork = LoadOutfitPortrait(choice, path);
         const auto dimensions = OutfitArtworkSize(artwork);
         auto scale = outfitList.portraitScale;
         if (dimensions.width > 0 && dimensions.height > 0) {
@@ -8264,6 +8296,9 @@ void SetOutfitPortrait(void* panel, const OutfitChoice& choice) {
         SetWidgetScale(billboard, scale);
         if (SetBillboardTexture(billboard, artwork, dimensions)) {
             Log(("FITS Info assigned portrait texture: " + path + "\r\n").c_str());
+        } else if (IsEmbeddedPortrait(path)) {
+            SetOutfitVisibility(billboard, kCollapsed);
+            return;
         } else {
             SetBillboardImage(billboard, path.c_str());
             if (choice.custom) {
@@ -9270,9 +9305,13 @@ void SetupChangingRoomOutfit(void* menu, void* row, int index) {
     const auto portrait = OutfitPortraitPath(*choice);
     SetVisibility(billboard, portrait.empty() ? kCollapsed : kHitTestInvisible);
     if (!portrait.empty()) {
-        auto* image = LoadOutfitArtwork(portrait);
+        auto* image = LoadOutfitPortrait(*choice, portrait);
         const auto dimensions = OutfitArtworkSize(image);
         if (!SetBillboardTexture(billboard, image, dimensions)) {
+            if (IsEmbeddedPortrait(portrait)) {
+                SetVisibility(billboard, kCollapsed);
+                return;
+            }
             SetBillboardImage(billboard, portrait.c_str());
         }
         if (dimensions.width > 0 && dimensions.height > 0) {
