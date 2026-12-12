@@ -2694,6 +2694,7 @@ HINSTANCE retrofitsModule = nullptr;
 struct LooseStockAppearance {
     std::wstring plugin;
     std::filesystem::path profile;
+    std::vector<dresscode_catalog::Outfit> outfits;
 };
 std::vector<LooseStockAppearance> looseStockAppearances;
 
@@ -2749,6 +2750,85 @@ std::wstring LocalStockPlugin(const std::filesystem::path& folder) {
     return plugin;
 }
 
+std::vector<mod_containers::StockOutfit> ReadAutomaticStockOutfits(const std::filesystem::path& slot,
+                                                                 const std::wstring& plugin) {
+    namespace fs = std::filesystem;
+    for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
+        if (!fs::is_regular_file(slot / (plugin + extension))) return {};
+    }
+    const auto registration = slot / L"stock-outfits.tsv";
+    if (!fs::is_regular_file(registration) || fs::file_size(registration) > 64 * 1024) return {};
+    std::ifstream input(registration, std::ios::binary);
+    std::vector<mod_containers::StockOutfit> outfits;
+    const auto prefix = "/Game/RetroFITS/" + fs::path(plugin).u8string() + "/";
+    for (std::string line; std::getline(input, line);) {
+        if (line.size() <= 2 || line[0] < '0' || line[0] >= '0' + kPlayerCount ||
+            line[1] != '\t' || line.compare(2, prefix.size(), prefix) != 0) return {};
+        const auto player = static_cast<std::uint8_t>(line[0] - '0');
+        if (std::any_of(outfits.begin(), outfits.end(), [&](const auto& outfit) {
+                return outfit.player == player;
+            })) return {};
+        outfits.push_back({player, line.substr(2)});
+    }
+    return input.eof() ? outfits : std::vector<mod_containers::StockOutfit>{};
+}
+
+std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
+    const std::filesystem::path& mods, const std::wstring& plugin,
+    std::vector<dresscode_catalog::Outfit>& outfits, bool& recognized) {
+    namespace fs = std::filesystem;
+    auto data = toc;
+    data.replace_extension(L".ucas");
+    const auto revision = StockDigestName(mod_containers::Sha256(data)).substr(0, 24);
+    const auto slot = mods / L".retrocache" / (plugin + L"-1-" + revision);
+    auto registrations = ReadAutomaticStockOutfits(slot, plugin);
+    if (registrations.empty()) {
+        const auto staging = fs::path(slot.wstring() + L"-" + std::to_wstring(GetCurrentProcessId()) +
+                                      L"-" + std::to_wstring(GetTickCount64()));
+        fs::create_directories(staging);
+        const auto output = staging / L"output";
+        try {
+            registrations = custom_model_import::PrepareAutomaticStockFitRebirth105(toc, output, plugin, recognized);
+            if (!registrations.empty()) {
+                for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
+                    auto filename = toc.filename().replace_extension(extension);
+                    fs::rename(output / filename, output / (plugin + extension));
+                }
+                std::ofstream report(output / L"stock-outfits.tsv", std::ios::binary);
+                for (const auto& registration : registrations) {
+                    report << unsigned(registration.player) << '\t' << registration.mesh << '\n';
+                }
+                report.close();
+                if (!report) throw std::runtime_error("Could not write the automatic stock outfit registrations");
+                std::error_code moveError;
+                fs::rename(output, slot, moveError);
+                if (moveError && ReadAutomaticStockOutfits(slot, plugin).empty()) {
+                    throw std::filesystem::filesystem_error("Could not publish the automatic stock outfit", output,
+                                                            slot, moveError);
+                }
+            }
+            fs::remove_all(staging);
+        } catch (...) {
+            std::error_code ignored;
+            fs::remove_all(staging, ignored);
+            throw;
+        }
+    }
+    if (registrations.empty()) return {};
+    recognized = true;
+    auto label = toc.stem().u8string();
+    if (label.size() > 2 && label.compare(label.size() - 2, 2, "_P") == 0) label.resize(label.size() - 2);
+    std::replace(label.begin(), label.end(), '_', ' ');
+    for (auto& registration : registrations) {
+        dresscode_catalog::Outfit outfit{};
+        outfit.player = registration.player;
+        outfit.name = label;
+        outfit.meshPath = std::move(registration.mesh);
+        outfits.push_back(std::move(outfit));
+    }
+    return slot / (plugin + L".pak");
+}
+
 bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority,
                            const wchar_t* mountPoint, bool useIoStore) {
     namespace fs = std::filesystem;
@@ -2758,8 +2838,10 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     std::wstring plugin;
     fs::path author;
     std::wstring preparedPak;
+    std::vector<dresscode_catalog::Outfit> automaticOutfits;
     bool weaponReplacement = false;
     bool localStockReplacement = false;
+    bool automaticStockReplacement = false;
     try {
         std::wstring name(pak);
         std::replace(name.begin(), name.end(), L'\\', L'/');
@@ -2781,10 +2863,10 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                     const auto mods = end / L"Mods";
                     const auto outfitRecipes = mods / L".stockfits";
                     const auto weaponRecipes = mods / L".stockweapons";
+                    const auto sourceToc = mod_containers::Sha256(toc);
+                    const auto digest = StockDigestName(sourceToc);
                     fs::path diskRecipe;
                     if (fs::is_directory(outfitRecipes) || fs::is_directory(weaponRecipes)) {
-                        const auto sourceToc = mod_containers::Sha256(toc);
-                        const auto digest = StockDigestName(sourceToc);
                         const auto outfit = outfitRecipes / digest;
                         const auto weapon = weaponRecipes / digest;
                         if (fs::is_regular_file(weapon / L"stockfit.rfmap") &&
@@ -2863,28 +2945,39 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                         auto prepared = PrepareInstalledPack(cache, preparedToc, plugin).tocPath;
                         prepared.replace_extension(L".pak");
                         preparedPak = prepared.generic_wstring();
+                    } else if (useIoStore) {
+                        plugin = L"RetroFITS_Loose_" + digest.substr(0, 24);
+                        if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
+                                        [&](const auto& appearance) { return appearance.plugin == plugin; })) return true;
+                        const auto prepared = PrepareLooseStockOutfits(toc, mods, plugin, automaticOutfits,
+                                                                      automaticStockReplacement);
+                        preparedPak = prepared.generic_wstring();
                     }
                 }
             }
         }
     } catch (const std::exception& failure) {
-        Log("Loose stock FIT preparation failed: ");
+        Log(("Loose stock FIT preparation failed for " + fs::path(pak).filename().u8string() + ": ").c_str());
         Log(failure.what());
         Log("\r\n");
     }
     if (!preparedPak.empty() && mount(platform, preparedPak.c_str(), priority, mountPoint, useIoStore)) {
-        looseStockAppearances.push_back({std::move(plugin), std::move(author)});
-        Log(weaponReplacement ? "Mounted a recognized ~mods replacement as a standalone weapon skin\r\n"
-                              : "Mounted a recognized ~mods replacement as a standalone FIT\r\n");
+        looseStockAppearances.push_back({std::move(plugin), std::move(author), std::move(automaticOutfits)});
+        if (automaticStockReplacement) {
+            Log(("Imported loose stock outfit " + fs::path(pak).filename().u8string() + " as a separate FIT\r\n").c_str());
+        } else {
+            Log(weaponReplacement ? "Mounted a recognized ~mods replacement as a standalone weapon skin\r\n"
+                                  : "Mounted a recognized ~mods replacement as a standalone FIT\r\n");
+        }
         return true;
     }
     if (weaponReplacement) {
         Log("Skipped the original weapon replacement to preserve the stock weapon\r\n");
         return true;
     }
-    if (localStockReplacement) {
+    if (localStockReplacement || automaticStockReplacement) {
         const auto source = fs::path(pak).filename().u8string();
-        Log(("Skipped loose outfit " + source + " because its local recipe could not be mounted\r\n").c_str());
+        Log(("Skipped loose outfit " + source + " because its standalone FIT could not be mounted\r\n").c_str());
         return true;
     }
     return mount(platform, pak, priority, mountPoint, useIoStore);
@@ -3444,7 +3537,7 @@ void ReadOutfitPacks() {
     std::vector<std::wstring> mounted;
     for (const auto& loose : looseStockAppearances) {
         const auto& plugin = loose.plugin;
-        std::vector<dresscode_catalog::Outfit> outfits;
+        auto outfits = loose.outfits;
         auto effects = outfit_effects::Load(loose.profile, profiles / (plugin + L".json"), outfits, Log);
         const auto skins = outfit_effects::LoadWeaponSkins(loose.profile, Log);
         if (!outfits.empty() || !skins.empty()) {

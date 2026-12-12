@@ -252,6 +252,12 @@ void PrepareStockFitRebirth105(const std::filesystem::path& tocPath,
     mod_containers::PrepareStockFit(tocPath, recipe, outputDirectory, Decode);
 }
 
+std::vector<mod_containers::StockOutfit> PrepareAutomaticStockFitRebirth105(
+    const std::filesystem::path& tocPath, const std::filesystem::path& outputDirectory,
+    std::wstring_view plugin, bool& recognized) {
+    return mod_containers::PrepareAutomaticStockFit(tocPath, outputDirectory, plugin, Decode, recognized);
+}
+
 bool PackageSystemReadyRebirth105() {
     return originalMountPak105 && ResolveOodleDecoder() && *Native<void**>(Binding::skeletalMeshClassPointer) &&
            *Native<void**>(Binding::pluginManagerReady) && FindPakPlatformFile();

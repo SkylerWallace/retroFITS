@@ -16,6 +16,9 @@
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_set>
+
+extern "C" std::uint64_t retrofits_cityhash64(const std::uint8_t*, std::size_t);
 
 namespace mod_containers {
 namespace {
@@ -158,6 +161,8 @@ struct Container {
         result.reserve(wanted);
         while (result.size() < wanted) {
             const auto block = GetBlock(index++);
+            Require(block.rawSize >= std::min(blockSize, wanted - result.size()),
+                    "Incomplete IoStore chunk block");
             auto raw = ReadAt(data, block.offset, block.compressedSize);
             if (block.method) {
                 Bytes decoded(block.rawSize);
@@ -447,6 +452,349 @@ bool ApplyRigRepair(const RigRepair& repair, Bytes& data) {
     return true;
 }
 
+constexpr std::size_t kZenSummarySize = 64;
+constexpr std::size_t kZenExportSize = 72;
+constexpr std::uint64_t kNullObject = UINT64_MAX;
+constexpr std::uint64_t kObjectIndexMask = (1ULL << 62) - 1;
+constexpr std::wstring_view kGameRoot = L"/Game/";
+
+std::wstring FoldName(std::wstring_view name) {
+    if (name.empty()) return {};
+    const auto length = static_cast<int>(name.size());
+    std::wstring lower(name);
+    Require(LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, name.data(), length,
+                         lower.data(), length, nullptr, nullptr, 0) == length,
+            "Could not normalize an IoStore name");
+    return lower;
+}
+
+std::uint64_t PackageId(std::wstring_view name) {
+    const auto lower = FoldName(name);
+    return retrofits_cityhash64(reinterpret_cast<const std::uint8_t*>(lower.data()),
+                               lower.size() * sizeof(wchar_t));
+}
+
+std::uint64_t PublicExportId(const std::wstring& sourceName, const std::wstring& exportPath) {
+    return (2ULL << 62) | (PackageId(sourceName + L"/" + exportPath) & kObjectIndexMask);
+}
+
+void Append(Bytes& bytes, std::uint64_t value, std::size_t width) {
+    const auto offset = bytes.size();
+    bytes.resize(offset + width);
+    Write(bytes, offset, width, value);
+}
+
+struct ZenPackage {
+    struct NameEntry { std::size_t offset, size; std::uint64_t header; };
+    std::vector<std::wstring> names;
+    std::vector<NameEntry> nameEntries;
+    std::size_t hashes{}, imports{}, exports{}, bundles{}, graph{}, end{};
+
+    explicit ZenPackage(const Bytes& data) {
+        const auto start = static_cast<std::size_t>(Read(data, 24, 4));
+        const auto nameBytes = static_cast<std::size_t>(Read(data, 28, 4));
+        hashes = static_cast<std::size_t>(Read(data, 32, 4));
+        const auto hashBytes = static_cast<std::size_t>(Read(data, 36, 4));
+        imports = static_cast<std::size_t>(Read(data, 40, 4));
+        exports = static_cast<std::size_t>(Read(data, 44, 4));
+        bundles = static_cast<std::size_t>(Read(data, 48, 4));
+        graph = static_cast<std::size_t>(Read(data, 52, 4));
+        end = graph + static_cast<std::size_t>(Read(data, 56, 4));
+        Require(start == kZenSummarySize && hashes >= start && nameBytes <= hashes - start &&
+                imports >= hashes && hashBytes >= 8 && hashBytes % 8 == 0 &&
+                hashBytes == imports - hashes && imports <= exports && (exports - imports) % 8 == 0 &&
+                exports <= bundles && (bundles - exports) % kZenExportSize == 0 &&
+                bundles <= graph && graph <= data.size() && end <= data.size(),
+                "Invalid Zen package layout");
+        const auto nameEnd = start + nameBytes;
+        auto pos = start;
+        for (std::size_t i = 1; i < hashBytes / 8; ++i) {
+            Require(pos <= nameEnd && nameEnd - pos >= 2, "Truncated Zen name table");
+            const auto field = Read(data, pos, 2, true);
+            pos += 2;
+            const bool wide = (field & 0x8000) != 0;
+            const auto count = static_cast<std::size_t>(field & 0x7fff);
+            if (wide) pos += pos % 2;
+            const std::size_t width = wide ? 2 : 1;
+            Require(pos <= nameEnd && count <= (nameEnd - pos) / width, "Truncated Zen name");
+            nameEntries.push_back({pos, count * width, field});
+            if (wide) {
+                std::wstring name(count, L'\0');
+                std::memcpy(name.data(), data.data() + pos, count * width);
+                names.push_back(std::move(name));
+            } else {
+                const auto* text = reinterpret_cast<const char*>(data.data() + pos);
+                const auto length = static_cast<int>(count);
+                const auto needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, length, nullptr, 0);
+                Require(!length || needed, "Invalid UTF-8 in a Zen name");
+                std::wstring name(needed, L'\0');
+                if (needed) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, length, name.data(), needed);
+                names.push_back(std::move(name));
+            }
+            pos += count * width;
+        }
+        Require(pos == nameEnd, "Unexpected data after Zen name table");
+    }
+
+    std::wstring Name(std::uint64_t value) const {
+        const auto index = static_cast<std::size_t>(value & 0x3fffffff);
+        Require(index < names.size(), "Zen name index out of range");
+        const auto number = value >> 32;
+        return number ? names[index] + L"_" + std::to_wstring(number - 1) : names[index];
+    }
+
+    std::wstring ExportPath(const Bytes& data, std::size_t entry) const {
+        auto path = Name(Read(data, entry + 16, 8));
+        auto outer = Read(data, entry + 24, 8);
+        for (std::size_t depth = 0; (outer >> 62) == 0; ++depth) {
+            const auto count = (bundles - exports) / kZenExportSize;
+            Require(outer < count && depth < count, "Invalid Zen export outer chain");
+            const auto parent = exports + static_cast<std::size_t>(outer) * kZenExportSize;
+            path = Name(Read(data, parent + 16, 8)) + L"/" + path;
+            outer = Read(data, parent + 24, 8);
+        }
+        return path;
+    }
+};
+
+struct StockPackage {
+    std::wstring renamed;
+    std::size_t index, originalSize, exportCount, bundleCount;
+    std::size_t rewrittenSize{};
+};
+
+using IdMap = std::map<std::uint64_t, std::uint64_t>;
+using PackagePaths = std::map<std::wstring, std::wstring>;
+
+constexpr std::size_t kMaxStockMetadata = 8 * 1024 * 1024;
+
+Bytes ReadZenHeader(Container& source, const Chunk& chunk, Decompress decode) {
+    const auto summary = source.ReadChunk(chunk, decode, kZenSummarySize);
+    const auto length = Read(summary, 52, 4) + Read(summary, 56, 4);
+    Require(length >= kZenSummarySize && length <= kMaxStockMetadata && length <= chunk.length,
+            "Invalid stock outfit Zen header size");
+    return source.ReadChunk(chunk, decode, static_cast<std::size_t>(length));
+}
+
+void RemapId(Bytes& data, std::size_t pos, const IdMap& ids) {
+    const auto found = ids.find(Read(data, pos, 8));
+    if (found != ids.end()) Write(data, pos, 8, found->second);
+}
+
+std::wstring RelocateName(std::wstring_view name, const PackagePaths& paths) {
+    if (name.empty() || name.front() != L'/') return std::wstring(name);
+    const auto dot = name.find(L'.', name.rfind(L'/'));
+    const auto match = paths.find(FoldName(name.substr(0, dot)));
+    if (match == paths.end()) return std::wstring(name);
+    return dot == name.npos ? match->second : match->second + std::wstring(name.substr(dot));
+}
+
+Bytes RewriteZenPackage(const Bytes& data, const ZenPackage& zen, const PackagePaths& paths,
+                        const std::wstring& nameRoot, const IdMap& packages, const IdMap& objects) {
+    auto names = zen.names;
+    for (auto& name : names) name = RelocateName(name, paths);
+    // The summary may carry an FName number. Preserve that number and
+    // relocate the raw name as well as the fully resolved path.
+    for (const auto pos : {0u, 8u}) {
+        const auto value = Read(data, pos, 8);
+        const auto index = static_cast<std::size_t>(value & 0x3fffffff);
+        if (value >> 32 && paths.count(FoldName(zen.Name(value)))) {
+            const auto& original = zen.names[index];
+            Require(FoldName(original).compare(0, kGameRoot.size(), L"/game/") == 0,
+                    "Unexpected numbered package name");
+            names[index] = nameRoot + original.substr(kGameRoot.size());
+        }
+    }
+    Bytes output(data.begin(), data.begin() + kZenSummarySize);
+    Bytes hashes;
+    Append(hashes, Read(data, zen.hashes, 8), 8);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const auto& name = names[i];
+        if (name == zen.names[i]) {
+            const auto& entry = zen.nameEntries[i];
+            const auto offset = output.size();
+            output.resize(offset + 2);
+            Write(output, offset, 2, entry.header, true);
+            if ((entry.header & 0x8000) && output.size() % 2) output.push_back(0);
+            output.insert(output.end(), data.begin() + entry.offset, data.begin() + entry.offset + entry.size);
+            Append(hashes, Read(data, zen.hashes + (i + 1) * 8, 8), 8);
+            continue;
+        }
+        const bool wide = std::any_of(name.begin(), name.end(), [](wchar_t ch) { return ch > 127; });
+        Require(name.size() <= 0x7fff, "Relocated Zen name is too long");
+        const auto header = output.size();
+        const auto width = wide ? sizeof(wchar_t) : 1;
+        output.resize(header + 2);
+        Write(output, header, 2, name.size() | (wide ? 0x8000 : 0), true);
+        if (wide && output.size() % 2) output.push_back(0);
+        for (const auto ch : name) Append(output, ch, width);
+        const auto lower = FoldName(name);
+        if (wide) {
+            Append(hashes, retrofits_cityhash64(reinterpret_cast<const std::uint8_t*>(lower.data()),
+                                               lower.size() * width), 8);
+        } else {
+            Bytes narrow;
+            for (const auto ch : lower) narrow.push_back(static_cast<std::uint8_t>(ch));
+            Append(hashes, retrofits_cityhash64(narrow.data(), narrow.size()), 8);
+        }
+    }
+    Write(output, 28, 4, output.size() - kZenSummarySize);
+    output.resize((output.size() + 7) & ~std::size_t{7});
+    Write(output, 32, 4, output.size());
+    output.insert(output.end(), hashes.begin(), hashes.end());
+    const auto importStart = output.size();
+    for (const auto pos : {40u, 44u, 48u, 52u}) {
+        Write(output, pos, 4, Read(data, pos, 4) - zen.imports + importStart);
+    }
+    output.insert(output.end(), data.begin() + zen.imports, data.end());
+    const auto moved = [&](std::size_t pos) { return pos - zen.imports + importStart; };
+    for (auto pos = zen.imports; pos < zen.exports; pos += 8) RemapId(output, moved(pos), objects);
+    for (auto pos = zen.exports; pos < zen.bundles; pos += kZenExportSize) {
+        for (const auto field : {24u, 32u, 40u, 48u, 56u}) RemapId(output, moved(pos + field), objects);
+    }
+    if (zen.end != zen.graph) {
+        Require(zen.end - zen.graph >= 4, "Truncated Zen dependency graph");
+        auto pos = zen.graph + 4;
+        const auto count = Read(data, zen.graph, 4);
+        for (std::size_t i = 0; i < count; ++i) {
+            Require(pos <= zen.end && zen.end - pos >= 12, "Invalid Zen dependency graph");
+            RemapId(output, moved(pos), packages);
+            const auto arcs = Read(data, pos + 8, 4);
+            pos += 12;
+            Require(arcs <= (zen.end - pos) / 8, "Invalid Zen dependency arcs");
+            for (std::size_t j = 0; j < arcs; ++j, pos += 8) {
+                if (Read(data, pos, 4) == 0xffffffffu) Write(output, moved(pos), 4, 0);
+            }
+        }
+    }
+    return output;
+}
+
+int StockBodyCharacter(std::wstring_view path) {
+    constexpr std::wstring_view root = L"/game/character/player/";
+    if (path.substr(0, root.size()) != root) return -1;
+    path.remove_prefix(root.size());
+    const auto model = path.find(L"/model/");
+    if (model == path.npos) return -1;
+    const auto leaf = path.substr(model + 7);
+    if (leaf.size() != 9 || leaf.substr(0, 5) != L"pc000" || leaf[6] != L'_' ||
+        leaf[7] < L'0' || leaf[7] > L'9' || leaf[8] < L'0' || leaf[8] > L'9' ||
+        path.substr(0, leaf.size()) != leaf || path[leaf.size()] != L'_') return -1;
+    if (leaf[5] >= L'0' && leaf[5] <= L'5') return leaf[5] - L'0';
+    return leaf[5] == L'7' ? 6 : -1;
+}
+
+bool HasEmptyLoosePak(const Path& input) {
+    auto path = input;
+    path.replace_extension(L".pak");
+    const auto size = std::filesystem::file_size(path);
+    if (size < 240 || size > 4096) return false;
+    std::ifstream stream(path, std::ios::binary);
+    const auto data = ReadAt(stream, 0, static_cast<std::size_t>(size));
+    const auto footer = data.size() - 204;
+    const auto index = static_cast<std::size_t>(Read(data, footer + 8, 8));
+    const auto length = static_cast<std::size_t>(Read(data, footer + 16, 8));
+    if (data[footer - 1] || Read(data, footer, 4) != 0x5a6f12e1 || Read(data, footer + 4, 4) != 11 ||
+        index > footer || length > footer - index || length < 8) return false;
+    const auto mountSize = Read(data, index, 4);
+    return mountSize && mountSize <= length - 8 &&
+           Read(data, index + 4 + static_cast<std::size_t>(mountSize), 4) == 0;
+}
+
+std::string Utf8(std::wstring_view name) {
+    const auto length = static_cast<int>(name.size());
+    const auto count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name.data(), length,
+                                           nullptr, 0, nullptr, nullptr);
+    Require(count > 0, "Invalid UTF-16 in an IoStore path");
+    std::string result(count, '\0');
+    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name.data(), length,
+                        result.data(), count, nullptr, nullptr);
+    return result;
+}
+
+Bytes BuildStockDirectory(const std::vector<std::pair<std::wstring, std::size_t>>& paths) {
+    constexpr auto end = UINT32_MAX;
+    std::vector<std::string> strings;
+    std::map<std::wstring, std::uint32_t> names;
+    std::vector<std::array<std::uint32_t, 4>> directories{{end, end, end, end}};
+    std::vector<std::array<std::uint32_t, 3>> files;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> children;
+    auto insertName = [&](std::wstring name) {
+        const auto [item, inserted] = names.emplace(std::move(name), static_cast<std::uint32_t>(strings.size()));
+        if (inserted) strings.push_back(Utf8(item->first));
+        return item->second;
+    };
+    for (const auto& [path, chunk] : paths) {
+        std::uint32_t parent = 0;
+        std::size_t start = 0;
+        for (auto slash = path.find(L'/'); slash != path.npos; slash = path.find(L'/', start)) {
+            const auto name = insertName(path.substr(start, slash - start));
+            const auto [item, inserted] = children.emplace(std::make_pair(parent, name),
+                                                           static_cast<std::uint32_t>(directories.size()));
+            if (inserted) {
+                directories.push_back({name, end, directories[parent][1], end});
+                directories[parent][1] = item->second;
+            }
+            parent = item->second;
+            start = slash + 1;
+        }
+        const auto file = insertName(path.substr(start));
+        files.push_back({file, directories[parent][3], static_cast<std::uint32_t>(chunk)});
+        directories[parent][3] = static_cast<std::uint32_t>(files.size() - 1);
+    }
+    Bytes output;
+    const auto string = [&](std::string_view value) {
+        Append(output, value.size() + 1, 4);
+        output.insert(output.end(), value.begin(), value.end());
+        output.push_back(0);
+    };
+    string("../../../End/Content/");
+    Append(output, directories.size(), 4);
+    for (const auto& dir : directories) for (const auto field : dir) Append(output, field, 4);
+    Append(output, files.size(), 4);
+    for (const auto& file : files) for (const auto field : file) Append(output, field, 4);
+    Append(output, strings.size(), 4);
+    for (const auto& entry : strings) string(entry);
+    return output;
+}
+
+void RemapStockStore(Bytes& store, const std::map<std::uint64_t, StockPackage>& byId,
+                     const IdMap& ids, std::uint64_t containerId) {
+    const auto count = static_cast<std::size_t>(Read(store, 32, 4));
+    Require(count == byId.size() && Read(store, 8, 4) == count, "Unsupported stock outfit package store");
+    const auto start = 40 + 8 * count;
+    const auto size = Read(store, start - 4, 4);
+    Require(start <= store.size() && size <= store.size() - start && count <= size / 32,
+            "Truncated stock outfit package store");
+    std::unordered_set<std::uint64_t> seen;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto idOffset = 36 + i * 8;
+        const auto id = Read(store, idOffset, 8);
+        const auto entry = start + i * 32;
+        const auto package = byId.find(id);
+        Require(package != byId.end() && seen.insert(id).second, "Unknown stock outfit package store entry");
+        const auto length = Read(store, entry, 8);
+        const auto& info = package->second;
+        Require((length & kObjectIndexMask) == info.originalSize &&
+                Read(store, entry + 8, 4) == info.exportCount &&
+                Read(store, entry + 12, 4) == info.bundleCount,
+                "Stock outfit package store and export bundles disagree");
+        RemapId(store, idOffset, ids);
+        Write(store, entry, 8, (length & ~kObjectIndexMask) | info.rewrittenSize);
+        const auto entries = Read(store, entry + 24, 4);
+        const auto imports = entry + 24 + Read(store, entry + 28, 4);
+        if (!entries) continue;
+        Require(imports >= start + count * 32 && imports <= start + size &&
+                entries <= (start + size - imports) / 8, "Invalid stock outfit package imports");
+        for (std::size_t j = 0; j < entries; ++j) {
+            const auto pos = static_cast<std::size_t>(imports + j * 8);
+            Require(Read(store, pos, 8) != id, "Stock outfit package imports itself");
+            RemapId(store, pos, ids);
+        }
+    }
+    Write(store, 0, 8, containerId);
+}
+
 } // namespace
 
 Sha256Digest Sha256(const Path& path) {
@@ -512,6 +860,179 @@ void PrepareStockFit(const Path& tocPath, const Path& recipe, const Path& output
     }
     Require(pos == bytes.size(), "Unexpected trailing stock FIT data");
     WriteCopy(source, tocPath, output, modified, &header, &directory, &pak);
+}
+
+std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Path& output,
+    std::wstring_view plugin, Decompress decode, bool& recognized) {
+    recognized = false;
+    if (!HasEmptyLoosePak(tocPath)) return {};
+    Container source(tocPath);
+    const auto nameRoot = L"/Game/RetroFITS/" + std::wstring(plugin) + L"/";
+    constexpr std::size_t maxAsset = 256 * 1024 * 1024;
+    std::map<std::uint64_t, StockPackage> byId;
+    std::array<std::wstring, 7> bodies;
+    std::array<bool, 7> usesDefaultSlot{};
+    PackagePaths paths;
+    IdMap ids, objects;
+    std::unordered_set<std::uint64_t> targetIds;
+    // Find playable body replacements before applying the stricter rewrite
+    // rules, so related texture and weapon packs can still mount normally.
+    for (std::size_t i = 0; i < source.chunkCount; ++i) {
+        const auto chunk = source.GetChunk(i);
+        if (chunk.type != kExportBundle) continue;
+        const auto data = ReadZenHeader(source, chunk, decode);
+        const ZenPackage zen(data);
+        const auto name = zen.Name(Read(data, 0, 8));
+        const auto lower = FoldName(name);
+        const auto character = StockBodyCharacter(lower);
+        if (character >= 0 && HasExportClass(data, kSkeletalMesh)) {
+            const auto leaf = name.substr(name.rfind(L'/') + 1);
+            for (auto entry = zen.exports; entry < zen.bundles; entry += kZenExportSize) {
+                if (Read(data, entry + 32, 8) != kSkeletalMesh ||
+                    zen.Name(Read(data, entry + 16, 8)) != leaf ||
+                    Read(data, entry + 24, 8) != kNullObject) continue;
+                recognized = true;
+                const bool standard = leaf.compare(leaf.size() - 3, 3, L"_00") == 0;
+                auto& current = bodies[character];
+                if (!usesDefaultSlot[character] && (standard || current.empty() || name < current)) {
+                    current = name;
+                    usesDefaultSlot[character] = standard;
+                }
+                break;
+            }
+        }
+    }
+    if (!recognized) return {};
+    // Build both ID maps before editing any package so imports between
+    // this container's packages move together.
+    for (std::size_t i = 0; i < source.chunkCount; ++i) {
+        const auto chunk = source.GetChunk(i);
+        if (chunk.type != kExportBundle) continue;
+        const auto data = ReadZenHeader(source, chunk, decode);
+        const ZenPackage zen(data);
+        const auto name = zen.Name(Read(data, 0, 8));
+        const auto lower = FoldName(name);
+        Require(lower.compare(0, kGameRoot.size(), L"/game/") == 0 &&
+                lower.find_first_of(L"\\:\t\r\n") == lower.npos && lower.find(L"//") == lower.npos &&
+                lower.find(L"/../") == lower.npos && lower.find(L"/./") == lower.npos &&
+                PackageId(name) == chunk.id, "Unsupported package path in a loose IoStore mod");
+        auto renamed = nameRoot + name.substr(kGameRoot.size());
+        auto renamedId = PackageId(renamed);
+        const auto exports = (zen.bundles - zen.exports) / kZenExportSize;
+        const auto slots = (zen.graph - zen.bundles) / 8;
+        Require((zen.graph - zen.bundles) % 8 == 0 && exports && slots > 2 * exports,
+                "Invalid stock outfit export bundle table");
+        const auto bundles = slots - exports * 2;
+        std::vector<bool> covered(2 * exports);
+        for (std::size_t j = 0; j < bundles; ++j) {
+            const auto bundle = zen.bundles + j * 8;
+            const auto start = Read(data, bundle, 4);
+            const auto length = Read(data, bundle + 4, 4);
+            Require(start <= covered.size() && length <= covered.size() - start,
+                    "Invalid stock outfit export bundle bounds");
+            for (auto k = start; k < start + length; ++k) {
+                Require(!covered[k], "Overlapping stock outfit export bundles");
+                covered[k] = true;
+            }
+        }
+        Require(std::all_of(covered.begin(), covered.end(), [](bool value) { return value; }),
+                "Incomplete stock outfit export bundle table");
+        std::fill(covered.begin(), covered.end(), false);
+        for (std::size_t j = 0; j < covered.size(); ++j) {
+            const auto entry = zen.bundles + (bundles + j) * 8;
+            const auto index = Read(data, entry, 4);
+            const auto command = Read(data, entry + 4, 4);
+            Require(index < exports && command < 2 && !covered[index * 2 + command],
+                    "Invalid stock outfit export bundle entry");
+            covered[index * 2 + command] = true;
+        }
+        Require(ids.emplace(chunk.id, renamedId).second && targetIds.insert(renamedId).second &&
+                paths.emplace(lower, renamed).second, "Conflicting stock outfit package IDs");
+        byId.emplace(chunk.id, StockPackage{std::move(renamed), i,
+            static_cast<std::size_t>(chunk.length), exports, bundles});
+    }
+    for (const auto& [id, package] : byId) {
+        const auto chunk = source.GetChunk(package.index);
+        const auto data = ReadZenHeader(source, chunk, decode);
+        const ZenPackage zen(data);
+        const auto owner = zen.Name(Read(data, 8, 8));
+        auto movedOwner = RelocateName(owner, paths);
+        Require(movedOwner != owner, "Unexpected stock outfit source package name");
+        for (auto pos = zen.exports; pos < zen.bundles; pos += kZenExportSize) {
+            const auto old = Read(data, pos + 56, 8);
+            if (old == kNullObject) continue;
+            const auto path = zen.ExportPath(data, pos);
+            const auto next = PublicExportId(movedOwner, path);
+            Require(old == PublicExportId(owner, path) && objects.emplace(old, next).second,
+                    "Conflicting stock outfit export IDs");
+        }
+    }
+    std::map<std::size_t, Bytes> modified;
+    for (auto& [id, package] : byId) {
+        const auto chunk = source.GetChunk(package.index);
+        Require(chunk.length <= maxAsset, "Stock outfit package is too large");
+        const auto data = source.ReadChunk(chunk, decode, package.originalSize);
+        const ZenPackage zen(data);
+        auto rewritten = RewriteZenPackage(data, zen, paths, nameRoot, ids, objects);
+        if (HasExportClass(data, kSkeletalMesh)) {
+            Bytes compatible;
+            const auto result = mesh_compatibility::ConvertPackage(rewritten, compatible,
+                                                                  mesh_compatibility::Target::Rebirth105);
+            Require(result != mesh_compatibility::Result::Unsupported, "Unsupported loose outfit skeletal mesh layout");
+            if (result == mesh_compatibility::Result::Converted) rewritten = std::move(compatible);
+        }
+        package.rewrittenSize = rewritten.size();
+        modified.emplace(package.index, std::move(rewritten));
+    }
+
+    Bytes header(source.toc.begin(), source.toc.begin() + source.spanTable);
+    const auto cid = PackageId(plugin);
+    Write(header, 56, 8, cid);
+    std::vector<std::pair<std::wstring, std::size_t>> filePaths;
+    std::unordered_set<std::wstring> indexedPaths;
+    bool foundStore = false;
+    for (std::size_t i = 0; i < source.chunkCount; ++i) {
+        const auto chunk = source.GetChunk(i);
+        const auto offset = kTocHeader + i * kChunkId;
+        if (chunk.type == kContainerHeader) {
+            const auto originalCid = Read(source.toc, 56, 8);
+            Require(!foundStore && chunk.id == originalCid && chunk.length <= kMaxStockMetadata,
+                    "Invalid stock outfit container header");
+            auto store = source.ReadChunk(chunk, decode, kMaxStockMetadata);
+            Require(Read(store, 0, 8) == originalCid, "Conflicting stock outfit container IDs");
+            RemapStockStore(store, byId, ids, cid);
+            modified.emplace(i, std::move(store));
+            Write(header, offset, 8, cid);
+            foundStore = true;
+            continue;
+        }
+        const auto package = byId.find(chunk.id);
+        Require(package != byId.end(), "Stock outfit data belongs to a different container");
+        const wchar_t* extension = nullptr;
+        switch (chunk.type) {
+        case kExportBundle: extension = L".uasset"; break;
+        case 3: extension = L".ubulk"; break;
+        case 4: extension = L".uptnl"; break;
+        default: throw std::runtime_error("Unexpected chunk type in a loose outfit archive");
+        }
+        auto path = package->second.renamed.substr(kGameRoot.size()) + extension;
+        Require(indexedPaths.insert(FoldName(path)).second, "Duplicate loose outfit file path");
+        filePaths.emplace_back(std::move(path), i);
+        RemapId(header, offset, ids);
+    }
+    Require(foundStore, "Loose outfit has no package store");
+    auto directory = BuildStockDirectory(filePaths);
+    Write(header, 48, 4, directory.size());
+    Write(header, 80, 1, Read(header, 80, 1) | 8); // Indexed, with a rebuilt directory.
+    WriteCopy(source, tocPath, output, modified, &header, &directory);
+    std::vector<StockOutfit> outfits;
+    for (std::size_t player = 0; player < bodies.size(); ++player) {
+        const auto& body = bodies[player];
+        if (body.empty()) continue;
+        auto mesh = paths.at(FoldName(body)) + L"." + body.substr(body.rfind(L'/') + 1);
+        outfits.push_back({static_cast<std::uint8_t>(player), Utf8(mesh)});
+    }
+    return outfits;
 }
 
 Report Prepare(const Path& tocPath, const Path& outputDirectory, Decompress decode,

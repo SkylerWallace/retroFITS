@@ -21,6 +21,11 @@ struct Report {
     std::vector<Bytes> wardrobePackages;
 };
 
+struct StockOutfit {
+    std::uint8_t player;
+    std::string mesh;
+};
+
 // Reads an unsigned UE4 IoStore mod. Writes a compatible copy into a new
 // output directory when a mesh needs conversion or a known rig repair.
 // Throws on malformed/unsupported data. The game DLL can supply its Oodle decoder.
@@ -35,5 +40,11 @@ Sha256Digest Sha256(const std::filesystem::path& path);
 void PrepareStockFit(const std::filesystem::path& tocPath,
                      const std::filesystem::path& recipe,
                      const std::filesystem::path& outputDirectory, Decompress decode);
+
+// Rewrite a loose outfit under /Game/RetroFITS and prepare its meshes for 1.005.
+// Returns no registrations when the source does not contain a stock body mesh.
+std::vector<StockOutfit> PrepareAutomaticStockFit(const std::filesystem::path& tocPath,
+    const std::filesystem::path& outputDirectory, std::wstring_view plugin,
+    Decompress decode, bool& recognized);
 
 }

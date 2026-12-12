@@ -28,12 +28,19 @@ The same plugin folder can contain 1.005 assets or supported
 older assets. The code uses Rebirth's built-in decoders to create compatible
 copies in End\Mods\.retrocache when needed.
 
-Loose packs under End\Content\Paks\~mods load through Rebirth.
-To use an existing stock outfit conversion recipe with the standalone DLL,
+On Rebirth 1.005, retroFITS automatically imports supported loose stock
+outfit packs from End\Content\Paks\~mods as separate FITS. Each pack needs a
+single-partition, unsigned, unencrypted IoStore archive with a stock playable
+character's body mesh and a companion .pak that serves as a mount stub.
+The loose archive stays in place. retroFITS writes a compatible copy
+to End\Mods\.retrocache and uses the archive filename as the outfit name.
+Loose packs without a recognized outfit still load through Rebirth.
+
+To use an existing stock outfit conversion recipe and its authored metadata,
 put its stockfit.rfmap, retroFITS.json and original .rfplugin descriptor in
 End\Mods\.stockfits\<sha256-of-source-utoc>. Use lowercase hexadecimal for the
 folder name. Leave the original archive in ~mods. retroFITS checks the source
-.utoc and .ucas against the recipe and mounts a standalone FIT for that archive.
+.utoc and .ucas against the recipe and uses it in place of automatic conversion.
 
 Use End\Mods\Replacements for stock replacements packaged for retroFITS
 with matching .rfpak, .rfutoc and .rfucas files. Equip the corresponding
@@ -69,8 +76,9 @@ If an outfit is missing, check the .uplugin and Content folder layout and
 look for startup or outfit-loading messages in %TEMP%\retroFITS.log.
 An installed outfit with acquisition requirements may need to be unlocked.
 If Rebirth crashes at startup with loose outfit replacements installed,
-disable those replacements to isolate the problem. A matching local stock
-recipe can load the affected outfit as a separate FIT.
+disable those replacements to isolate the problem. If retroFITS skips a
+recognized loose outfit after a failed conversion, %TEMP%\retroFITS.log
+identifies the archive and preparation error.
 
 The compatibility converter accepts unsigned, unencrypted, single-partition
 Unreal Engine 4 IoStore packs with the supported legacy single-LOD mesh layout.

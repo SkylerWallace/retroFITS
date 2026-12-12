@@ -2,6 +2,7 @@
 
 #include "DresscodeCatalog.h"
 #include "MeshCompatibility.h"
+#include "ModContainers.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -26,6 +27,9 @@ ImportedContainer Prepare(const std::filesystem::path& tocPath,
 void PrepareStockFitRebirth105(const std::filesystem::path& tocPath,
                               const std::filesystem::path& recipe,
                               const std::filesystem::path& outputDirectory);
+std::vector<mod_containers::StockOutfit> PrepareAutomaticStockFitRebirth105(
+    const std::filesystem::path& tocPath, const std::filesystem::path& outputDirectory,
+    std::wstring_view plugin, bool& recognized);
 
 // Call on Rebirth's game thread after its package system has initialized.
 // Pass the descriptor filename stem for a Dresscode content plugin. An empty
