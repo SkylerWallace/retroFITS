@@ -10,10 +10,12 @@
 #include "NativePortrait.h"
 #include "OutfitEffects.h"
 #include "OutfitAppearance.h"
+#include "PlayerRoster.h"
 #include "MateriaCatalog.h"
 #include "ShopOwnership.h"
 #include "Version.h"
 #include "WeaponInventory.h"
+#include "WeaponAppearances.h"
 #include "UnrealCall.h"
 
 #include <cstdio>
@@ -40,6 +42,7 @@ namespace {
 using namespace rebirth_addresses;
 
 constexpr int kWeapon = 0;
+constexpr int kArmor = 1;
 constexpr int kAccessories = 2;
 constexpr int kOutfits = 3;
 constexpr wchar_t kLogName[] = L"retroFITS.log";
@@ -2445,7 +2448,13 @@ void SetCostumeIcon(void* icon) {
     }
 }
 
-enum class OutfitRequirement { Default, KeyItem, StoryFlag, Loveless };
+enum class OutfitRequirement { Default, KeyItem, StoryFlag, Loveless, Flashback };
+
+constexpr char kCloudFlashback[] = "PC0000_04_Cloud_ZackCostume";
+constexpr char kCloudFlashbackDirty[] = "PC0000_12_Cloud_ZackCostumeDirty";
+constexpr wchar_t kFirstClass[] = L"SOLDIER: First Class";
+constexpr wchar_t kCloudFlashbackDescription[] =
+    L"The uniform Cloud remembers wearing on the road to Nibelheim, five years ago. His orders were to inspect the reactor alongside Sephiroth.";
 
 struct CostumeLabel {
     const char* spec;
@@ -2460,8 +2469,13 @@ struct CostumeLabel {
     int beachwearGroup = 0;
 };
 
+constexpr CostumeLabel kExSoldier{"PC0000_00_Cloud_Standard", GameText(L"$costume_change_0000_00"),
+    0, true, "Cloud_01", L"$costume_change_0000_00_help", false};
+
 constexpr CostumeLabel kCostumeLabels[] = {
-    {"PC0000_00_Cloud_Standard", GameText(L"$costume_change_0000_00"), 0, true, "Cloud_01", L"$costume_change_0000_00_help", false},
+    kExSoldier,
+    {kCloudFlashback, GameText(kFirstClass), 0, true, "", kCloudFlashbackDescription, false, OutfitRequirement::Flashback},
+    {kCloudFlashbackDirty, kExSoldier.text, 0, true, kExSoldier.portrait, kExSoldier.description, false, OutfitRequirement::Flashback},
     {"PC0000_09_Cloud_CostaClothing", GameText(L"Ocean Chocobo"), 0, false, "Cloud_02", L"$keyitem_CostaClothes_card_help", false, OutfitRequirement::KeyItem, "key_CostaClothes_card", 1},
     {"PC0000_10_Cloud_CostaClothing2", GameText(L"Wild Surf"), 0, false, "Cloud_03", L"$keyitem_CostaClothes_shooting_help", false, OutfitRequirement::KeyItem, "key_CostaClothes_shooting", 2},
     {"PC0000_08_Cloud_SoldierNoHelmet", GameText(L"$costume_change_0000_08"), 0, false, "Cloud_05", L"$costume_change_0000_08_help", false, OutfitRequirement::StoryFlag, "stfStory2250_CORLM_Ch07_Parent"},
@@ -2483,6 +2497,10 @@ constexpr CostumeLabel kCostumeLabels[] = {
     {"PC0005_01_Yuffie_Moogle", GameText(L"$costume_change_0005_01"), 5, false, "Yuffie_02", L"$costume_change_0005_01_help", false, OutfitRequirement::StoryFlag, "stfStory2250_CORLM_Ch07_Parent"},
     {"PC0005_03_Yuffie_CostaClothing", GameText(L"Summer Orange"), 5, false, "Yuffie_03", L"$costume_change_0005_03_help", false, OutfitRequirement::StoryFlag, "stfStory2100_Ch06_Parent_End"},
     {"PC0007_00_CaitSith_Standard", GameText(L"$costume_change_0006_00"), 6, true, "CaitSith_01", L"$costume_change_0006_00_help", false},
+    {"PC0009_00_Zack_Standard", GameText(kFirstClass), player_roster::zack, true, "ZACK_FIRST_CLASS",
+        L"The black uniform of a SOLDIER First Class. Zack was just a boy when he left Gongaga for Midgar, determined to earn one of his own.", false},
+    {"PC0010_00_Sephiroth_Standard", GameText(L"Shinra's Hero"), player_roster::sephiroth, true, "SHINRAS_HERO",
+        L"Silver pauldrons and a long black coat. During the war with Wutai, the mere sight of that silhouette could turn the tide of battle.", false},
     {"PC0000_11_Cloud_Loveless", GameText(L"Alphreid"), 0, false, "LOVELESS_CLOUD", L"Cloud's costume for the wandering hero of LOVELESS.", true, OutfitRequirement::Loveless},
     {"PC0001_04_Barret_Loveless", GameText(L"Dragon King Varvados"), 1, false, "LOVELESS_BARRET", L"Barret's armored costume for the Dragon King in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
     {"PC0002_10_Tifa_Loveless", GameText(L"Loveless Songstress"), 2, false, "LOVELESS_TIFA", L"Tifa's stage costume for Rosa in the Gold Saucer production of LOVELESS.", true, OutfitRequirement::Loveless},
@@ -2510,13 +2528,26 @@ std::uint8_t SelectedPlayer(void* window) {
     return members[member];
 }
 
+const CostumeLabel* DefaultCostume(std::uint8_t player) {
+    for (const auto& costume : kCostumeLabels) {
+        if (costume.player == player && costume.isDefault) return &costume;
+    }
+    return nullptr;
+}
+
 std::uint64_t EquippedSpec(std::uint8_t player) {
+    // Use the standard actor for guests without relying on native costume slots.
+    if (player_roster::IsGuest(player)) {
+        const auto* standard = DefaultCostume(player);
+        return standard ? CostumeSpec(standard->spec) : 0;
+    }
     std::uint64_t name{};
     ResolveNamedCall<void(*)(std::uint64_t*, void*, std::uint8_t), kNamedGetEquippedCostumeSpec>()(&name, nullptr, player);
     return name;
 }
 
-constexpr int kPlayerCount = outfit_effects::equipmentPlayerCount;
+constexpr int kPlayerCount = player_roster::outfitCount;
+constexpr int kWeaponPlayerCount = player_roster::weaponAppearanceCount;
 
 using OutfitChoice = outfit_appearance::Choice;
 
@@ -2571,6 +2602,7 @@ std::vector<std::string> outfitPurchaseKeys;
 struct RegisteredWeaponSkin : outfit_effects::WeaponSkin {
     std::string saveKey;
     const stock_weapons::Weapon* vanilla{};
+    std::string sourcePlugin;
     std::string unlockKey;
     std::optional<std::size_t> equipment;
     std::uint64_t loadedMesh{};
@@ -2579,7 +2611,6 @@ struct RegisteredWeaponSkin : outfit_effects::WeaponSkin {
 std::vector<RegisteredWeaponSkin> weaponSkins;
 fits_shop::WeaponSkins equippedWeaponSkins;
 fits_shop::WeaponEquipment equippedWeaponItems;
-static_assert(std::tuple_size_v<fits_shop::WeaponSkins> == kPlayerCount);
 std::array<std::string, std::size(kCostumeLabels)> vanillaPortraitPaths;
 
 custom_model_import::ImportedContainer PrepareInstalledPack(const std::filesystem::path& cacheRoot,
@@ -2702,6 +2733,7 @@ struct LooseStockAppearance {
     std::wstring plugin;
     std::filesystem::path profile;
     std::vector<dresscode_catalog::Outfit> outfits;
+    std::vector<dresscode_catalog::Weapon> weapons;
 };
 std::vector<LooseStockAppearance> looseStockAppearances;
 
@@ -2766,31 +2798,36 @@ std::vector<mod_containers::StockOutfit> ReadAutomaticStockOutfits(const std::fi
     for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
         if (!fs::is_regular_file(slot / (plugin + extension))) return {};
     }
-    const auto registration = slot / L"stock-outfits.tsv";
+    const auto registration = slot / L"appearances.tsv";
     if (!fs::is_regular_file(registration) || fs::file_size(registration) > 64 * 1024) return {};
     std::ifstream input(registration, std::ios::binary);
     std::vector<mod_containers::StockOutfit> outfits;
     const auto prefix = "/Game/RetroFITS/" + fs::path(plugin).u8string() + "/";
     for (std::string line; std::getline(input, line);) {
-        if (line.size() <= 2 || line[0] < '0' || line[0] >= '0' + kPlayerCount ||
-            line[1] != '\t' || line.compare(2, prefix.size(), prefix) != 0) return {};
+        if (line.size() <= 4 || line[0] < '0' || line[0] >= '0' + kPlayerCount ||
+            line[1] != '\t' || (line[2] != 'W' && line[2] != 'O') ||
+            line[3] != '\t' || line.compare(4, prefix.size(), prefix) != 0) return {};
         const auto player = static_cast<std::uint8_t>(line[0] - '0');
+        const bool weapon = line[2] == 'W';
+        auto mesh = line.substr(4);
         if (std::any_of(outfits.begin(), outfits.end(), [&](const auto& outfit) {
-                return outfit.player == player;
+                return outfit.mesh == mesh || (!weapon && !outfit.weapon && outfit.player == player);
             })) return {};
-        outfits.push_back({player, line.substr(2)});
+        outfits.push_back({player, std::move(mesh), weapon});
     }
     return input.eof() ? outfits : std::vector<mod_containers::StockOutfit>{};
 }
 
 std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
     const std::filesystem::path& mods, const std::wstring& plugin,
-    std::vector<dresscode_catalog::Outfit>& outfits, bool& recognized) {
+    std::vector<dresscode_catalog::Outfit>& outfits, std::vector<dresscode_catalog::Weapon>& weapons,
+    bool& recognized) {
     namespace fs = std::filesystem;
     auto data = toc;
     data.replace_extension(L".ucas");
     const auto revision = StockDigestName(mod_containers::Sha256(data)).substr(0, 24);
-    const auto slot = mods / L".retrocache" / (plugin + L"-1-" + revision);
+    // Older caches didn't retain weapon registrations in mixed packs.
+    const auto slot = mods / L".retrocache" / (plugin + L"-3-" + revision);
     auto registrations = ReadAutomaticStockOutfits(slot, plugin);
     if (registrations.empty()) {
         const auto staging = fs::path(slot.wstring() + L"-" + std::to_wstring(GetCurrentProcessId()) +
@@ -2804,9 +2841,10 @@ std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
                     auto filename = toc.filename().replace_extension(extension);
                     fs::rename(output / filename, output / (plugin + extension));
                 }
-                std::ofstream report(output / L"stock-outfits.tsv", std::ios::binary);
+                std::ofstream report(output / L"appearances.tsv", std::ios::binary);
                 for (const auto& registration : registrations) {
-                    report << unsigned(registration.player) << '\t' << registration.mesh << '\n';
+                    report << unsigned(registration.player) << (registration.weapon ? "\tW\t" : "\tO\t")
+                           << registration.mesh << '\n';
                 }
                 report.close();
                 if (!report) throw std::runtime_error("Could not write the automatic stock outfit registrations");
@@ -2830,6 +2868,10 @@ std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
     if (label.size() > 2 && label.compare(label.size() - 2, 2, "_P") == 0) label.resize(label.size() - 2);
     std::replace(label.begin(), label.end(), '_', ' ');
     for (auto& registration : registrations) {
+        if (registration.weapon) {
+            weapons.push_back({registration.player, label, std::move(registration.mesh), {}});
+            continue;
+        }
         dresscode_catalog::Outfit outfit{};
         outfit.player = registration.player;
         outfit.name = label;
@@ -2849,6 +2891,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     fs::path author;
     std::wstring preparedPak;
     std::vector<dresscode_catalog::Outfit> automaticOutfits;
+    std::vector<dresscode_catalog::Weapon> automaticWeapons;
     bool weaponReplacement = false;
     bool localStockReplacement = false;
     bool automaticStockReplacement = false;
@@ -2960,7 +3003,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                         if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
                                         [&](const auto& appearance) { return appearance.plugin == plugin; })) return true;
                         const auto prepared = PrepareLooseStockOutfits(toc, mods, plugin, automaticOutfits,
-                                                                      automaticStockReplacement);
+                                                                      automaticWeapons, automaticStockReplacement);
                         preparedPak = prepared.generic_wstring();
                     }
                 }
@@ -2972,9 +3015,12 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
         Log("\r\n");
     }
     if (!preparedPak.empty() && mount(platform, preparedPak.c_str(), priority, mountPoint, useIoStore)) {
-        looseStockAppearances.push_back({std::move(plugin), std::move(author), std::move(automaticOutfits)});
+        looseStockAppearances.push_back({std::move(plugin), std::move(author), std::move(automaticOutfits),
+                                         std::move(automaticWeapons)});
         if (automaticStockReplacement) {
-            Log(("Imported loose stock outfit " + fs::path(pak).filename().u8string() + " as a separate FIT\r\n").c_str());
+            const auto& entry = looseStockAppearances.back();
+            Log(("Imported " + fs::path(pak).filename().u8string() + ": " + std::to_string(entry.outfits.size()) +
+                 " outfits, " + std::to_string(entry.weapons.size()) + " weapon appearances\r\n").c_str());
         } else {
             Log(weaponReplacement ? "Mounted a recognized ~mods replacement as a standalone weapon skin\r\n"
                                   : "Mounted a recognized ~mods replacement as a standalone FIT\r\n");
@@ -2987,7 +3033,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     }
     if (localStockReplacement || automaticStockReplacement) {
         const auto source = fs::path(pak).filename().u8string();
-        Log(("Skipped loose outfit " + source + " because its standalone FIT could not be mounted\r\n").c_str());
+        Log(("Skipped loose replacement " + source + " because its appearances could not be mounted\r\n").c_str());
         return true;
     }
     return mount(platform, pak, priority, mountPoint, useIoStore);
@@ -3209,6 +3255,7 @@ void RegisterWeaponSkins(const std::vector<outfit_effects::WeaponSkin>& skins, s
             return other.saveKey == key;
         })) {
             RegisteredWeaponSkin weapon{skin, key};
+            weapon.sourcePlugin = plugin;
             if (!weapon.familyExplicit && weapon.familySource.empty()) weapon.familySource = plugin;
             const auto& profile = skin.profile;
             if (!profile.requiredItem.empty() || !profile.requiredStoryFlag.empty()) {
@@ -3558,7 +3605,7 @@ void ReadOutfitPacks() {
         const auto& plugin = loose.plugin;
         auto outfits = loose.outfits;
         auto effects = outfit_effects::Load(loose.profile, profiles / (plugin + L".json"), outfits, Log);
-        const auto skins = outfit_effects::ResolveWeaponSkins({}, outfit_effects::LoadWeaponSkins(loose.profile, Log),
+        const auto skins = outfit_effects::ResolveWeaponSkins(loose.weapons, outfit_effects::LoadWeaponSkins(loose.profile, Log),
             profiles / (plugin + L".json"), Log);
         if (!outfits.empty() || !skins.empty()) {
             RegisterOutfits(outfits, effects, plugin);
@@ -3726,6 +3773,11 @@ const OutfitChoice* PendingOutfit(void* window, std::uint8_t player) {
 }
 
 std::uint64_t SharedInfantrySpec(std::uint64_t spec);
+std::uint64_t CloudFitSpec(std::uint64_t spec);
+
+std::uint64_t OutfitDefinitionSpec(std::uint64_t spec) {
+    return CloudFitSpec(SharedInfantrySpec(spec));
+}
 
 GameArray<wchar_t> EquippedOutfitText(const OutfitChoice& choice) {
     if (choice.custom && choice.custom <= importedEffects.size()) {
@@ -3734,7 +3786,7 @@ GameArray<wchar_t> EquippedOutfitText(const OutfitChoice& choice) {
             const auto length = static_cast<int>(family.size() + 1);
             return {family.c_str(), length, length};
         }
-    } else if (const auto* costume = FindCostume(SharedInfantrySpec(choice.spec))) {
+    } else if (const auto* costume = FindCostume(OutfitDefinitionSpec(choice.spec))) {
         return costume->text;
     }
     return OutfitText(choice);
@@ -3755,7 +3807,7 @@ void SetOutfitName(void* window, void* label) {
         SetText(label, EquippedOutfitText(*pending));
         return;
     }
-    if (const auto* costume = FindCostume(SharedInfantrySpec(EquippedSpec(player)))) {
+    if (const auto* costume = FindCostume(OutfitDefinitionSpec(EquippedSpec(player)))) {
         SetText(label, costume->text);
         return;
     }
@@ -3784,9 +3836,6 @@ enum class PreviewPhase { Idle, Preloading, Removing, Spawning };
 
 constexpr std::uint8_t kMenuPreviewReady = 6;
 constexpr std::size_t kMenuPreviewStage = 0x183;
-constexpr const char* kMenuCharacterNames[kPlayerCount] = {
-    "Cloud", "Barret", "Tifa", "Aerith", "RedXIII", "Yuffie", "CaitSith",
-};
 
 struct PreviewReload {
     std::uint8_t player{};
@@ -3854,6 +3903,22 @@ void* FindReloadActor(const PreviewReload& reload) {
     return FindTrackedMenuActor(reload.player, reload.world);
 }
 
+// All three story actors use the standard controller and share one FIT.
+// None of Zack's CharaSpecs has the party's separate _NoBattle asset.
+const char* ZackBodySpec(void* type) {
+    if (!type) return nullptr;
+    const auto body = Field<std::uint64_t>(type, 0x18);
+    static const auto standard = CostumeSpec("PC0009_00_Zack_Standard_C");
+    static const auto ribbon = CostumeSpec("PC0009_01_Zack_AerithRibbon_C");
+    static const auto dirty = CostumeSpec("PC0009_02_Zack_Dirty_C");
+    if (body == standard) return DefaultCostume(player_roster::zack)->spec;
+    if (body == ribbon) return "PC0009_01_Zack_AerithRibbon";
+    if (body == dirty) return "PC0009_02_Zack_Dirty";
+    return nullptr;
+}
+
+bool RefreshZackBody(void* actor, bool menu);
+
 void BeginPreviewRemoval(PreviewReload& reload) {
     auto* actor = FindReloadActor(reload);
     if (!actor) {
@@ -3901,7 +3966,8 @@ void AdvanceMenuPreview(void* manager) {
             if (PreviewAssetsReady(reload)) {
                 BeginPreviewRemoval(reload);
             } else {
-                Log("Outfit preview assets could not be resolved\r\n");
+                if (reload.player != player_roster::zack || !RefreshZackBody(FindReloadActor(reload), true))
+                    Log("Outfit preview assets could not be resolved\r\n");
                 reload = {};
             }
         } else if (stage != requestPreloads && stage != waitForPreloads) {
@@ -3950,37 +4016,41 @@ void AdvanceMenuPreview(void* manager) {
         }
         const auto& costume = *selection;
         selection = nullptr;
-        const CostumeLabel* standard = nullptr;
-        for (const auto& option : kCostumeLabels) {
-            if (option.player == costume.player && option.isDefault) {
-                standard = &option;
-                break;
-            }
-        }
+        const auto* standard = DefaultCostume(costume.player);
         if (!standard) {
             continue;
         }
 
         char name[100];
-        const auto character = kMenuCharacterNames[costume.player];
+        const auto character = player_roster::characters[costume.player].menu;
         std::snprintf(name, sizeof(name), "%s_MainMenu", character);
         reload.alias = CostumeSpec(name);
         std::snprintf(name, sizeof(name), "%s_Weapon_MainMenu", character);
         reload.weapon = CostumeSpec(name);
-        std::snprintf(name, sizeof(name), "CharaSpec_%s_NoBattle", costume.spec);
-        reload.spec = CostumeSpec(name);
-        std::snprintf(name, sizeof(name), "%s_C", costume.spec);
-        reload.bodyClass = CostumeSpec(name);
-        std::snprintf(name, sizeof(name), "%s_AIBP_C", standard->spec);
-        reload.controllerClass = CostumeSpec(name);
         reload.world = world;
         reload.manager = manager;
         reload.player = costume.player;
 
-        if (!FindReloadActor(reload)) {
+        auto* actor = FindReloadActor(reload);
+        if (!actor) {
             reload = {};
             continue;
         }
+        const auto* body = costume.spec;
+        if (costume.player == player_roster::zack) {
+            body = ZackBodySpec(Field<void*>(actor, 0x10));
+            if (!body) {
+                reload = {};
+                continue;
+            }
+        }
+        std::snprintf(name, sizeof(name), costume.player == player_roster::zack ?
+                      "CharaSpec_%s" : "CharaSpec_%s_NoBattle", body);
+        reload.spec = CostumeSpec(name);
+        std::snprintf(name, sizeof(name), "%s_C", body);
+        reload.bodyClass = CostumeSpec(name);
+        std::snprintf(name, sizeof(name), "%s_AIBP_C", standard->spec);
+        reload.controllerClass = CostumeSpec(name);
         if (PreviewAssetsReady(reload)) {
             BeginPreviewRemoval(reload);
         } else {
@@ -3996,6 +4066,7 @@ void TickChangingRoomInfo();
 void RefreshFitMateria();
 void RefreshOutfitOrbit();
 void TickWeaponSkins();
+namespace zack_menu { void RestoreOutsideZack(); }
 void UpdateAlphreidWeaponAttachment();
 
 void TickMenuPreview(void* manager) {
@@ -4007,6 +4078,7 @@ void TickMenuPreview(void* manager) {
         Log(failure.what());
         Log("\r\n");
     }
+    zack_menu::RestoreOutsideZack();
     AdvanceMenuPreview(manager);
     ResolveNamedCall<void(*)(void*), kNamedTickMenuPreview>()(manager);
     TickWeaponSkins();
@@ -4056,6 +4128,7 @@ std::uint8_t OutfitPlayerForClass(void* type) {
     if (!type) {
         return kPlayerCount;
     }
+    if (ZackBodySpec(type)) return player_roster::zack;
     const auto body = Field<std::uint64_t>(type, 0x18);
     for (const auto& costume : kCostumeLabels) {
         char name[96];
@@ -4181,6 +4254,51 @@ std::uint8_t Player(const OutfitChoice& choice);
 void ApplyToActor(void* actor, const OutfitChoice& choice, bool menu, bool spawned);
 }
 
+void ApplyOutfitMaterials(void* actor, std::uint8_t player, bool menu, const OutfitChoice& choice,
+                          const custom_model_import::Appearance& appearance) {
+    if (appearance.materialPack) {
+        const auto setter = MaterialPackSetter();
+        if (setter) setter(actor, appearance.materialPack);
+        else if (!legacyRuntime) At<ObjectSetter>(Binding::setMaterialPackFallback)(actor, appearance.materialPack);
+    }
+    if (!modular_outfit::Available()) return;
+    modular_outfit::Discover(choice, appearance.mesh);
+    if (modular_outfit::IsChoice(choice)) {
+        auto& tracked = fitActors[player][menu ? 1 : 0];
+        SetTrackedWeakObject(tracked.mesh, appearance.mesh);
+        tracked.custom = choice.custom;
+        modular_outfit::ApplyToActor(actor, choice, menu, true);
+    }
+}
+
+// Guest-only field scenes can omit the costume rebuild job entirely. Keep
+// the live actor and restore its own class default on Match Equipped Outfit.
+bool RefreshZackBody(void* actor, bool menu) {
+    constexpr auto player = player_roster::zack;
+    auto* type = actor ? Field<void*>(actor, 0x10) : nullptr;
+    if (!ZackBodySpec(type)) return false;
+    auto* defaults = Field<void*>(type, 0x118);
+    auto* base = defaults ? Field<void*>(defaults, 0x288) : nullptr;
+    auto* component = Field<void*>(actor, 0x288);
+    const auto offset = legacyRuntime ? 0x518 : 0x508;
+    auto* original = base ? Field<void*>(base, offset) : nullptr;
+    auto* current = component ? Field<void*>(component, offset) : nullptr;
+    const auto slot = SkeletalMeshSetterSlot();
+    if (!original || !current || !slot || !Field<void*>(original, 0x88)) return false;
+    const auto* custom = ModelOverride(player, menu);
+    const auto appearance = custom ? LoadOutfitAppearance(*custom) : custom_model_import::Appearance{original};
+    if (!appearance.mesh || Field<void*>(appearance.mesh, 0x88) != Field<void*>(original, 0x88)) return false;
+    if (current != appearance.mesh) {
+        using Setter = void(*)(void*, void*, bool);
+        Field<Setter>(Field<void*>(component, 0), slot)(component, appearance.mesh, false);
+        if (Field<void*>(component, offset) != appearance.mesh) return false;
+    }
+    auto& tracked = fitActors[player][menu ? 1 : 0];
+    tracked.mesh = tracked.custom = 0;
+    if (custom) ApplyOutfitMaterials(actor, player, menu, *custom, appearance);
+    return true;
+}
+
 void* SpawnPartyActor(void* world, void* type, const void* position, const void* rotation,
                       const void* parameters) {
     const auto spawn = ResolveSpawnPartyActor();
@@ -4229,20 +4347,7 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
     templateMesh = appearance.mesh;
     auto* const actor = recordActor(stock());
     templateMesh = original;
-    if (actor && appearance.materialPack) {
-        const auto setter = MaterialPackSetter();
-        if (setter) setter(actor, appearance.materialPack);
-        else if (!legacy) At<ObjectSetter>(Binding::setMaterialPackFallback)(actor, appearance.materialPack);
-    }
-    if (actor && player < kPlayerCount && modular_outfit::Available()) {
-        modular_outfit::Discover(*custom, appearance.mesh);
-    }
-    if (actor && player < kPlayerCount && modular_outfit::IsChoice(*custom) && modular_outfit::Available()) {
-        auto& tracked = fitActors[player][menu ? 1 : 0];
-        SetTrackedWeakObject(tracked.mesh, appearance.mesh);
-        tracked.custom = custom->custom;
-        modular_outfit::ApplyToActor(actor, *custom, menu, true);
-    }
+    if (actor) ApplyOutfitMaterials(actor, player, menu, *custom, appearance);
     if (!actor) Log("Could not spawn replacement outfit actor\r\n");
     return actor;
 }
@@ -4311,6 +4416,43 @@ std::uint64_t SharedInfantrySpec(std::uint64_t spec) {
     return infantry ? CostumeSpec(infantry->bare) : spec;
 }
 
+std::uintptr_t DirectCallTarget(std::uintptr_t site);
+bool IsStoryFlagSet(const char* name);
+
+int ChapterProgress() {
+    // The registered Blueprint getter on both Steam builds calls a no-argument
+    // database reader and stores its 32-bit result in the return parameter.
+    static const auto read = reinterpret_cast<int(*)()>(FindRegisteredNative("GetChapterProgress", 0x2C,
+        [](std::uintptr_t wrapper, const ImageSection& code, const ImageSection&) -> std::uintptr_t {
+            constexpr std::uint8_t arguments[]{
+                0x33, 0xC0, 0x49, 0x8B, 0xD8, 0x48, 0x39, 0x42, 0x20,
+                0x0F, 0x95, 0xC0, 0x48, 0x01, 0x42, 0x20, 0xE8};
+            constexpr std::uint8_t result[]{0x89, 0x03, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3};
+            const auto* instructions = reinterpret_cast<const std::uint8_t*>(wrapper);
+            if (std::memcmp(instructions + 0x0F, arguments, sizeof(arguments)) ||
+                std::memcmp(instructions + 0x24, result, sizeof(result))) return 0;
+            const auto target = DirectCallTarget(wrapper + 0x1F);
+            return code.Contains(target, 1) ? target : 0;
+        }));
+    return read ? read() : 0;
+}
+
+bool InNibelheimFlashback() {
+    // Chapt_0001 starts at 1000. The return to Kalm is 1510, still in Chapter 1.
+    const auto progress = ChapterProgress();
+    return progress > 0 ? progress >= 1000 && progress < 1500 : IsStoryFlagSet("stfCmn_Voice_Cloud_Past");
+}
+
+// The database can report Standard throughout the flashback. Change only the
+// FITS definition, preserving the native model and variant for equip and preview.
+std::uint64_t CloudFitSpec(std::uint64_t spec) {
+    static const auto dirty = CostumeSpec(kCloudFlashbackDirty);
+    static const auto standard = CostumeSpec(kExSoldier.spec);
+    if (spec == dirty) return standard;
+    if (spec == standard && InNibelheimFlashback()) return CostumeSpec(kCloudFlashback);
+    return spec;
+}
+
 std::string InfantryHelmetSaveKey(const InfantryOutfit& infantry) {
     return fits_shop::OutfitKey(std::string("appearance:") + infantry.helmet);
 }
@@ -4330,11 +4472,32 @@ void RefreshEquippedOutfitRow(void* window, int index = -1);
 
 bool fitsEquip104Installed{};
 
+void RefreshOutfitModel(std::uint8_t player) {
+    QueueMenuPreview(player, EquippedSpec(player));
+    if (player == player_roster::zack && RefreshZackBody(TrackedWeakObject(fitActors[player][0].actor), false)) {
+        fieldOutfitRebuildPending[player] = false;
+        return;
+    }
+    fieldOutfitRebuildPending[player] = true;
+    if (!player_roster::IsGuest(player)) {
+        const auto variant = ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(player);
+        ResolveNamedCall<void(*)(std::uint8_t, int), kNamedSetCostumeVariant>()(player, variant);
+    }
+    ResolveNamedCall<void(*)(std::uint8_t), kNamedRequestFieldUpdate>()(0);
+}
+
 void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& selected) {
     if (!window || player >= kPlayerCount) return;
     if (legacyRuntime && !fitsEquip104Installed) return;
     auto& custom = customOutfits[player];
     if (IsMainMenuFitChangeLocked()) {
+        return;
+    }
+    if (player_roster::IsGuest(player)) {
+        if (selected.custom != custom.custom &&
+            StageChangingRoomOutfit(player, selected.custom ? &selected : nullptr)) {
+            RefreshOutfitModel(player);
+        }
         return;
     }
     if (UsesModelOverride(selected)) {
@@ -4725,16 +4888,98 @@ std::uint64_t equipmentOrbitWindow{};
 std::uint8_t orbitFlashPlayer = kNoPlayer;
 ULONGLONG orbitFlashStarted{};
 
+// The native menu tests only the player. Carry the actual category through
+// each synchronous callback, including when FITS borrows the accessory row.
+namespace guest_equipment {
+using CanChange = bool(*)(std::uint8_t);
+CanChange original{};
+thread_local int category = -1;
+
+struct CategoryScope {
+    int previous;
+    explicit CategoryScope(int index) : previous(std::exchange(category, index)) {}
+    ~CategoryScope() { category = previous; }
+};
+
+bool CanChangeHere(std::uint8_t player) {
+    const bool cosmetic = category == kWeapon || category == kOutfits;
+    if (player == player_roster::zack) return cosmetic;
+    if (player == player_roster::sephiroth && cosmetic) return true;
+    return original(player);
+}
+
+bool CanRemoveGear(std::uint8_t player) {
+    return player != player_roster::zack && original(player);
+}
+
+GameArray<wchar_t> LockedGearName(std::uint8_t player, int index) {
+    if (player == player_roster::zack) {
+        if (index == kArmor) return GameText(L"Genji Armor");
+        if (index == kAccessories) return GameText(L"Divine Slayer");
+    }
+    return {};
+}
+
+const std::uint64_t* zackMateriaFlag{};
+bool CanEditMateria(const std::uint64_t* flag) {
+    return flag != zackMateriaFlag &&
+        ResolveNamedCall<bool(*)(const std::uint64_t*), kNamedTestStoryFlag>()(flag);
+}
+
+std::wstring WeaponName(std::uint8_t player, void* label) {
+    // Zack's W_TSW_9001 shares the Buster Sword localization key with Cloud.
+    const bool masamune = player == player_roster::sephiroth;
+    auto name = ResolveGameText(masamune ? L"$Item_W_SWD_0001" : L"$Item_W_TSW_0001", label);
+    if (name.empty()) name = masamune ? L"Masamune" : L"Buster Sword";
+    return name;
+}
+
+std::wstring WeaponDescription(std::uint8_t player, void* body) {
+    const bool masamune = player == player_roster::sephiroth;
+    // Zack shares Cloud's item text, but the sword has a different story in his hands.
+    std::wstring text = masamune
+        ? L"A katana of extraordinary length, wielded in Sephiroth's left hand. Tales of its silver arc spread far beyond the battlefields of Wutai."
+        : L"A massive broadsword with a pristine edge, inherited from a friend. To Zack, it still carries the weight of a promise.";
+    // Masamune references a BattleAbility. Zack's W_TSW_9001 has no learning
+    // counter or ability, so describe his own command without a proficiency bar.
+    const auto ability = ResolveGameText(masamune ? L"$PC0010_AtkBurst02" : L"$PC0009_AtkBurst01_Lv1", body);
+    const auto help = ResolveGameText(masamune ? L"$PC0010_AtkBurst02_help" : L"$PC0009_AtkBurst01_help", body);
+    if (!ability.empty() && !help.empty()) {
+        text += L"\n\n<color=orange>" + ability + L"</color>\n" + help;
+    }
+    return text;
+}
+
+// Hover and unhover run after the setup scope has ended. Track the actual
+// cells so the armor and accessory animations still use the game's choice.
+std::uint64_t weaponRow{}, outfitRow{};
+const std::uint64_t* enabledHover{};
+
+void PlayCategoryHover(void* row, std::uint64_t animation, float start, int loops, int mode, float speed) {
+    if (row && (ResolveResolveWeakObject()(&weaponRow) == row || ResolveResolveWeakObject()(&outfitRow) == row))
+        animation = *enabledHover;
+    ResolveNamedCall<void(*)(void*, std::uint64_t, float, int, int, float), kNamedPlayWidgetAnimation>()(
+        row, animation, start, loops, mode, speed);
+}
+}
 
 void SetupCategory(void* window, void* row, int index) {
     static std::uint64_t dimmedRow{};
+    if (index == kWeapon || index == kOutfits) {
+        auto& handle = index == kWeapon ? guest_equipment::weaponRow : guest_equipment::outfitRow;
+        handle = 0;
+        if (row && player_roster::IsGuest(SelectedPlayer(window))) ResolveSetWeakObject()(&handle, row);
+    }
     const auto setOpacity = ResolveNamedCall<void(*)(void*, float), kNamedSetRenderOpacity>();
     if (row && ResolveResolveWeakObject()(&dimmedRow) == row) {
         setOpacity(row, 1.0f);
         dimmedRow = 0;
     }
     const auto original = ResolveNamedCall<void(*)(void*, void*, int), kNamedSetupCategory>();
-    original(window, row, index == kOutfits ? kAccessories : index);
+    {
+        guest_equipment::CategoryScope scope(index);
+        original(window, row, index == kOutfits ? kAccessories : index);
+    }
     if (!row) {
         return;
     }
@@ -4742,6 +4987,20 @@ void SetupCategory(void* window, void* row, int index) {
     ConfigureEquipmentLayout(window);
     ResolveSetWeakObject()(&equipmentOrbitWindow, window);
 
+    const auto player = SelectedPlayer(window);
+    if (const auto gear = guest_equipment::LockedGearName(player, index); gear.data) {
+        // Labels only. Preserve the native lock, icons, stats and inventory.
+        if (auto* label = Field<void*>(row, 0x3C8)) SetText(label, gear);
+    }
+    if (index == kWeapon && player_roster::IsGuest(player)) {
+        // The stock name still carries the disabled style after the lock is removed.
+        if (auto* label = Field<void*>(row, 0x3C8)) {
+            const auto name = guest_equipment::WeaponName(player, label);
+            const int length = static_cast<int>(name.size() + 1);
+            SetText(label, {name.c_str(), length, length});
+            setOpacity(label, 1.0f);
+        }
+    }
     if (index == kOutfits) {
         SetOutfitName(window, Field<void*>(row, 0x3C8));
         SetCostumeIcon(Field<void*>(row, 0x3D8));
@@ -5457,8 +5716,6 @@ void FocusListRow(void* list, int index) {
         list, 0, index, 5, false, true, nullptr);
 }
 
-bool IsStoryFlagSet(const char* name);
-
 namespace weapon_appearance {
 
 constexpr wchar_t rowLabel[] = L"Weapon Appearance";
@@ -5491,6 +5748,18 @@ struct StaticPreview {
     bool stockVisible{};
 };
 
+struct alignas(16) PreviewTransform {
+    float rotation[4]{0, 0, 0, 1};
+    float translation[4]{};
+    float scale[4]{1, 1, 1, 0};
+};
+
+struct SwordFraming {
+    PreviewTransform original;
+    StaticPreview attached;
+    std::uint64_t mesh{};
+};
+
 struct Picker {
     std::uint64_t window{};
     PickerHighlight highlight;
@@ -5508,6 +5777,11 @@ struct Picker {
     StaticPreview staticPreview;
     PreviewEmissive emissive;
     std::vector<VisibilityChange> visibility;
+    std::uint64_t swordPanel{};
+    float swordPanelOpacity{};
+    bool swordPanelReady{};
+    bool requestedGuestPreview{};
+    SwordFraming framing;
     struct Row {
         std::uint64_t widget{};
         std::vector<VisibilityChange> visibility;
@@ -5516,7 +5790,7 @@ struct Picker {
 };
 
 Picker picker;
-std::array<AppliedMesh, kPlayerCount> menuMeshes, fieldMeshes;
+std::array<AppliedMesh, kWeaponPlayerCount> menuMeshes, fieldMeshes;
 
 bool IsType(void* object, const char* name) {
     if (!object) return false;
@@ -5542,9 +5816,9 @@ void* ObjectProperty(void* object, const char* name) {
 void* WeaponActor(std::uint8_t player, void* world, bool menu) {
     if (!world) return nullptr;
     static const auto aliases = [] {
-        std::array<std::array<std::uint64_t, 2>, kPlayerCount> result{};
+        std::array<std::array<std::uint64_t, 2>, kWeaponPlayerCount> result{};
         for (std::size_t i = 0; i < result.size(); ++i) {
-            const auto name = std::string(kMenuCharacterNames[i]) + "_Weapon";
+            const auto name = std::string(player_roster::characters[i].menu) + "_Weapon";
             result[i] = {CostumeSpec(name.c_str()), CostumeSpec((name + "_MainMenu").c_str())};
         }
         return result;
@@ -5588,22 +5862,28 @@ bool Unlocked(const RegisteredWeaponSkin& skin) {
            (p.requiredStoryFlag.empty() || IsStoryFlagSet(p.requiredStoryFlag.c_str()));
 }
 
-std::size_t FindSelection(std::uint8_t player, const std::string& key) {
+std::size_t FindSelection(std::uint8_t player, const std::string& key, bool appearance = false) {
     if (!key.empty()) {
         for (std::size_t i = 0; i < weaponSkins.size(); ++i) {
             const auto& skin = weaponSkins[i];
-            if (skin.player == player && skin.saveKey == key) return i;
+            if (skin.saveKey != key) continue;
+            if (skin.player == player) return i;
+            if (appearance) {
+                const auto look = weapon_looks::ForPlayer(weaponSkins, i, player);
+                if (look < weaponSkins.size()) return look;
+            }
         }
     }
     return stock;
 }
 
 std::size_t EquippedItem(std::uint8_t player) {
+    if (player >= equippedWeaponItems.size()) return stock;
     return FindSelection(player, equippedWeaponItems[player]);
 }
 
 std::size_t EquippedSkin(std::uint8_t player) {
-    return FindSelection(player, equippedWeaponSkins[player]);
+    return FindSelection(player, equippedWeaponSkins[player], true);
 }
 
 std::size_t Appearance(std::uint8_t player) {
@@ -5694,7 +5974,7 @@ void PrepareNativeWeapons() {
                 player = std::filesystem::path(exe).parent_path().parent_path().parent_path() /
                     L"Mods" / L".retroprofiles" / (plugin + L".json");
             }
-            RegisterWeaponSkins(outfit_effects::ResolveWeaponSkins({},
+            RegisterWeaponSkins(outfit_effects::ResolveWeaponSkins(loose.weapons,
                 outfit_effects::LoadWeaponSkins(loose.profile, Log), player, Log),
                 std::filesystem::path(plugin).u8string());
         }
@@ -5706,7 +5986,7 @@ void PrepareNativeWeapons() {
     }
     std::vector<std::size_t> candidates;
     for (std::size_t i=0; i<weaponSkins.size(); ++i)
-        if (!weaponSkins[i].vanilla) candidates.push_back(i);
+        if (!weaponSkins[i].vanilla && weaponSkins[i].player < equippedWeaponItems.size()) candidates.push_back(i);
     std::vector<weapon_data::Registration> entries;
     const auto groups = outfit_effects::GroupWeaponVariants(weaponSkins, candidates);
     for (const auto& group : groups) {
@@ -5715,7 +5995,7 @@ void PrepareNativeWeapons() {
         entries.push_back({&owner, owner.saveKey});
         for (auto i : group.variants) weaponSkins[i].equipment = group.equipment;
     }
-    Log(("Weapon appearances: " + std::to_string(candidates.size()) + " in " +
+    Log(("Non-guest weapon appearances: " + std::to_string(candidates.size()) + " in " +
          std::to_string(groups.size()) + " groups\r\n").c_str());
     Log(("Weapon definitions at item indexing: " + std::to_string(entries.size()) + "\r\n").c_str());
     if (entries.empty()) return;
@@ -5763,7 +6043,7 @@ void IndexItemsWithWeapons() {
     }
 }
 
-std::array<bool, kPlayerCount> validateLoadedWeapon{};
+std::array<bool, kWeaponPlayerCount> validateLoadedWeapon{};
 fits_shop::WeaponLoadouts savedSkills;
 
 const weapon_data::Registration* Definition(const RegisteredWeaponSkin& skin) {
@@ -5804,7 +6084,7 @@ void SyncItems(std::uint8_t player) {
             if (!AvailableLook(skin, HasItem)) equippedWeaponSkins[player].clear();
         }
     }
-    if (nativeRows.empty() || !WeaponNameReader()) return;
+    if (player >= equippedWeaponItems.size() || nativeRows.empty() || !WeaponNameReader()) return;
     const auto current = CurrentSlot(player);
     if (!current) return;
     const auto index = NativeSelection(player, current);
@@ -5818,7 +6098,7 @@ void SyncItems(std::uint8_t player) {
 void PopulateInventory(std::byte* buffer, int size) {
     // A previous build may have equipped an item which now exists only as
     // a finish. Keep its model unless a separate appearance was selected.
-    for (std::uint8_t player=0; player<kPlayerCount; ++player) {
+    for (std::uint8_t player=0; player<equippedWeaponItems.size(); ++player) {
         const auto i = EquippedItem(player);
         if (i == stock || weaponSkins[i].vanilla) {
             equippedWeaponItems[player].clear();
@@ -6033,12 +6313,6 @@ void* MeshEmissiveSettings(void* mesh) {
     return nullptr;
 }
 
-struct alignas(16) PreviewTransform {
-    float rotation[4]{0, 0, 0, 1};
-    float translation[4]{};
-    float scale[4]{1, 1, 1, 0};
-};
-
 void* AddPreviewComponent(void* actor, void* type, const PreviewTransform& transform, bool deferred) {
     auto* add = modular_outfit::FindNativeFunction(actor, "AddComponentByClass", 80);
     if (!type || !add || !modular_outfit::FindNativeFunction(actor, "K2_DestroyComponent", 8)) return nullptr;
@@ -6235,8 +6509,7 @@ bool UseStockPreviewBounds(void* component, void* root) {
     return true;
 }
 
-void RestoreStaticPreview() {
-    auto& state = picker.staticPreview;
+void RestoreStaticPreview(StaticPreview& state) {
     if (auto* component = TrackedWeakObject(state.stockComponent)) {
         SetPreviewVisibility(component, state.stockVisible);
     }
@@ -6250,6 +6523,139 @@ using PreviewVector = std::array<float, 3>;
 
 PreviewVector CrossProduct(const PreviewVector& a, const PreviewVector& b) {
     return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+
+// Masamune's grip is the pivot. Rebirth's default framing puts the blade
+// below the viewport. Offset in mesh space so the native diagonal is retained.
+PreviewTransform FrameSephirothSword(PreviewTransform pose, const PreviewBounds& bounds) {
+    constexpr float maxHalfLength = 80.f;
+    constexpr float centerX = -62.f;
+    const auto scale = std::min(1.f, maxHalfLength / bounds.extent[0]);
+    PreviewVector offset{};
+    for (int i = 0; i < 3; ++i) {
+        offset[i] = ((i == 0 ? centerX : 0.f) - scale * bounds.center[i]) * pose.scale[i];
+        pose.scale[i] *= scale;
+    }
+    const PreviewVector axis{pose.rotation[0], pose.rotation[1], pose.rotation[2]};
+    const auto cross = CrossProduct(axis, offset);
+    const auto twice = CrossProduct(axis, cross);
+    for (int i = 0; i < 3; ++i)
+        pose.translation[i] += offset[i] + 2.f * (pose.rotation[3] * cross[i] + twice[i]);
+    return pose;
+}
+
+bool ValidSwordBounds(const PreviewBounds& bounds) {
+    return bounds.extent[0] > 1.f && bounds.extent[0] < 1000.f &&
+        std::all_of(std::begin(bounds.center), std::end(bounds.center),
+                    [](float x) { return std::abs(x) <= 1000.f; });
+}
+
+void SetPreviewTransform(void* component, const PreviewTransform& pose) {
+    unreal::Call move(component, "K2_SetWorldTransform");
+    move.Put("NewTransform", pose).Put("bTeleport", true).Invoke(modular_outfit::ProcessEvent);
+}
+
+void RestoreSwordFraming() {
+    auto& frame = picker.framing;
+    if (!frame.mesh) return;
+    if (frame.attached.actor) {
+        RestoreStaticPreview(frame.attached);
+    } else if (auto* component = TrackedWeakObject(frame.attached.stockComponent)) {
+        try { SetPreviewTransform(component, frame.original); }
+        catch (const std::exception& e) { Log(e.what()); Log("\r\n"); }
+    }
+    frame = {};
+}
+
+// Rebirth animates the preview actor's root after the menu tick. Keep the
+// framing on a child so the native turntable cannot overwrite its offset.
+bool AttachSwordPreview(void* actor, void* root, void* mesh, bool skeletal, const PreviewBounds& bounds) {
+    auto* visible = modular_outfit::FindNativeFunction(root, "IsVisible", 1);
+    if (!visible || !modular_outfit::FindNativeFunction(root, "SetVisibility", 2)) return false;
+    const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
+                                      : mesh_compatibility::Target::Rebirth105;
+    auto* type = custom_model_import::LoadNativeClass(skeletal ? L"/Script/Engine.SkeletalMeshComponent"
+                                                              : L"/Script/Engine.StaticMeshComponent", target);
+    auto* child = AddPreviewComponent(actor, type, FrameSephirothSword({}, bounds), false);
+    if (!child) return false;
+    try {
+        if (auto* collision = modular_outfit::FindNativeFunction(child, "SetCollisionEnabled", 1)) {
+            std::uint8_t disabled{};
+            modular_outfit::ProcessEvent(child, collision, &disabled);
+        }
+        if (skeletal) {
+            SetWeaponMesh(child, mesh);
+        } else {
+            unreal::Call set(child, "SetStaticMesh");
+            set.Put("NewMesh", mesh).Invoke(modular_outfit::ProcessEvent);
+        }
+        if (ObjectProperty(child, "AttachParent") != root ||
+            ObjectProperty(child, skeletal ? "SkeletalMesh" : "StaticMesh") != mesh) {
+            DestroyPreviewComponent(actor, child);
+            return false;
+        }
+        auto* materials = PreviewObjectArray(root, "OverrideMaterials");
+        auto* set = modular_outfit::FindNativeFunction(child, "SetMaterial", 16);
+        if (set && materials && materials->data && materials->count <= 64) {
+            for (int i = 0; i < materials->count; ++i) {
+                if (!materials->data[i]) continue;
+                struct { int slot; int layer; void* material; } params{i, 0, materials->data[i]};
+                modular_outfit::ProcessEvent(child, set, &params);
+            }
+        }
+    } catch (const std::exception& e) {
+        DestroyPreviewComponent(actor, child);
+        Log(("Could not attach Sephiroth weapon preview: " + std::string(e.what()) + "\r\n").c_str());
+        return false;
+    }
+    auto& state = picker.framing.attached;
+    modular_outfit::ProcessEvent(root, visible, &state.stockVisible);
+    SetTrackedWeakObject(state.actor, actor);
+    SetTrackedWeakObject(state.component, child);
+    SetTrackedWeakObject(state.stockComponent, root);
+    SetPreviewVisibility(root, false);
+    return true;
+}
+
+void UpdateSwordFraming(void* window, void* world) {
+    if (Field<std::uint64_t>(window, 0x420) != CostumeSpec("W_SWD_0001")) {
+        RestoreSwordFraming();
+        return;
+    }
+    auto* actor = NativeWeaponPreview(window, world);
+    if (!actor) return;
+    // A skin on a static prop already has its own child with a relative pose.
+    if (picker.staticPreview.component && TrackedWeakObject(picker.staticPreview.actor) == actor) return;
+    auto* component = MeshComponent(actor);
+    const bool skeletal = component != nullptr;
+    if (!component) component = ObjectProperty(actor, "RootComponent");
+    auto* mesh = ObjectProperty(component, skeletal ? "SkeletalMesh" : "StaticMesh");
+    if (!mesh) return;
+    auto& frame = picker.framing;
+    if (frame.attached.stockComponent && TrackedWeakObject(frame.attached.stockComponent) == component &&
+        TrackedWeakObject(frame.mesh) == mesh &&
+        (!frame.attached.actor || TrackedWeakObject(frame.attached.component))) return;
+    RestoreSwordFraming();
+    PreviewBounds bounds;
+    ReadPreviewBounds(mesh, skeletal ? "GetImportedBounds" : "GetBounds", bounds);
+    // The cooked Masamune bounds are also usable on builds without a reflected getter.
+    if (!ValidSwordBounds(bounds))
+        bounds = {{91.84f, 0.f, 7.04f}, {124.94f, 3.56f, 11.99f}, 125.57f};
+    if (ObjectProperty(actor, "RootComponent") == component &&
+        AttachSwordPreview(actor, component, mesh, skeletal, bounds)) {
+        SetTrackedWeakObject(frame.mesh, mesh);
+        return;
+    }
+    try {
+        unreal::Call get(component, "K2_GetComponentToWorld");
+        get.Invoke(modular_outfit::ProcessEvent);
+        frame.original = get.Get<PreviewTransform>("ReturnValue");
+        SetPreviewTransform(component, FrameSephirothSword(frame.original, bounds));
+        SetTrackedWeakObject(frame.attached.stockComponent, component);
+        SetTrackedWeakObject(frame.mesh, mesh);
+    } catch (const std::exception& e) {
+        Log(("Could not center Sephiroth weapon preview: " + std::string(e.what()) + "\r\n").c_str());
+    }
 }
 
 bool ApplyStockGlovePose(void* component) {
@@ -6333,7 +6739,7 @@ void ShowSkinOnStaticPreview(void* actor, void* root, void* mesh) {
     const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
                                       : mesh_compatibility::Target::Rebirth105;
     void* component = nullptr;
-    if (std::string_view(kMenuCharacterNames[picker.player]) == "Tifa") {
+    if (std::string_view(player_roster::characters[picker.player].menu) == "Tifa") {
         static auto* poseable = custom_model_import::LoadNativeClass(L"/Script/Engine.PoseableMeshComponent", target);
         component = AddPreviewComponent(actor, poseable, {}, false);
         if (component && (!UseStockPreviewBounds(component, root) ||
@@ -6348,7 +6754,9 @@ void ShowSkinOnStaticPreview(void* actor, void* root, void* mesh) {
         PreviewBounds stockBounds, skinBounds;
         ReadPreviewBounds(ObjectProperty(root, "StaticMesh"), "GetBounds", stockBounds);
         ReadPreviewBounds(mesh, "GetImportedBounds", skinBounds);
-        if (std::isfinite(stockBounds.radius) && std::isfinite(skinBounds.radius) &&
+        if (picker.player == player_roster::sephiroth && ValidSwordBounds(skinBounds)) {
+            transform = FrameSephirothSword({}, skinBounds);
+        } else if (std::isfinite(stockBounds.radius) && std::isfinite(skinBounds.radius) &&
             stockBounds.radius > 0 && skinBounds.radius > 0) {
             const auto scale = std::clamp(stockBounds.radius / skinBounds.radius, 0.25f, 4.f);
             for (int i = 0; i < 3; ++i) {
@@ -6374,8 +6782,9 @@ void ShowSkinOnStaticPreview(void* actor, void* root, void* mesh) {
 }
 
 void RestorePreview() {
+    RestoreSwordFraming();
     RestorePreviewEmissive();
-    if (picker.staticPreview.actor) RestoreStaticPreview();
+    if (picker.staticPreview.actor) RestoreStaticPreview(picker.staticPreview);
     UpdateMesh(nullptr, picker.preview, stock);
 }
 
@@ -6394,7 +6803,7 @@ void TickPreview(void* window, void* world) {
         }
         return;
     }
-    if (picker.staticPreview.actor) RestoreStaticPreview();
+    if (picker.staticPreview.actor) RestoreStaticPreview(picker.staticPreview);
     auto& preview = picker.preview;
     if (preview.component && TrackedWeakObject(preview.component) != component) RestorePreview();
     auto* original = BaseMesh(component, preview);
@@ -6504,17 +6913,23 @@ void TickWeaponSkins() {
     auto* menu = MenuWorld();
     auto* field = ResolveNamedCall<void*(*)(), kNamedGetFieldWorld>()();
     RefreshGrants(field);
-    for (std::uint8_t player = 0; player < kPlayerCount; ++player) {
+    for (std::uint8_t player = 0; player < kWeaponPlayerCount; ++player) {
         SyncItems(player);
         const auto equipped = Appearance(player);
-        if (equipped != stock || menuMeshes[player].component) {
-            UpdateMesh(WeaponComponent(player, menu, true), menuMeshes[player], equipped);
+        // Guests can lack a separate inventory preview actor. Preview on the
+        // party model while keeping the field model on the confirmed look.
+        const auto displayed = preview && picker.nested && picker.player == player &&
+            player_roster::IsGuest(player) ? picker.draft : equipped;
+        if (displayed != stock || menuMeshes[player].component) {
+            UpdateMesh(WeaponComponent(player, menu, true), menuMeshes[player], displayed);
         }
         if (equipped != stock || fieldMeshes[player].component) {
             UpdateMesh(WeaponComponent(player, field, false), fieldMeshes[player], equipped);
         }
     }
     if (preview) TickPreview(window, menu);
+    if (window && picker.player == player_roster::sephiroth && picker.requestedGuestPreview)
+        UpdateSwordFraming(window, menu);
 }
 
 void AddOutfit(OutfitDialog& options, std::uint64_t spec, int variant, const wchar_t* label,
@@ -6603,6 +7018,10 @@ bool IsMainMenuFitChangeLocked() {
 
 bool IsVanillaOutfitUnlocked(const CostumeLabel& costume) {
     switch (costume.unlock) {
+    case OutfitRequirement::Flashback:
+        // The story equips the clean and dirty uniforms as distinct native
+        // variants. Never offer either as a permanent replacement for Cloud.
+        return EquippedSpec(0) == CostumeSpec(costume.spec);
     case OutfitRequirement::Default:
         return true;
     case OutfitRequirement::KeyItem:
@@ -6884,7 +7303,7 @@ void AppendFitsToShopProducts(void* productNames, int count) {
                     }
                 }
                 const auto& outfit = importedOutfits[i];
-                const auto* player = kMenuCharacterNames[outfit.player];
+                const auto* player = player_roster::characters[outfit.player].menu;
                 const auto& family = importedEffects[i].family;
                 const auto text = (family.empty() ? CustomLabel(outfit) : family) +
                     L" (" + std::wstring(player, player + std::strlen(player)) + L")";
@@ -7327,15 +7746,25 @@ OutfitDialog GetOutfitOptions(void* window, bool appearance = false) {
     if (options.player >= kPlayerCount) {
         return options;
     }
+    const auto* current = options.player == 0 ? FindCostume(EquippedSpec(0)) : nullptr;
+    const bool flashback = current && current->unlock == OutfitRequirement::Flashback;
     for (const auto& costume : kCostumeLabels) {
-        if (costume.player != options.player || !IsVanillaOutfitUnlocked(costume)) {
-            continue;
-        }
+        if (costume.player != options.player) continue;
+        if (costume.unlock == OutfitRequirement::Flashback) {
+            if (&costume != current) continue;
+        } else if ((flashback && costume.isDefault) || !IsVanillaOutfitUnlocked(costume)) continue;
         const auto spec = CostumeSpec(costume.spec);
         if (SharedInfantrySpec(spec) != spec) continue;
-        const int variant = ResolveNamedCall<int(*)(std::uint8_t, std::uint64_t), kNamedFindCostumeVariant>()(options.player, spec);
+        int variant = 0;
+        if (costume.unlock == OutfitRequirement::Flashback) {
+            variant = ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(options.player);
+        } else if (!player_roster::IsGuest(options.player)) {
+            variant = ResolveNamedCall<int(*)(std::uint8_t, std::uint64_t), kNamedFindCostumeVariant>()(options.player, spec);
+        }
         if (variant || costume.isDefault) {
-            AddOutfit(options, spec, variant, costume.text.data);
+            const auto* label = options.player == 0 && costume.isDefault && CloudFitSpec(spec) == CostumeSpec(kCloudFlashback)
+                ? kFirstClass : costume.text.data;
+            AddOutfit(options, spec, variant, label);
         } else if (costume.useModelFallback) {
             AddOutfit(options, spec, -1, costume.text.data);
         }
@@ -7782,8 +8211,18 @@ void SetAppearanceMode(void* window, bool appearance) {
     SetText(Field<void*>(window, 0x520), appearance ? GameText(pickerTitle) : GameText(L"$menu_mainmenu_0010_0000"));
 }
 
+void RestoreSwordPanel() {
+    if (!picker.swordPanel) return;
+    if (auto* panel = TrackedWeakObject(picker.swordPanel)) {
+        ResolveNamedCall<void(*)(void*, float), kNamedSetRenderOpacity>()(panel, picker.swordPanelOpacity);
+    }
+    picker.swordPanel = 0;
+    picker.swordPanelReady = false;
+}
+
 void ResetPicker() {
     picker.highlight.Clear();
+    RestoreSwordPanel();
     RestorePreview();
     if (auto* window = picker.nested ? TrackedWeakObject(picker.window) : nullptr;
         window && Field<std::uint8_t>(window, 0x590) == appearancePickerReady) {
@@ -7807,12 +8246,87 @@ int NativeIndex(void* window, const char* id) {
     return -1;
 }
 
+// Guest chapters can equip a sword without listing it in inventory. Supply
+// a display row only. Never pass that index to the native inventory handlers.
+bool GuestSwordRow(void* window, int index) {
+    return index == 0 && player_roster::IsGuest(picker.player) && Inventory(window).count == 0;
+}
+
+std::size_t GuestPreviewSlot() {
+    // Use the same virtual call as OnEquipIdListSelectedItem after it has
+    // resolved the inventory index to an item name. Check the argument setup
+    // and slot before invoking it independently of the native list.
+    const auto* select = At<const std::uint8_t*>(kEquipment.selectPicker.target);
+    constexpr std::uint8_t setup[]{
+        0x48, 0x8B, 0x03, 0x45, 0x33, 0xC0, 0x49, 0x8B, 0xD6, 0x48, 0x8B, 0xCB, 0xFF, 0x90};
+    if (std::memcmp(select + 0x22A, setup, sizeof(setup))) return 0;
+    std::uint32_t offset{};
+    std::memcpy(&offset, select + 0x22A + sizeof(setup), sizeof(offset));
+    return offset == (legacyRuntime ? 0x4E8u : 0x4F0u) ? offset / sizeof(void*) : 0;
+}
+
+void RequestGuestSwordPreview(void* window) {
+    static const auto slot = GuestPreviewSlot();
+    if (!slot || !IsType(window, "EndEquipWindow")) {
+        Log("Guest weapon preview binding unavailable\r\n");
+        return;
+    }
+    using Preview = void(*)(void*, const std::uint64_t*, bool);
+    const auto preview = reinterpret_cast<Preview>(Field<void**>(window, 0)[slot]);
+    const auto item = CostumeSpec(picker.player == player_roster::sephiroth ? "W_SWD_0001" : "W_TSW_9001");
+    preview(window, &item, false);
+    if (Field<std::uint64_t>(window, 0x420) != item) Log("Guest weapon preview item unavailable\r\n");
+}
+
 int AppearanceRow(void* window) {
-    return Inventory(window).count;
+    return GuestSwordRow(window, 0) ? 1 : Inventory(window).count;
+}
+
+bool CustomRow(void* window, int index) {
+    return picker.nested || GuestSwordRow(window, index) || index == AppearanceRow(window);
 }
 
 bool OwnsLook(void* window, const RegisteredWeaponSkin& skin) {
+    // The guest weapon list omits Cloud's inventory. Use the same ownership
+    // check for shared equipment as when restoring a saved appearance.
+    if (picker.player == player_roster::zack && skin.player == 0) return AvailableLook(skin, HasItem);
     return AvailableLook(skin, [&](const char* id) { return NativeIndex(window, id) >= 0; });
+}
+
+void HideGearDetails(void* window) {
+    RestoreSwordPanel();
+    for (const auto* name : kStockGearDetailWidgets) {
+        SetPickerVisibility(picker.visibility, FindWidget(window, name), kCollapsed);
+    }
+}
+
+void ShowGuestSwordDetails(void* window) {
+    // There is no inventory selection to populate the shared Ability Info panel.
+    // Overwrite both text fields, and suppress the previous weapon's video and bonus.
+    auto* panel = Field<void*>(window, 0x558);
+    auto* title = panel ? Field<void*>(panel, 0x3D0) : nullptr;
+    auto* body = panel ? Field<void*>(panel, 0x3D8) : nullptr;
+    if (!title || !body) return;
+    const bool ready = Field<std::uint8_t>(window, 0x590) == weaponPickerReady;
+    if (!picker.swordPanel || TrackedWeakObject(picker.swordPanel) != panel) {
+        HideGearDetails(window);
+        SetTrackedWeakObject(picker.swordPanel, panel);
+        picker.swordPanelOpacity = Field<float>(panel, 0xC4);
+    } else if (picker.swordPanelReady) {
+        return;
+    }
+    const auto name = guest_equipment::WeaponName(picker.player, title);
+    const auto text = guest_equipment::WeaponDescription(picker.player, body);
+    const int nameSize = static_cast<int>(name.size() + 1);
+    const int textSize = static_cast<int>(text.size() + 1);
+    SetText(title, {name.c_str(), nameSize, nameSize});
+    SetText(body, {text.c_str(), textSize, textSize});
+    SetPickerVisibility(picker.visibility, Field<void*>(panel, 0x3C8), kCollapsed);
+    SetPickerVisibility(picker.visibility, FindWidget(panel, "MovieBillboard"), kCollapsed);
+    SetPickerVisibility(picker.visibility, FindWidget(panel, "BonusTitleBox"), kCollapsed);
+    for (auto* widget : {title, body, panel}) SetPickerVisibility(picker.visibility, widget, kHitTestInvisible);
+    ResolveNamedCall<void(*)(void*, float), kNamedSetRenderOpacity>()(panel, 1.0f);
+    picker.swordPanelReady = ready;
 }
 
 void Refresh(void* window, int count, int focus = -1) {
@@ -7825,8 +8339,9 @@ void Refresh(void* window, int count, int focus = -1) {
     ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(list);
     if (focus >= 0) FocusListRow(list, focus);
     picker.refreshing = false;
-    if (focus >= 0 && (picker.nested || focus == AppearanceRow(window))) {
+    if (focus >= 0 && CustomRow(window, focus)) {
         picker.highlight.Select(list, focus);
+        if (!picker.nested && GuestSwordRow(window, focus)) ShowGuestSwordDetails(window);
     }
 }
 
@@ -7837,9 +8352,9 @@ void Attach(void* window) {
         !SkeletalMeshSetterSlot() || !EquipmentPickerList(window) || Field<int>(window, 0x7B4) != kWeapon ||
         state < 0x14 || state > weaponPickerReady) return;
     const auto player = SelectedPlayer(window);
-    if (player >= kPlayerCount || std::none_of(weaponSkins.begin(), weaponSkins.end(), [&](const auto& skin) {
-        return skin.player == player;
-    })) return;
+    if (player >= kWeaponPlayerCount) return;
+    if (!player_roster::IsGuest(player) && std::none_of(weaponSkins.begin(), weaponSkins.end(),
+        [&](const auto& skin) { return skin.player == player; })) return;
     SetTrackedWeakObject(picker.window, window);
     picker.player = player;
     const auto names = Inventory(window);
@@ -7848,7 +8363,7 @@ void Attach(void* window) {
         if (NativeSelection(player, names.data[i]) != stock) ++mods;
     Log(("Native weapon picker: " + std::to_string(names.count) + " items including " +
          std::to_string(mods) + " modded\r\n").c_str());
-    Refresh(window, AppearanceRow(window) + 1);
+    Refresh(window, AppearanceRow(window) + 1, GuestSwordRow(window, 0) ? 0 : -1);
 }
 
 void MaintainPicker(void* window) {
@@ -7858,16 +8373,16 @@ void MaintainPicker(void* window) {
         return;
     }
     if (!picker.nested && Field<std::uint8_t>(window, 0x590) == weaponPickerReady) {
+        if (!picker.requestedGuestPreview && GuestSwordRow(window, 0)) {
+            picker.requestedGuestPreview = true;
+            RequestGuestSwordPreview(window);
+        }
         auto* list = EquipmentPickerList(window);
 
         const auto count = AppearanceRow(window) + 1;
-        if (list && Field<int>(list, 0x838) != count) Refresh(window, count);
-    }
-}
-
-void HideGearDetails(void* window) {
-    for (const auto* name : kStockGearDetailWidgets) {
-        SetPickerVisibility(picker.visibility, FindWidget(window, name), kCollapsed);
+        if (list && Field<int>(list, 0x838) != count)
+            Refresh(window, count, GuestSwordRow(window, 0) ? 0 : -1);
+        if (GuestSwordRow(window, picker.highlight.selected)) ShowGuestSwordDetails(window);
     }
 }
 
@@ -7899,7 +8414,8 @@ void Open(void* window) {
     std::vector<std::size_t> available;
     for (std::size_t i = 0; i < weaponSkins.size(); ++i) {
         const auto& skin = weaponSkins[i];
-        if (skin.player == picker.player && !skin.loadFailed && OwnsLook(window, skin)) available.push_back(i);
+        if (weapon_looks::ForPlayer(weaponSkins, i, picker.player) == i && !skin.loadFailed && OwnsLook(window, skin))
+            available.push_back(i);
     }
     const auto equipped = EquippedSkin(picker.player);
     picker.openFamily = stock;
@@ -7928,7 +8444,7 @@ bool SetupRow(void* window, void* row, int index) {
         if (previous == row) RestoreVisibility(entry.visibility);
         return !previous || previous == row;
     }), picker.rows.end());
-    if (!picker.nested && index != AppearanceRow(window)) return false;
+    if (!CustomRow(window, index)) return false;
     if (picker.nested && (index < 0 || static_cast<std::size_t>(index) >= picker.Rows().size())) return true;
 
     auto& state = picker.rows.emplace_back();
@@ -7937,13 +8453,26 @@ bool SetupRow(void* window, void* row, int index) {
         SetPickerVisibility(state.visibility, FindWidget(row, name), kCollapsed);
     }
     auto* icon = FindWidget(row, "Icon_Item");
-    if (picker.nested) {
+    const bool sword = !picker.nested && GuestSwordRow(window, index);
+    if (picker.nested || sword) {
         // The native weapon list indexes these icons by party member.
         SetPickerItemIcon(state.visibility, icon, kWeaponIconLayer, picker.player);
     } else {
         SetPickerItemIcon(state.visibility, icon, kSettingsIconLayer, kSettingsIcon);
     }
-    SetPickerVisibility(state.visibility, Field<void*>(row, 0x3F0), kCollapsed);
+    if (auto* badge = Field<void*>(row, 0x3F0)) {
+        if (sword) At<void(*)(void*, std::uint8_t, bool, bool)>(Binding::setPickerMemberBadge)(
+            badge, picker.player, false, false);
+        SetPickerVisibility(state.visibility, badge, sword ? kChildrenHitTestVisible : kCollapsed);
+    }
+    auto* title = FindWidget(row, "Txt_Title");
+    if (sword) {
+        const auto name = guest_equipment::WeaponName(picker.player, title);
+        const int length = static_cast<int>(name.size() + 1);
+        SetText(title, {name.c_str(), length, length});
+        picker.highlight.Bind(row, index);
+        return true;
+    }
     const auto selection = picker.nested ? picker.Rows()[index] : EquippedSkin(picker.player);
     std::wstring localized;
     if (selection != stock && weaponSkins[selection].vanilla)
@@ -7954,7 +8483,7 @@ bool SetupRow(void* window, void* row, int index) {
     if (picker.nested && picker.openFamily == stock && picker.families[index].variants.size() > 1)
         text = weaponSkins[selection].family + L"  \u203A";
     const auto length = static_cast<int>(text.size() + 1);
-    SetText(FindWidget(row, "Txt_Title"), {text.c_str(), length, length});
+    SetText(title, {text.c_str(), length, length});
     picker.highlight.Bind(row, index);
     return true;
 }
@@ -7962,7 +8491,7 @@ bool SetupRow(void* window, void* row, int index) {
 bool SelectRow(void* window, int index) {
     if (!IsOpen(window)) return false;
     if (picker.refreshing) return true;
-    if (picker.nested || index == AppearanceRow(window)) picker.highlight.Select(EquipmentPickerList(window), index);
+    if (CustomRow(window, index)) picker.highlight.Select(EquipmentPickerList(window), index);
     else picker.highlight.Clear();
     if (picker.nested) {
         if (index >= 0 && static_cast<std::size_t>(index) < picker.Rows().size()) {
@@ -7972,10 +8501,12 @@ bool SelectRow(void* window, int index) {
     }
     if (picker.draft != stock) RestorePreview();
     picker.draft = stock;
-    if (index == AppearanceRow(window)) {
-        HideGearDetails(window);
+    if (CustomRow(window, index)) {
+        if (GuestSwordRow(window, index)) ShowGuestSwordDetails(window);
+        else HideGearDetails(window);
         return true;
     }
+    RestoreSwordPanel();
     RestoreVisibility(picker.visibility);
     const auto items = Inventory(window);
     if (index < 0 || index >= items.count) return true;
@@ -7987,7 +8518,7 @@ bool PressRow(void* window, int index) {
     if (!IsOpen(window)) return false;
     if (picker.refreshing) return true;
     if (!picker.nested) {
-        if (index == AppearanceRow(window)) {
+        if (CustomRow(window, index)) {
             if (Field<std::uint8_t>(window, 0x590) == weaponPickerReady) Open(window);
             return true;
         }
@@ -8048,7 +8579,7 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
     } else if (!outfitList.appearance && !outfitList.options.choices[index].Selected()) {
         const auto& look = wardrobe.looks[outfitList.options.player];
         std::wstring text = std::wstring(kOutfitAppearance) + L"  \u203A  ";
-        text += look.Selected() ? ResolveGameText(look.label, label) : kMatchOutfit;
+        text += look.Selected() ? ResolveGameText(look.custom ? look.label : EquippedOutfitText(look).data, label) : kMatchOutfit;
         const auto length = static_cast<int>(text.size()+1);
         SetText(label, {text.c_str(), length, length});
         SetPickerItemIcon(outfitList.visibility, icon, kSettingsIconLayer, kSettingsIcon);
@@ -8141,8 +8672,17 @@ const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice) {
         std::uint64_t spec;
         outfit_effects::Effects effects;
     };
+    const auto mastered = [](int rarity) {
+        outfit_effects::Effects effects;
+        effects.rarity = rarity;
+        effects.familyStartingRank = outfit_effects::maxFitRank;
+        return effects;
+    };
     static const BuiltIn presets[] = {
-        {CostumeSpec("PC0000_00_Cloud_Standard"), [&] {
+        {CostumeSpec(kCloudFlashback), mastered(4)},
+        {CostumeSpec("PC0009_00_Zack_Standard"), mastered(4)},
+        {CostumeSpec("PC0010_00_Sephiroth_Standard"), mastered(5)},
+        {CostumeSpec(kExSoldier.spec), [&] {
             auto effects = make(1, {}, {{L"M_COM_002", 1}});
             effects.progression = {
                 {500, std::vector<outfit_effects::Materia>{{L"M_COM_002", 2}}},
@@ -8205,7 +8745,7 @@ const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice) {
         {CostumeSpec("PC0007_01_CaitSith_Loveless"), make(4, {{strength, -5}, {vitality, -10}, {luck, 15}},
             {{L"M_MAG_107", 2}})},
     };
-    const auto spec = SharedInfantrySpec(choice.spec);
+    const auto spec = OutfitDefinitionSpec(choice.spec);
     const auto found = std::find_if(std::begin(presets), std::end(presets),
                                     [&](const auto& outfit) { return outfit.spec == spec; });
     if (found != std::end(presets)) {
@@ -8268,7 +8808,7 @@ std::wstring DescribeOutfit(const OutfitChoice& choice, void* widget) {
         const auto* effects = OutfitEffects(choice);
         return effects ? effects->description : std::wstring{};
     }
-    const auto* costume = FindCostume(SharedInfantrySpec(choice.spec));
+    const auto* costume = FindCostume(OutfitDefinitionSpec(choice.spec));
     return costume ? ResolveGameText(costume->description, widget) : std::wstring{};
 }
 
@@ -8304,7 +8844,7 @@ std::string OutfitProgressionKey(const OutfitChoice& choice) {
         const auto index = choice.custom - 1;
         return outfitPurchaseKeys[importedEffects[index].familyBase.value_or(index)];
     }
-    const auto* costume = FindCostume(SharedInfantrySpec(choice.spec));
+    const auto* costume = FindCostume(OutfitDefinitionSpec(choice.spec));
     return costume ? fits_shop::OutfitKey(std::string("vanilla:") + costume->spec) : std::string{};
 }
 
@@ -8691,6 +9231,13 @@ void* CreateEquipmentWidget(void* window, void* model) {
 void UpdateOutfitOrbit(void* window) {
     auto* orbit = Field<void*>(window, 0x510); // MemberEquipList
     auto* accessory = orbit ? FindWidget(orbit, "Equip_03") : nullptr;
+    const auto player = SelectedPlayer(window);
+    if (orbit && player == player_roster::zack) {
+        if (auto* armor = FindWidget(orbit, "Equip_02"))
+            SetText(FindWidget(armor, "Txt_Title"), guest_equipment::LockedGearName(player, kArmor));
+        if (accessory)
+            SetText(FindWidget(accessory, "Txt_Title"), guest_equipment::LockedGearName(player, kAccessories));
+    }
     auto* slot = accessory ? Field<void*>(accessory, 0x28) : nullptr;
     if (!IsCanvasSlot(slot)) {
         return;
@@ -8772,7 +9319,6 @@ void UpdateOutfitOrbit(void* window) {
     if (auto* effect = ResolveResolveWeakObject()(&effectHandle)) {
         // The cloned brush uses the stock streak. Give the FIT row its own
         // finite fade because the accessory animation does not own this widget.
-        const auto player = SelectedPlayer(window);
         const auto now = GetTickCount64();
         if (player != orbitFlashPlayer) {
             orbitFlashStarted = orbitFlashPlayer < kPlayerCount && player < kPlayerCount ? now : 0;
@@ -8884,14 +9430,14 @@ void SetFitShopPortrait(void* panel, std::size_t outfitIndex) {
 }
 
 bool IsEmbeddedPortrait(std::string_view name) {
-    return name.rfind("LOVELESS_", 0) == 0;
+    return name == "SHINRAS_HERO" || name == "ZACK_FIRST_CLASS" || name.rfind("LOVELESS_", 0) == 0;
 }
 
 std::string OutfitPortraitPath(const OutfitChoice& choice) {
     if (choice.custom) {
         return CustomPortraitPath(choice.custom);
     }
-    const auto* costume = FindCostume(choice.spec);
+    const auto* costume = FindCostume(CloudFitSpec(choice.spec));
     if (costume && !vanillaPortraitPaths[costume - kCostumeLabels].empty()) {
         return vanillaPortraitPaths[costume - kCostumeLabels];
     }
@@ -8976,6 +9522,15 @@ void SetInfoScrollOffset(void* scroll, float offset) {
     }
 }
 
+auto GamepadStateReader() {
+    static const auto getState = [] {
+        const auto library = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        return library ? reinterpret_cast<decltype(&XInputGetState)>(
+            GetProcAddress(library, "XInputGetState")) : nullptr;
+    }();
+    return getState;
+}
+
 void TickOutfitInfoScroll(FitInfoScroll& info) {
     auto* scroll = ResolveResolveWeakObject()(&info.infoScroll);
     auto* slate = scroll ? Field<void*>(scroll, 0x870) : nullptr;
@@ -9015,11 +9570,7 @@ void TickOutfitInfoScroll(FitInfoScroll& info) {
     if (foregroundProcess != GetCurrentProcessId()) {
         return;
     }
-    static const auto getState = [] {
-        const auto library = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        return library ? reinterpret_cast<decltype(&XInputGetState)>(
-            GetProcAddress(library, "XInputGetState")) : nullptr;
-    }();
+    const auto getState = GamepadStateReader();
     bool gamepadPrompt = info.infoScrollUsesGamepad;
     float direction = (GetAsyncKeyState(VK_NEXT) < 0 ? 1.0f : 0.0f) -
                       (GetAsyncKeyState(VK_PRIOR) < 0 ? 1.0f : 0.0f);
@@ -9363,11 +9914,7 @@ bool ConfirmOutfitAppearance(std::uint8_t player, const OutfitChoice& choice) {
     validateLoadedLook[player] = false;
     // Rebuild both actors using the current costume slot. The FIT, its
     // progression and any native story costume remain equipped.
-    QueueMenuPreview(player, EquippedSpec(player));
-    fieldOutfitRebuildPending[player] = true;
-    const auto variant = ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(player);
-    ResolveNamedCall<void(*)(std::uint8_t, int), kNamedSetCostumeVariant>()(player, variant);
-    ResolveNamedCall<void(*)(std::uint8_t), kNamedRequestFieldUpdate>()(0);
+    RefreshOutfitModel(player);
     Log(choice.Selected() ? "Confirmed outfit appearance\r\n" : "Matching equipped outfit\r\n");
     return true;
 }
@@ -9375,6 +9922,7 @@ bool ConfirmOutfitAppearance(std::uint8_t player, const OutfitChoice& choice) {
 void PressEquipmentPickerRow(void* window, int index) {
     if (weapon_appearance::PressRow(window, index)) return;
     if (!IsOutfitList(window)) {
+        guest_equipment::CategoryScope scope(Field<int>(window, 0x7B4));
         ResolveNamedCall<void(*)(void*, int), kNamedPressPicker>()(window, index);
         return;
     }
@@ -9613,7 +10161,10 @@ void PressCategory(void* window, int index) {
     }
     if (index != kOutfits) {
         if (weapon_appearance::IsOpen(window)) return;
-        ResolveNamedCall<void(*)(void*, int), kNamedPressCategory>()(window, index);
+        {
+            guest_equipment::CategoryScope scope(index);
+            ResolveNamedCall<void(*)(void*, int), kNamedPressCategory>()(window, index);
+        }
         if (index == kWeapon) weapon_appearance::Attach(window);
         return;
     }
@@ -9894,7 +10445,7 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
         return panel;
     }
     const auto player = players.data[characterIndex];
-    if (player >= kPlayerCount) {
+    if (player >= kPlayerCount || player_roster::IsGuest(player)) {
         return panel;
     }
 
@@ -10614,6 +11165,11 @@ void RefreshFitMateria() {
     }
 
     for (std::uint8_t player = 0; player < kPlayerCount; ++player) {
+        auto& previous = cached[player];
+        // Guest defaults have no effects. Only visit their native state for
+        // equipped mods or to remove a previously applied effect.
+        if (player_roster::IsGuest(player) && !customOutfits[player].custom &&
+            !previous.entries && !previous.accessoryFit && !previous.directFit) continue;
         const auto fit = ActiveFit(player);
         const auto* entries = ActiveFitMateria(fit, player);
         const auto* accessoryFit = ActiveAccessoryFit(fit, player);
@@ -10622,7 +11178,6 @@ void RefreshFitMateria() {
             entries = nullptr;
         }
         auto* state = static_cast<std::byte*>(manager) + 0x88 + player * 0x8BA0;
-        auto& previous = cached[player];
         if (previous.entries == entries && previous.accessoryFit == accessoryFit &&
             previous.directFit == directFit && previous.playerState == state &&
             previous.generation == fitMateriaLoadGeneration) {
@@ -10787,6 +11342,14 @@ void ApplyBattleApWithFits(void* context, std::uint8_t player, int amount) {
     }
 
     const auto choice = ActiveFit(player);
+    if (!choice.custom && player_roster::IsGuest(player)) return;
+    if (!choice.custom && player == 0) {
+        // Even when the dirty model displays EX SOLDIER's stats, flashback
+        // battles must never advance the present-day default.
+        if (choice.spec == CostumeSpec(kCloudFlashback)) return;
+        const auto* costume = FindCostume(choice.spec);
+        if (costume && costume->isDefault && InNibelheimFlashback()) return;
+    }
     const auto key = OutfitProgressionKey(choice);
     if (key.empty()) {
         return;
@@ -11074,7 +11637,7 @@ bool InstallCheckedCalls(Patch (&patches)[count]) {
         std::memcpy(stub + sizeof(jump), &patch.handler, sizeof(patch.handler));
         const auto relative = static_cast<std::int32_t>(
             reinterpret_cast<std::intptr_t>(stub) - (reinterpret_cast<std::intptr_t>(patch.site) + 5));
-        patch.replacement[0] = 0xe8;
+        patch.replacement[0] = patch.expected[0]; // Preserve CALL vs tail JMP.
         std::memcpy(patch.replacement + 1, &relative, sizeof(relative));
     }
     DWORD protection;
@@ -11094,6 +11657,231 @@ bool InstallCheckedCalls(Patch (&patches)[count]) {
         return false;
     }
     return true;
+}
+
+namespace zack_menu {
+using Route = std::uint8_t(*)();
+using Predicate = bool(*)();
+using BlueprintFlag = void(*)(void*, void*, bool*);
+Route original{};
+Predicate fieldMenuAvailable{}, inBattle{};
+BlueprintFlag skipPause{}, stable{};
+
+bool ReadFlag(BlueprintFlag query) {
+    // These two verified no-argument wrappers only advance FFrame::Code.
+    alignas(16) std::byte frame[0x28]{};
+    bool value{};
+    query(nullptr, frame, &value);
+    return value;
+}
+
+// Parallel has its own menu even after the field menu is unlocked. Its
+// unconditional Materia & Equipment row differs from Save / Load in the
+// visibility result. Change only that result, never the story flags.
+weapon_appearance::ResidentTable conditions;
+std::byte* changedRow{};
+constexpr std::uint32_t hidden = 1, visible = 2;
+constexpr std::size_t visibility = 0x18;
+
+bool ShowEquipment() {
+    if (!conditions.Valid()) changedRow = nullptr;
+    if (!conditions.Load("EndDataObjectMainMenuCondition", "MainMenuCondition", 0x24)) return false;
+    auto* row = conditions.data.Find(CostumeSpec("Parallel_MateriaEquip_00"));
+    constexpr std::uint32_t expected[]{0, 0, 0, 0, 2, 1, hidden, 0, 1};
+    if (!row) return false;
+    if (weapon_data::Read<std::uint32_t>(row + visibility) == visible) return true;
+    if (std::memcmp(row, expected, sizeof(expected))) return false;
+    std::memcpy(row + visibility, &visible, sizeof(visible));
+    changedRow = row;
+    return true;
+}
+
+bool ZackLeadsParty() {
+    return ResolveNamedCall<std::uint8_t(*)(), kNamedGetFieldPlayer>()() == player_roster::zack;
+}
+
+void RestoreOutsideZack() {
+    if (!changedRow || ZackLeadsParty()) return;
+    if (conditions.Valid() && weapon_data::Read<std::uint32_t>(changedRow + visibility) == visible)
+        std::memcpy(changedRow + visibility, &hidden, sizeof(hidden));
+    changedRow = nullptr;
+}
+
+bool PauseRequested() {
+    if (GetAsyncKeyState(VK_SHIFT) < 0) return true;
+    if (const auto read = GamepadStateReader()) {
+        for (DWORD id = 0; id < XUSER_MAX_COUNT; ++id) {
+            XINPUT_STATE state{};
+            if (read(id, &state) == ERROR_SUCCESS &&
+                (state.Gamepad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER)) return true;
+        }
+    }
+    return false;
+}
+
+std::uint8_t SelectMenu() {
+    constexpr std::uint8_t pause = 1, mainMenu = 4;
+    const auto route = original();
+    // Later interludes can already open Main Menu, but Parallel still hides
+    // Materia & Equipment. Chapter 14 also uses Parallel while Cloud leads.
+    if ((route != pause && route != mainMenu) || !ZackLeadsParty() || inBattle() ||
+        !fieldMenuAvailable() || ReadFlag(skipPause) || !ReadFlag(stable) ||
+        (route == pause && PauseRequested())) return route;
+    if (!ShowEquipment()) Log("Zack field menu: MainMenuCondition unavailable, using the stock main menu\r\n");
+    return mainMenu;
+}
+
+bool Install() {
+    // Patch only the Options button's route selection, leaving every other
+    // consumer of the field flags and stfComn_Release_MainMenu unchanged.
+    const auto site = rebirth_addr::run_rule(
+        "PE8 ?? ?? ?? ?? 88 83 BC 03 00 00 84 C0 74 09 33 D2 B1 01 E8 ?? ?? ?? ??|Tt");
+    if (!site) return false;
+    const auto route = DirectCallTarget(site.address);
+    const auto check = route + 0x128;
+    if (!rebirth_addr::pattern_at(check, "E8 ?? ?? ?? ?? 84 C0 74 4C 41 B8 01 00 00 00 48 8D 15") ||
+        !rebirth_addr::pattern_at(check + 0x43, "8B 81 7C 26 A1 01 03 81 CC 23 A1 01 75 8B B3 04 EB 18"))
+        return false;
+    const auto field = FindRegisteredNative("IsEnableFieldFullScreenMainMenu", 0x2C,
+        [](std::uintptr_t wrapper, const ImageSection&, const ImageSection&) -> std::uintptr_t {
+            if (!rebirth_addr::pattern_at(wrapper + 0x1B, "48 01 42 20 E8 ?? ?? ?? ?? 88 03 48 83 C4 20 5B C3")) return 0;
+            return DirectCallTarget(wrapper + 0x1F);
+        });
+    const auto battle = FindRegisteredNative("IsDuringBattle", 0x27,
+        [](std::uintptr_t wrapper, const ImageSection& code, const ImageSection&) -> std::uintptr_t {
+            if (!rebirth_addr::pattern_at(wrapper + 0x16, "48 01 42 20 E8 ?? ?? ?? ?? 41 88 00 48 83 C4 28 C3")) return 0;
+            const auto target = DirectCallTarget(wrapper + 0x1A);
+            return code.Contains(target, 1) ? target : 0;
+        });
+    const auto skip = FindRegisteredNative("IsEnableSkipPauseMenu", 0x2E,
+        [](std::uintptr_t wrapper, const ImageSection&, const ImageSection&) -> std::uintptr_t {
+            return rebirth_addr::pattern_at(wrapper,
+                "33 C0 48 39 42 20 0F 95 C0 48 01 42 20 48 8B 05 ?? ?? ?? ?? 48 8B 88 70 01 00 00 "
+                "8B 81 6C 26 A1 01 03 81 BC 23 A1 01 0F 95 C1 41 88 08 C3") ? wrapper : 0;
+        });
+    const auto ready = FindRegisteredNative("IsStable", 0x2E,
+        [](std::uintptr_t wrapper, const ImageSection&, const ImageSection&) -> std::uintptr_t {
+            return rebirth_addr::pattern_at(wrapper,
+                "B8 28 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 33 C0 48 39 42 20 0F 95 C0 48 01 42 20 "
+                "48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 88 00 48 83 C4 28 C3") ? wrapper : 0;
+        });
+    if (!field || field != DirectCallTarget(check) || !battle || !skip || !ready) return false;
+    original = reinterpret_cast<Route>(route);
+    fieldMenuAvailable = reinterpret_cast<Predicate>(field);
+    inBattle = reinterpret_cast<Predicate>(battle);
+    skipPause = reinterpret_cast<BlueprintFlag>(skip);
+    stable = reinterpret_cast<BlueprintFlag>(ready);
+    Patch patches[]{CheckedCallPatch(reinterpret_cast<void*>(site.address), reinterpret_cast<const void*>(route),
+                                     reinterpret_cast<const void*>(SelectMenu))};
+    return InstallCheckedCalls(patches);
+}
+}
+
+bool InstallZackGearLocks() {
+    // The two slot handlers, quick removal and the party-wide editor share
+    // the same per-player materia query. Intercept its final flag read only.
+    const auto slotCheck = [](std::uintptr_t wrapper, const ImageSection& code,
+                              const ImageSection&) -> std::uintptr_t {
+        if (!rebirth_addr::pattern_at(wrapper + 0x137, "E8")) return 0;
+        const auto slot = DirectCallTarget(wrapper + 0x137);
+        if (!code.Contains(slot, 0xC4) || !rebirth_addr::pattern_at(slot + 0xA0,
+            "48 63 8B A0 07 00 00 48 8B 83 A0 05 00 00 40 8A 3C 01 40 8A CF E8 ?? ?? ?? ?? "
+            "40 8A D7 48 8B CB 84 C0 75 0A")) return 0;
+        const auto check = DirectCallTarget(slot + 0xB5);
+        return code.Contains(check, 0x52) ? check : 0;
+    };
+    const auto check = FindRegisteredNative("OnArmorMateriaPressedItem", 0x13C, slotCheck);
+    if (!check || check != FindRegisteredNative("OnWeaponMateriaPressedItem", 0x13C, slotCheck) ||
+        !rebirth_addr::pattern_at(check + 0x3B,
+            "0F B6 C1 48 8D 0D ?? ?? ?? ?? 48 8D 0C C1 48 83 C4 28 E9")) return false;
+    const auto read = ResolveNamedCall<bool(*)(const std::uint64_t*), kNamedTestStoryFlag>();
+    if (DirectCallTarget(check + 0x4D) != reinterpret_cast<std::uintptr_t>(read)) return false;
+    const auto flags = DirectCallTarget(check + 0x40);
+    guest_equipment::zackMateriaFlag = reinterpret_cast<const std::uint64_t*>(flags) + player_roster::zack;
+    auto materia = CheckedCallPatch(reinterpret_cast<void*>(check + 0x4D), reinterpret_cast<const void*>(read),
+                                    reinterpret_cast<const void*>(guest_equipment::CanEditMateria));
+    materia.expected[0] = 0xE9;
+
+    // Armor and accessory quick removal bypass the normal category press.
+    const auto remove = rebirth_addr::run_rule(
+        "P83 F8 FF 0F 84 ?? ?? ?? ?? 8A CB E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? "
+        "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 8A ?? 8A CB E8|Tt");
+    if (!remove) return false;
+    Patch patches[]{
+        materia,
+        CheckedCallPatch(reinterpret_cast<void*>(remove.address + 11),
+            reinterpret_cast<const void*>(guest_equipment::original),
+            reinterpret_cast<const void*>(guest_equipment::CanRemoveGear)),
+    };
+    return InstallCheckedCalls(patches);
+}
+
+bool InstallGuestEquipmentAccess() {
+    // Both Steam layouts use the same three calls for the lock animation,
+    // opening the category and confirming an item. Leave all other callers
+    // (including Materia, armor/accessory removal and story checks) alone.
+    auto* setup = At<std::uint8_t*>(kEquipment.setupCategory.target) + 0x101;
+    auto* press = At<std::uint8_t*>(kEquipment.pressCategory.target) + 0x6E;
+    auto* confirm = At<std::uint8_t*>(kEquipment.pressPicker.target) + 0x8E;
+    constexpr std::uint8_t lockBranch[]{0x84, 0xC0, 0x75, 0x07, 0x48, 0x8B, 0x15};
+    constexpr std::uint8_t openBranch[]{0x84, 0xC0, 0x75, 0x43, 0x48, 0x63, 0x87};
+    constexpr std::uint8_t confirmBranch[]{0x84, 0xC0, 0x75, 0x10, 0x40, 0x8A, 0xD7};
+    if (*setup != 0xE8 || *press != 0xE8 || *confirm != 0xE8 ||
+        std::memcmp(setup + 0x21, lockBranch, sizeof(lockBranch)) ||
+        std::memcmp(press + 5, openBranch, sizeof(openBranch)) ||
+        std::memcmp(confirm + 5, confirmBranch, sizeof(confirmBranch))) return false;
+
+    const auto target = DirectCallTarget(reinterpret_cast<std::uintptr_t>(press));
+    if (DirectCallTarget(reinterpret_cast<std::uintptr_t>(setup)) != target ||
+        DirectCallTarget(reinterpret_cast<std::uintptr_t>(confirm)) != target) return false;
+    guest_equipment::original = reinterpret_cast<guest_equipment::CanChange>(target);
+    const auto* native = reinterpret_cast<const void*>(target);
+    const auto* handler = reinterpret_cast<const void*>(guest_equipment::CanChangeHere);
+    Patch patches[]{
+        CheckedCallPatch(setup, native, handler),
+        CheckedCallPatch(press, native, handler),
+        CheckedCallPatch(confirm, native, handler),
+    };
+    return InstallCheckedCalls(patches);
+}
+
+bool InstallGuestCategoryHover() {
+    // Both button delegates independently choose BtnHover or its disabled
+    // counterpart. The reverse animation has a different call site on 1.005.
+    constexpr auto enter =
+        "PE8 ?? ?? ?? ?? 48 8B CB 84 C0 74 0E E8 ?? ?? ?? ?? "
+        "48 8B 15 ?? ?? ?? ?? EB 0C E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? C5 FA 10 05 ?? ?? ?? ?? "
+        "C5 FA 11 44 24 28 41 B9 01 00 00 00 C7 44 24 20 00 00 00 00 C5 E8 57 D2 48 8B C8 E8|+11|Tt";
+    constexpr auto leave104 =
+        "PE8 ?? ?? ?? ?? 48 8B CB 84 C0 74 0E E8 ?? ?? ?? ?? "
+        "48 8B 15 ?? ?? ?? ?? EB 0C E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? C5 FA 10 05 ?? ?? ?? ?? "
+        "C5 FA 11 44 24 28 41 B9 01 00 00 00 C7 44 24 20 01 00 00 00 C5 E8 57 D2 48 8B C8 E8|+11|Tt";
+    constexpr auto leave105 =
+        "PE8 ?? ?? ?? ?? 48 8B CB 84 C0 74 0E E8 ?? ?? ?? ?? "
+        "48 8B 15 ?? ?? ?? ?? EB 0C E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? C5 FA 10 05 ?? ?? ?? ?? "
+        "41 B9 01 00 00 00 48 8B C8 C5 FA 11 44 24 28 C5 E8 57 D2 44 89 4C 24 20 E8|+11|Tt";
+    const char* rules[]{enter, legacyRuntime ? leave104 : leave105};
+    rebirth_addr::Result sites[2];
+    rebirth_addr::run_rules(rules, std::size(rules), sites);
+    const auto setup = At<std::uintptr_t>(kEquipment.setupCategory.target) + 0x101;
+    if (!rebirth_addr::pattern_at(setup - 0x42, "48 8B 15") ||
+        !rebirth_addr::pattern_at(setup - 0x33, "48 8B 15")) return false;
+    // RIP-relative animation names must be the same ones reset by SetupCategory.
+    const auto normal = DirectCallTarget(setup - 0x42 + 2);
+    for (const auto& site : sites) {
+        if (!site || DirectCallTarget(site.address - 0x11) != reinterpret_cast<std::uintptr_t>(guest_equipment::original) ||
+            DirectCallTarget(site.address + 2) != normal ||
+            DirectCallTarget(site.address + 0xE + 2) != DirectCallTarget(setup - 0x33 + 2)) return false;
+    }
+    guest_equipment::enabledHover = reinterpret_cast<const std::uint64_t*>(normal);
+    const auto play = reinterpret_cast<const void*>(
+        ResolveNamedCall<void(*)(void*, std::uint64_t, float, int, int, float), kNamedPlayWidgetAnimation>());
+    const auto handler = reinterpret_cast<const void*>(guest_equipment::PlayCategoryHover);
+    Patch patches[]{
+        CheckedCallPatch(reinterpret_cast<void*>(sites[0].address + 0x38), play, handler),
+        CheckedCallPatch(reinterpret_cast<void*>(sites[1].address + (legacyRuntime ? 0x38 : 0x35)), play, handler),
+    };
+    return InstallCheckedCalls(patches);
 }
 
 // AddNotification returns an Unreal TSharedPtr through caller-owned storage.
@@ -11291,6 +12079,19 @@ bool Install() {
         if (BindAddressMap(layout, Log)) {
             modular_outfit::Available();
             if (!(legacy ? InstallRebirth104() : InstallRebirth105())) return false;
+            if (!legacy || fitsEquip104Installed) {
+                if (InstallGuestEquipmentAccess()) {
+                    Log("Zack and Sephiroth Weapon and FITS access enabled\r\n");
+                    const bool locked = InstallZackGearLocks();
+                    Log(locked ? "Zack materia and gear removal locked\r\n" : "Zack gear lock checks failed\r\n");
+                    Log(locked && zack_menu::Install() ? "Zack field menu enabled\r\n"
+                                             : "Zack field menu checks did not match, retaining native routing\r\n");
+                    Log(InstallGuestCategoryHover() ? "Guest Weapon and FITS hover animations enabled\r\n"
+                                                    : "Guest hover checks did not match. Keeping native animations.\r\n");
+                } else {
+                    Log("Guest equipment checks did not match. Keeping native restrictions.\r\n");
+                }
+            }
             Log(InstallPortraitScreenshotPathHook() ? "Portrait screenshot path hook installed\r\n"
                                                      : "Portrait screenshot path hook unavailable on this build\r\n");
             Log(InstallScreenshotNotificationHook() ? "Portrait screenshot popup hook installed\r\n"

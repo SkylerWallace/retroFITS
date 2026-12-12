@@ -26,7 +26,7 @@ std::set<std::string> owned;
 std::map<std::string, std::uint64_t> outfitAp;
 bool readable = true;
 unsigned disabledModifiers = 0;
-constexpr unsigned modifierCharacterCount = 7;
+constexpr unsigned modifierCharacterCount = player_roster::outfitCount;
 constexpr char modifierPrefix[] = "modifiers=";
 constexpr char apPrefix[] = "ap=";
 constexpr char equippedPrefix[] = "equipped=";
@@ -227,11 +227,13 @@ std::set<std::string> Load(const std::byte* data, int size, std::wstring_view sl
             if (appearance || item || key.compare(0, sizeof(weaponPrefix) - 1, weaponPrefix) == 0) {
                 const auto start = appearance ? sizeof(appearancePrefix) - 1 :
                     item ? sizeof(gearPrefix) - 1 : sizeof(weaponPrefix) - 1;
+                const auto count = appearance ? appearances.size() : item ? gear.size() : weapons.size();
                 if (key.size() != start + 2 + 64 || key[start] < '0' ||
-                    key[start] >= '0' + static_cast<int>(weapons.size()) || key[start + 1] != '=') {
+                    key[start] >= '0' + static_cast<int>(count) || key[start + 1] != '=') {
                     throw std::runtime_error("Invalid equipment character");
                 }
-                auto& selection = (appearance ? appearances : item ? gear : weapons)[key[start] - '0'];
+                const auto player = key[start] - '0';
+                auto& selection = appearance ? appearances[player] : item ? gear[player] : weapons[player];
                 if (!selection.empty() || !IsKey(key.substr(start + 2))) {
                     throw std::runtime_error("Invalid equipment selection");
                 }
@@ -321,9 +323,13 @@ void Save(const std::byte* data, int size, std::wstring_view slot,
     for (const auto& key : equipped) {
         output << equippedPrefix << key << '\n';
     }
-    for (std::size_t player = 0; player < weaponSkins.size(); ++player) {
+    for (std::size_t player = 0; player < looks.size(); ++player) {
         if (IsKey(looks[player])) output << appearancePrefix << player << '=' << looks[player] << '\n';
+    }
+    for (std::size_t player = 0; player < weaponSkins.size(); ++player) {
         if (IsKey(weaponSkins[player])) output << weaponPrefix << player << '=' << weaponSkins[player] << '\n';
+    }
+    for (std::size_t player = 0; player < weaponItems.size(); ++player) {
         if (IsKey(weaponItems[player])) output << gearPrefix << player << '=' << weaponItems[player] << '\n';
     }
     for (const auto& [id, value] : loadouts) {

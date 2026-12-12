@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "DresscodeCatalog.h"
+#include "PlayerRoster.h"
 
 #include <algorithm>
 #include <array>
@@ -182,11 +183,10 @@ void Properties(Tagged& tagged, Visit visit) {
 std::uint8_t Player(std::string_view name) {
     const auto colon = name.rfind("::");
     const auto value = colon == name.npos ? name : name.substr(colon + 2);
-    constexpr std::array<std::string_view, 7> players = {
-        "CLOUD", "BARRET", "TIFA", "AERITH", "REDXIII", "YUFFIE", "CAITSITH",
-    };
-    const auto match = std::find(players.begin(), players.end(), value);
-    return match == players.end() ? 0xff : static_cast<std::uint8_t>(match - players.begin());
+    for (std::uint8_t player = 0; player < player_roster::outfitCount; ++player) {
+        if (player_roster::characters[player].dresscode == value) return player;
+    }
+    return 0xff;
 }
 
 Outfit Entry(Tagged& entry) {
@@ -371,7 +371,7 @@ void FindNamedMeshVariants(const std::vector<Outfit*>& entries) {
 
 void FindVariantFamilies(std::vector<Outfit>& outfits, std::size_t first) {
     const auto begin = outfits.begin() + first;
-    for (std::uint8_t player = 0; player < 7; ++player) {
+    for (std::uint8_t player = 0; player < player_roster::outfitCount; ++player) {
         std::vector<Outfit*> entries;
         for (auto it = begin; it != outfits.end(); ++it) {
             if (it->player == player) entries.push_back(&*it);
@@ -455,7 +455,7 @@ void ReadEntries(Tagged& payload, Registrations& registrations) {
     if (weapon) {
         for (auto& entry : entries) {
             const auto name = TrimVariantName(entry.name);
-            if (!entry.meshPath.empty() && !name.empty()) {
+            if (entry.player < player_roster::weaponAppearanceCount && !entry.meshPath.empty() && !name.empty()) {
                 registrations.weapons.push_back({entry.player, std::string(name), std::move(entry.meshPath),
                                                   std::move(entry.description)});
             }
@@ -469,7 +469,7 @@ void ReadEntries(Tagged& payload, Registrations& registrations) {
 } // namespace
 
 void GroupPluginVariants(std::vector<Outfit>& outfits, std::string_view plugin) {
-    for (std::uint8_t player = 0; player < 7; ++player) {
+    for (std::uint8_t player = 0; player < player_roster::outfitCount; ++player) {
         std::vector<Outfit*> entries;
         for (auto& outfit : outfits) {
             if (outfit.player == player) entries.push_back(&outfit);

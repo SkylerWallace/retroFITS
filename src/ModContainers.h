@@ -24,6 +24,7 @@ struct Report {
 struct StockOutfit {
     std::uint8_t player;
     std::string mesh;
+    bool weapon = false;
 };
 
 // Reads an unsigned UE4 IoStore mod. Writes a compatible copy into a new
@@ -41,8 +42,7 @@ void PrepareStockFit(const std::filesystem::path& tocPath,
                      const std::filesystem::path& recipe,
                      const std::filesystem::path& outputDirectory, Decompress decode);
 
-// Rewrite a loose outfit under /Game/RetroFITS and prepare its meshes for 1.005.
-// Returns no registrations when the source does not contain a stock body mesh.
+// Relocate loose body and weapon replacements for 1.005. Unrelated packs pass through.
 std::vector<StockOutfit> PrepareAutomaticStockFit(const std::filesystem::path& tocPath,
     const std::filesystem::path& outputDirectory, std::wstring_view plugin,
     Decompress decode, bool& recognized);

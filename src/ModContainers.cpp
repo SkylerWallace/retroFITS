@@ -4,6 +4,8 @@
 #include <bcrypt.h>
 
 #include "ModContainers.h"
+#include "WeaponAppearances.h"
+#include "PlayerRoster.h"
 #include "MeshCompatibility.h"
 
 #include <algorithm>
@@ -677,11 +679,13 @@ int StockBodyCharacter(std::wstring_view path) {
     const auto model = path.find(L"/model/");
     if (model == path.npos) return -1;
     const auto leaf = path.substr(model + 7);
-    if (leaf.size() != 9 || leaf.substr(0, 5) != L"pc000" || leaf[6] != L'_' ||
+    if (leaf.size() != 9 || leaf[6] != L'_' ||
         leaf[7] < L'0' || leaf[7] > L'9' || leaf[8] < L'0' || leaf[8] > L'9' ||
         path.substr(0, leaf.size()) != leaf || path[leaf.size()] != L'_') return -1;
-    if (leaf[5] >= L'0' && leaf[5] <= L'5') return leaf[5] - L'0';
-    return leaf[5] == L'7' ? 6 : -1;
+    for (int player = 0; player < player_roster::outfitCount; ++player) {
+        if (leaf.substr(0, 6) == player_roster::characters[player].model) return player;
+    }
+    return -1;
 }
 
 bool HasEmptyLoosePak(const Path& input) {
@@ -870,13 +874,15 @@ std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Pat
     const auto nameRoot = L"/Game/RetroFITS/" + std::wstring(plugin) + L"/";
     constexpr std::size_t maxAsset = 256 * 1024 * 1024;
     std::map<std::uint64_t, StockPackage> byId;
-    std::array<std::wstring, 7> bodies;
-    std::array<bool, 7> usesDefaultSlot{};
+    std::array<std::wstring, player_roster::outfitCount> bodies;
+    std::array<bool, player_roster::outfitCount> usesDefaultSlot{};
     PackagePaths paths;
     IdMap ids, objects;
     std::unordered_set<std::uint64_t> targetIds;
-    // Find playable body replacements before applying the stricter rewrite
-    // rules, so related texture and weapon packs can still mount normally.
+    std::map<std::wstring, std::uint8_t> weapons;
+    std::map<std::wstring, std::wstring> donors;
+    bool weaponAssetsOnly = true;
+    // Keep texture-only packs and gameplay mods on the native mount path.
     for (std::size_t i = 0; i < source.chunkCount; ++i) {
         const auto chunk = source.GetChunk(i);
         if (chunk.type != kExportBundle) continue;
@@ -885,12 +891,20 @@ std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Pat
         const auto name = zen.Name(Read(data, 0, 8));
         const auto lower = FoldName(name);
         const auto character = StockBodyCharacter(lower);
-        if (character >= 0 && HasExportClass(data, kSkeletalMesh)) {
+        const auto owner = loose_weapon::Player(lower);
+        if (lower.rfind(L"/game/character/weapon/", 0) != 0) weaponAssetsOnly = false;
+        if ((character >= 0 || owner >= 0) && HasExportClass(data, kSkeletalMesh)) {
             const auto leaf = name.substr(name.rfind(L'/') + 1);
             for (auto entry = zen.exports; entry < zen.bundles; entry += kZenExportSize) {
                 if (Read(data, entry + 32, 8) != kSkeletalMesh ||
                     zen.Name(Read(data, entry + 16, 8)) != leaf ||
                     Read(data, entry + 24, 8) != kNullObject) continue;
+                if (owner >= 0) {
+                    weapons.emplace(name, static_cast<std::uint8_t>(owner));
+                    auto donor = loose_weapon::Donor(name, zen.names);
+                    if (!donor.empty()) donors.emplace(name, std::move(donor));
+                    break;
+                }
                 recognized = true;
                 const bool standard = leaf.compare(leaf.size() - 3, 3, L"_00") == 0;
                 auto& current = bodies[character];
@@ -902,7 +916,8 @@ std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Pat
             }
         }
     }
-    if (!recognized) return {};
+    if (!recognized && (!weaponAssetsOnly || weapons.empty())) return {};
+    recognized = true;
     // Build both ID maps before editing any package so imports between
     // this container's packages move together.
     for (std::size_t i = 0; i < source.chunkCount; ++i) {
@@ -950,6 +965,20 @@ std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Pat
                 paths.emplace(lower, renamed).second, "Conflicting stock outfit package IDs");
         byId.emplace(chunk.id, StockPackage{std::move(renamed), i,
             static_cast<std::size_t>(chunk.length), exports, bundles});
+    }
+    // Split meshes sometimes reference support assets in their new folder
+    // but only ship the mesh. Prefer bundled resources over the donor's.
+    for (const auto& [mesh, donor] : donors) {
+        for (const auto* suffix : {L"_Skeleton", L"_vfx"}) {
+            const auto from = mesh + suffix;
+            const auto to = donor + suffix;
+            if (paths.count(FoldName(from))) continue;
+            const auto target = RelocateName(to, paths);
+            const auto leaf = from.substr(from.rfind(L'/') + 1);
+            paths.emplace(FoldName(from), target);
+            ids.emplace(PackageId(from), PackageId(target));
+            objects.emplace(PublicExportId(from, leaf), PublicExportId(target, leaf));
+        }
     }
     for (const auto& [id, package] : byId) {
         const auto chunk = source.GetChunk(package.index);
@@ -1031,6 +1060,10 @@ std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Pat
         if (body.empty()) continue;
         auto mesh = paths.at(FoldName(body)) + L"." + body.substr(body.rfind(L'/') + 1);
         outfits.push_back({static_cast<std::uint8_t>(player), Utf8(mesh)});
+    }
+    for (const auto& [name, player] : weapons) {
+        auto mesh = paths.at(FoldName(name)) + L"." + name.substr(name.rfind(L'/') + 1);
+        outfits.push_back({player, Utf8(mesh), true});
     }
     return outfits;
 }

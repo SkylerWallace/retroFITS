@@ -343,6 +343,16 @@
             }
           }
         ],
+        "if": {
+          "required": ["equippable"],
+          "properties": { "equippable": { "const": true } }
+        },
+        "then": {
+          "properties": {
+            "character": { "not": { "$ref": "#/$defs/guestCharacter" } },
+            "match": { "properties": { "character": { "not": { "$ref": "#/$defs/guestCharacter" } } } }
+          }
+        },
         "properties": {
           "id": { "$ref": "#/$defs/weaponId" },
           "character": { "$ref": "#/$defs/character" },
@@ -508,19 +518,17 @@
       }
     },
 
+    "guestCharacter": {
+      "enum": ["zack", "sephiroth"]
+    },
     "character": {
-      "enum": [
-        "cloud",
-        "barret",
-        "tifa",
-        "aerith",
-        "redXIII",
-        "yuffie",
-        "caitSith"
+      "anyOf": [
+        { "enum": ["cloud", "barret", "tifa", "aerith", "redXIII", "yuffie", "caitSith"] },
+        { "$ref": "#/$defs/guestCharacter" }
       ]
     },
     "portraitOnlyCharacter": {
-      "enum": ["vincent", "cid", "sephiroth", "zack"]
+      "enum": ["vincent", "cid"]
     },
     "outfitCharacter": {
       "anyOf": [

@@ -2,12 +2,54 @@
 #include <windows.h>
 #include "../src/OutfitEffects.h"
 #include "../src/StockWeapons.h"
+#include "../src/WeaponAppearances.h"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 
 namespace {
+void CheckAppearances() {
+    using namespace player_roster;
+    for (const auto& weapon : stock_weapons::weapons) {
+        const std::string_view path(weapon.mesh);
+        std::wstring package(path.begin(), path.begin() + path.rfind('.'));
+        CharLowerBuffW(package.data(), static_cast<DWORD>(package.size()));
+        assert(loose_weapon::Player(package) == weapon.player);
+    }
+    const std::wstring split = L"/game/character/weapon/we0000_00_zacks_sword/model/we0000_00";
+    assert(loose_weapon::Player(split) == zack);
+    assert(loose_weapon::Player(split + L"_condition") == -1);
+    assert(loose_weapon::Player(L"/game/character/weapon/we0000_00_cloud_a/model/we0000_01") == -1);
+    assert(loose_weapon::Player(L"/game/character/weapon/we0000_00_cloudy_a/model/we0000_00") == -1);
+    assert(loose_weapon::Player(L"/game/character/weapon/we0010_00_sephiroth_a/model/we0010_00") == sephiroth);
+    const std::wstring source = L"/Game/Character/Weapon/WE0000_00_Cloud_BusterSword/Model/WE0000_00";
+    const std::wstring alias = L"/Game/Character/Weapon/WE0000_00_Zack_Sword/Model/WE0000_00";
+    assert(loose_weapon::Donor(alias, {}).empty());
+    assert(loose_weapon::Donor(alias, {source + L"_PhysicsAsset"}) == source);
+    assert(loose_weapon::Donor(source, {source + L"_PhysicsAsset"}).empty());
+
+    struct Skin {
+        int player;
+        std::string mesh, sourcePlugin;
+        std::wstring name;
+        bool vanilla = false;
+    };
+    using weapon_looks::ForPlayer;
+    std::vector<Skin> looks{{0,"/A","pack",L"A"}, {0,"/B","pack",L"B",true}, {2,"/C","pack",L"C"}};
+    assert(ForPlayer(looks, 0, zack) == 0);
+    assert(ForPlayer(looks, 0, sephiroth) == looks.size());
+    assert(ForPlayer(looks, 1, zack) == looks.size());
+    assert(ForPlayer(looks, 2, zack) == looks.size());
+    looks.push_back({zack,"/a","pack",L"Custom"});
+    assert(ForPlayer(looks, 0, zack) == 3 && ForPlayer(looks, 0, 0) == 0);
+    assert(ForPlayer(looks, 3, 0) == looks.size());
+    looks.back() = {zack,"/D","pack",L"A"};
+    assert(ForPlayer(looks, 0, zack) == 3);
+    looks.back().sourcePlugin = "other";
+    assert(ForPlayer(looks, 0, zack) == 0);
+}
+
 std::string lastLog;
 void Log(const char* line) { lastLog = line; }
 
@@ -21,6 +63,7 @@ void Write(const std::filesystem::path& path, const std::string& json) {
 }
 
 int main() {
+    CheckAppearances();
     using namespace outfit_effects;
     namespace fs = std::filesystem;
     const auto dir = fs::absolute("build") / ("weapon-profiles-" + std::to_string(GetCurrentProcessId()) +

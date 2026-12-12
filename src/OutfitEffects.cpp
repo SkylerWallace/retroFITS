@@ -5,6 +5,7 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
 #include "OutfitEffects.h"
+#include "PlayerRoster.h"
 #include "ChestCatalog.h"
 #include "MateriaCatalog.h"
 #include "StockWeapons.h"
@@ -23,10 +24,7 @@ using namespace winrt::Windows::Data::Json;
 namespace fs = std::filesystem;
 
 constexpr std::size_t kMaxFileBytes = 256 * 1024;
-constexpr const wchar_t* kOutfitCharacters[] = {
-    L"cloud", L"barret", L"tifa", L"aerith", L"redXIII", L"yuffie", L"caitSith",
-    L"vincent", L"cid", L"sephiroth", L"zack",
-};
+using player_roster::characters;
 
 struct Apartment {
     HRESULT result = RoInitialize(RO_INIT_MULTITHREADED);
@@ -81,13 +79,19 @@ std::string AssetPath(const JsonObject& object, const wchar_t* key) {
     return path;
 }
 
+std::uint8_t ProfilePlayer(const JsonObject& object, bool weapon = false) {
+    const auto character = Text(object, L"character", 16);
+    const auto count = weapon ? player_roster::weaponAppearanceCount : std::size(characters);
+    for (std::uint8_t player = 0; player < count; ++player) {
+        if (character == characters[player].profile) return player;
+    }
+    throw std::runtime_error(weapon ? "unknown weapon character" : "unknown outfit character");
+}
+
 dresscode_catalog::Outfit ReadRegistration(const JsonObject& registration) {
     CheckKeys(registration, L"character", L"name", L"mesh", L"actor");
-    const auto character = Text(registration, L"character", 16);
-    const auto player = std::find(std::begin(kOutfitCharacters), std::end(kOutfitCharacters), character);
-    Require(player != std::end(kOutfitCharacters), "unknown outfit character");
     dresscode_catalog::Outfit outfit{};
-    outfit.player = static_cast<std::uint8_t>(player - std::begin(kOutfitCharacters));
+    outfit.player = ProfilePlayer(registration);
     outfit.name = to_string(Text(registration, L"name", 255));
     Require(!outfit.name.empty(), "registered outfit name must not be empty");
     if (registration.HasKey(L"mesh")) {
@@ -97,7 +101,7 @@ dresscode_catalog::Outfit ReadRegistration(const JsonObject& registration) {
         outfit.actorPath = AssetPath(registration, L"actor");
     }
     Require(!outfit.meshPath.empty() || !outfit.actorPath.empty(), "registration requires mesh or actor");
-    Require(outfit.player < equipmentPlayerCount || outfit.actorPath.empty(),
+    Require(outfit.player < player_roster::outfitCount || outfit.actorPath.empty(),
             "this character requires a mesh for portrait capture");
     return outfit;
 }
@@ -111,7 +115,7 @@ std::size_t Match(const JsonObject& match, const std::vector<dresscode_catalog::
     std::size_t selected = outfits.size();
     for (std::size_t i = 0; i < outfits.size(); ++i) {
         const auto& outfit = outfits[i];
-        if (outfit.player >= std::size(kOutfitCharacters) || character != kOutfitCharacters[outfit.player] ||
+        if (outfit.player >= std::size(characters) || character != characters[outfit.player].profile ||
             name != outfit.name || (!asset.empty() && asset != outfit.actorPath && asset != outfit.meshPath)) {
             continue;
         }
@@ -510,11 +514,7 @@ void ReadLayer(const fs::path& path, std::vector<dresscode_catalog::Outfit>& out
 }
 
 std::uint8_t WeaponPlayer(const JsonObject& object) {
-    const auto character = Text(object, L"character", 16);
-    const auto end = std::begin(kOutfitCharacters) + equipmentPlayerCount;
-    const auto found = std::find(std::begin(kOutfitCharacters), end, character);
-    Require(found != end, "unknown weapon character");
-    return static_cast<std::uint8_t>(found - std::begin(kOutfitCharacters));
+    return ProfilePlayer(object, true);
 }
 
 JsonArray WeaponEntries(const JsonObject& file) {
@@ -528,6 +528,8 @@ void ApplyWeaponProfile(const JsonObject& entry, WeaponSkin& skin) {
     const auto player = skin.player;
     auto& profile = skin.profile;
     if (entry.HasKey(L"equippable")) skin.equippable = entry.GetNamedBoolean(L"equippable");
+    Require(!skin.equippable || player < player_roster::weaponEquipmentCount,
+            "guest weapon profiles support appearances only");
     if (entry.HasKey(L"family")) {
         skin.familyExplicit = true;
         skin.family.clear();
@@ -886,8 +888,8 @@ static void AppendPortraitJobs(const std::vector<dresscode_catalog::Outfit>& out
             !CanUseGeneratedPortrait(i, outfits, effects, captureVariants)) continue;
         JsonObject row;
         row.SetNamedValue(L"name", JsonValue::CreateStringValue(to_hstring(outfit.name)));
-        if (outfit.player < std::size(kOutfitCharacters)) {
-            row.SetNamedValue(L"character", JsonValue::CreateStringValue(kOutfitCharacters[outfit.player]));
+        if (outfit.player < std::size(characters)) {
+            row.SetNamedValue(L"character", JsonValue::CreateStringValue(characters[outfit.player].profile));
         }
         row.SetNamedValue(L"asset", JsonValue::CreateStringValue(to_hstring(outfit.AppearanceAsset())));
         if (!outfit.portraitProfile.empty()) {

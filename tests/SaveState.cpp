@@ -27,6 +27,9 @@ int main() {
     gear[2] = OutfitKey("gear");
     WeaponSkins skins{};
     skins[2] = OutfitKey("skin");
+    skins[player_roster::zack] = OutfitKey("zack-sword");
+    skins[player_roster::sephiroth] = OutfitKey("sephiroth-sword");
+    static_assert(gear.size() == 7 && skins.size() == 9);
     int paid = 0;
     auto pay = [&](int price) { paid += price; return true; };
     assert(Purchase(key, pay, 50));
@@ -111,7 +114,7 @@ int main() {
     // Equipment, visible variants and temporary previews are independent.
     {
         using namespace outfit_appearance;
-        Wardrobe<7> wardrobe;
+        Wardrobe<player_roster::outfitCount> wardrobe;
         const Choice base{0,0,2}, variant{0,0,3}, helmet{104,-1}, bare{105,1};
         assert(wardrobe.Visible(0,base,true).Same(base));
         // Pinning today's equipped FIT survives a later change of equipment.
@@ -141,14 +144,25 @@ int main() {
         OutfitSkins looks{}, readLooks{};
         looks[0] = OutfitKey("stock-outfit:PC0000_07_Cloud_Soldier");
         looks[2] = OutfitKey("variant-3");
+        looks[player_roster::zack] = OutfitKey("zack-look");
+        looks[player_roster::sephiroth] = OutfitKey("sephiroth-look");
+        ToggleModifiers(player_roster::zack);
+        ToggleModifiers(player_roster::sephiroth);
+        std::set<std::string> allEquipped;
+        for (int i = 0; i < player_roster::outfitCount; ++i)
+            allEquipped.insert(OutfitKey("fit-" + std::to_string(i)));
         Save(snapshot.data(),size,L"Looks",{}, {}, {}, {}, looks);
-        Save(snapshot.data(),size,L"Both",{key},skins,gear,skills,looks);
+        Save(snapshot.data(),size,L"Both",allEquipped,skins,gear,skills,looks);
+        Reset();
         const auto read = [&](const wchar_t* slot) {
             return Load(snapshot.data(),size,slot,loaded,active,&restored,&readLooks);
         };
-        assert(read(L"Both").count(key) && readLooks==looks && loaded==skins && active==gear && restored==skills);
+        assert(read(L"Both")==allEquipped && readLooks==looks && loaded==skins && active==gear && restored==skills);
+        assert(ModifiersDisabled(player_roster::zack) && ModifiersDisabled(player_roster::sephiroth));
+        assert(!ModifiersDisabled(6));
         assert(read(L"Looks").empty() && readLooks==looks && loaded==WeaponSkins{} && active==WeaponEquipment{});
         assert(read(L"SlotA").count(key) && readLooks==OutfitSkins{});
+        assert(!ModifiersDisabled(player_roster::zack) && !ModifiersDisabled(player_roster::sephiroth));
         Reset();
         Save(snapshot.data(),size,L"Looks",{}, {}, {});
         assert(read(L"Looks").empty() && readLooks==OutfitSkins{});

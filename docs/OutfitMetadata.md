@@ -17,6 +17,8 @@ An omitted flag inherits the previous layer, or defaults to false. An external p
 
 ## Choose how to register the outfit
 
+Zack and Sephiroth support Dresscode outfits and direct `mesh` or `actor` registrations. Use `zack` or `sephiroth` in `registration` and `match`. Their outfits are available in Materia & Equipment when the character is selectable. The guest characters use the main menu only. They also support cosmetic [weapon profiles](WeaponProfiles.md).
+
 - **DressCode** uses the cooked DressCode registration. retroFITS reads it automatically, including its preview image and description.
 - **Both** use the same cooked DressCode registration plus a profile entry with `match`. DressCode reads its registration and retroFITS adds the profile settings. The same pack can be installed for either loader.
 - **retroFITS** uses a profile entry with `registration`. Ship the `.uplugin` and one cooked IoStore pack under `Content/Paks` with the mesh or actor and any portrait assets.
@@ -153,9 +155,8 @@ If the outfit already has a generated portrait, create an empty
 `End/Mods/.retrofits-regenerate-portraits` file before restarting the game to
 apply the new pose.
 
-For Vincent, Cid, Sephiroth, and Zack, register the outfit's cooked skeletal
-mesh in the author's sidecar to include it in portrait capture. Use the
-character keys `vincent`, `cid`, `sephiroth`, and `zack`.
+Vincent and Cid support portrait capture only. Register the outfit's cooked
+skeletal mesh in the author's sidecar with the key `vincent` or `cid`.
 
 ### Available portrait poses
 

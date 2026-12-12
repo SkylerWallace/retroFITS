@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PlayerRoster.h"
+
 #include <cstddef>
 #include <array>
 #include <cstdint>
@@ -11,9 +13,9 @@
 
 namespace fits_shop {
 
-using WeaponSkins = std::array<std::string, 7>;
-using OutfitSkins = std::array<std::string, 7>;
-using WeaponEquipment = std::array<std::string, 7>;
+using WeaponSkins = std::array<std::string, player_roster::weaponAppearanceCount>;
+using OutfitSkins = std::array<std::string, player_roster::outfitCount>;
+using WeaponEquipment = std::array<std::string, player_roster::weaponEquipmentCount>;
 // Each position is an upgrade group (0..9), or '-' for an unused skill slot.
 using WeaponLoadouts = std::map<std::string, std::string>;
 

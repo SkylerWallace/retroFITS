@@ -12,8 +12,6 @@
 
 namespace outfit_effects {
 
-inline constexpr int equipmentPlayerCount = 7;
-
 struct MateriaLayout {
     std::uint8_t linkedPairs{};
     std::uint8_t single{};

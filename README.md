@@ -40,11 +40,31 @@ See the [installation and troubleshooting guide](docs/Install.txt) for updates, 
 - **Game versions** — Tested on Steam for Windows **1.004** and **1.005** (build **23447986**). The same DLL includes support for Epic Games Store **1.005**, which has not been verified for this release.
 - **Dresscode** — retroFITS reads Dresscode outfit registrations, including meshes, Blueprint appearances, portraits, and variants, directly from supported packs. Dresscode with Reunion Mod Loader and FFVIIHook can also run alongside retroFITS on 1.005. [Dresscode](https://www.nexusmods.com/finalfantasy7rebirth/mods/1062) · [Reunion Mod Loader](https://www.nexusmods.com/finalfantasy7rebirth/mods/1061)
 - **Selectable outfit mods** — Install supported IoStore plugins in `End\Mods` through Vortex or manually. These include Dresscode outfit plugins and outfits supplied with retroFITS profiles. retroFITS converts supported meshes when the source pack and game use different mesh formats, then caches the compatible copy. [Outfit mod formats and layout](#outfit-mods)
-- **Stock outfit replacements** — On 1.005 retroFITS automatically imports compatible loose body replacements from `End\Content\Paks\~mods` as separate FITS. Other loose packs use the game's normal loading path. Packaged replacements go in `End\Mods\Replacements`. [Installation and troubleshooting](docs/Install.txt)
+- **Stock replacements** — On 1.005 retroFITS automatically imports compatible loose body and weapon meshes from `End\Content\Paks\~mods` as separate appearances. Other loose packs use the game's normal loading path. Packaged replacements go in `End\Mods\Replacements`. [Installation and troubleshooting](docs/Install.txt)
 
 ## Features
 
 **Modded outfits and weapons are appearance-only by default.** Add `"equippable": true` to an [outfit](docs/OutfitMetadata.md#appearance-or-equipment) or [weapon](docs/WeaponProfiles.md) entry in the author or player sidecar to add it to the equipment list. Existing unlock requirements still apply. Vanilla gear is unchanged.
+
+<details>
+<summary>Guest characters and the Chapter 1 flashback (story spoilers)</summary>
+
+**Zack and Sephiroth** can use **FITS → Outfit Appearance** and **Weapon → Weapon Appearance** when selectable in **Materia & Equipment**. retroFITS does not add either character to the party.
+
+While exploring as Zack in the opening or later interludes, press **Menu** and select **Materia & Equipment**. Where Menu normally opens Pause, hold **Shift** or **LB** while pressing Menu to open Pause instead. Battles and cutscenes retain their usual pause and skip controls.
+
+| Character | Default FIT | Rarity | Starting rank | Weapon |
+| --- | --- | --- | --- | --- |
+| Zack | SOLDIER: First Class | Epic | Five stars, AP MAX | Buster Sword |
+| Sephiroth | Shinra's Hero | Legendary | Five stars, AP MAX | Masamune |
+
+Guest weapon skins are cosmetic. The equipped sword stays visible even when the game offers no replacements. Zack can use Cloud's unlocked modded weapon appearances. If a pack supplies a matching Zack version, it takes priority. Each character saves their own selection. Cloud's equipment stats and abilities stay with Cloud.
+
+Zack's materia, armor and accessory stay locked. The equipment list and orbit display **Genji Armor** and **Divine Slayer** as a nod to Crisis Core. These names have no effect on stats or inventory.
+
+During the Nibelheim flashback, Cloud's clean **SOLDIER: First Class** uniform is Epic with **AP MAX**. The dirtied uniform shares **EX SOLDIER**'s rank, AP and effects. Flashback battles leave **EX SOLDIER**'s AP unchanged.
+
+</details>
 
 ### Outfit Appearance
 

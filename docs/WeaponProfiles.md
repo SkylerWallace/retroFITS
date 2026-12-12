@@ -2,6 +2,8 @@
 
 Open **Materia & Equipment → Weapon → Weapon Appearance** to use a modded model. Select a family to preview its finishes. Back returns to the family list. Confirm a finish to use it, or choose **Match Equipped Weapon** to follow the equipped item. Vanilla models still require ownership.
 
+Zack (`zack`) and Sephiroth (`sephiroth`) support Dresscode weapon skins and cosmetic profiles. Leave `equippable` off for both. If the game supplies an empty weapon list, retroFITS shows the equipped Buster Sword or Masamune alongside **Weapon Appearance**. Choose **Match Equipped Weapon** to restore the original model.
+
 ## What happens without a profile?
 
 retroFITS reads cooked Dresscode registrations automatically. **Mods are appearance-only by default.** A bare mesh still needs a registration or a [stock conversion recipe](OutfitMetadata.md#weapons-and-appearances).

@@ -7,6 +7,8 @@ LOVELESS_BARRET RCDATA "src\\portraits\\loveless\\Barret.png"
 LOVELESS_TIFA   RCDATA "src\\portraits\\loveless\\Tifa.png"
 LOVELESS_AERITH RCDATA "src\\portraits\\loveless\\Aerith.png"
 LOVELESS_YUFFIE RCDATA "src\\portraits\\loveless\\Yuffie.png"
+SHINRAS_HERO    RCDATA "src\\portraits\\ShinrasHero.png"
+ZACK_FIRST_CLASS RCDATA "src\\portraits\\ZackFirstClass.png"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION RETROFITS_VERSION_NUMBERS

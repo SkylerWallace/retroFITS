@@ -38,6 +38,8 @@ Version 1.0.0 requires the default filename.
 
 Outfit downloads are optional. Extract the archive before installing it.
 Vortex and manual installs both use End\Mods.
+If Vortex stops at an external changes prompt, check that deployment
+finished. Files in the staging folder alone are invisible to Rebirth.
 Put each manually extracted outfit plugin under End\Mods. Keep its
 .uplugin and Content folder together. For example, keep ExampleJacket.uplugin
 under End\Mods\ExampleJacket with Content\Paks beside it. Use one release
@@ -47,13 +49,15 @@ The same plugin folder can contain 1.005 assets or supported
 older assets. The code uses Rebirth's built-in decoders to create compatible
 copies in End\Mods\.retrocache when needed.
 
-On Rebirth 1.005, retroFITS automatically imports supported loose stock
-outfit packs from End\Content\Paks\~mods as separate looks. Each pack needs a
-single-partition, unsigned, unencrypted IoStore archive with a stock playable
-character's body mesh and a companion .pak that serves as a mount stub.
+On Rebirth 1.005, retroFITS imports compatible body and weapon replacements
+from End\Content\Paks\~mods as separate looks. Each pack needs a single-partition,
+unsigned, unencrypted IoStore archive with a playable character's skeletal
+mesh and a companion .pak that serves as a mount stub. For weapon packs,
+install the weapon assets only. Separate equipment and character data
+patches can still change the original game items.
 The loose archive stays in place. retroFITS writes a compatible copy
-to End\Mods\.retrocache and uses the archive filename as the outfit name.
-Loose packs without a recognized outfit still load through Rebirth.
+to End\Mods\.retrocache and uses the archive filename as the appearance name.
+Unrecognized packs still load through Rebirth.
 
 To use an existing stock outfit conversion recipe and its authored metadata,
 put its stockfit.rfmap, retroFITS.json and original .rfplugin descriptor in
@@ -70,6 +74,8 @@ Using FITS
 Modded outfits and weapons are appearance-only by default. Use Outfit
 Appearance or Weapon Appearance to wear them. Unlock requirements still
 apply. Vanilla equipment stays available through the regular lists.
+Zack can also use Cloud's unlocked modded weapon appearances. His selection
+is saved separately. A matching Zack appearance takes priority.
 
 To add equipment, set "equippable": true on the outfit or weapon entry
 in retroFITS.json or a matching End\Mods\.retroprofiles profile, then
