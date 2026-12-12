@@ -207,6 +207,17 @@ static void CheckMenuOrder() {
     const wchar_t* alphabetical[]{L"SOLDIER", L"alpha", L"Ancient", L"Blue", L"ocean Chocobo",
                                   L"Ocean Chocobo", L"Summer Orange", L"Wild Surf", L"Zulu"};
     for (std::size_t i = 0; i < rows.size(); ++i) assert(rows[i].name == alphabetical[i]);
+
+    for (auto& row : rows) row.favorite = row.name == L"Ancient" || row.name == L"Wild Surf" || row.name == L"Zulu";
+    sort(SortMode::Rarity);
+    assert(rows[0].isDefault && rows[1].name == L"Wild Surf" && rows[2].name == L"Ancient" &&
+           rows[3].name == L"Zulu" && rows[4].name == L"alpha");
+    sort(SortMode::Name);
+    assert(rows[0].isDefault && rows[1].name == L"Ancient" && rows[2].name == L"Wild Surf" &&
+           rows[3].name == L"Zulu" && rows[4].name == L"alpha");
+    rows[2].favorite = false;
+    sort(SortMode::Name);
+    assert(rows[2].name == L"Zulu" && rows.back().name == L"Wild Surf");
 }
 
 int main() {

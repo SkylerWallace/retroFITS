@@ -72,6 +72,13 @@ Choose **FITS → Outfit Appearance** to wear an unlocked outfit or variant whil
 
 In **FITS** and **Outfit Appearance**, use **Sort by Name** or **Sort by Rarity** in the bottom button guide. The default outfit stays first. Rarity order runs from Common to Legendary, then unrated outfits, with names in alphabetical order within each group. Your choice is saved in `retroFITS.ini`.
 
+Highlight an outfit or variant group and use **Favorite** to pin it just below the default outfit. Starred outfits follow the selected sort order. Use **Unfavorite** to unpin one. Favorites are shared between both lists and saved across sessions.
+
+| Action | Keyboard (default) | Xbox | PlayStation |
+| --- | --- | --- | --- |
+| Switch sort order | R | Y | Triangle |
+| Favorite or unfavorite | X | RB | R1 |
+
 For modular outfits, confirm a **Shown** or **Hidden** row to toggle that part immediately. Color and material options open a palette. These controls work in both **FITS** and **Outfit Appearance**.
 
 <a href="docs/screenshots/modular-outfit.png"><img src="docs/screenshots/modular-outfit.png" alt="Tifa's Outfit Appearance menu with variants, visibility toggles and a color palette option beside the outfit preview" width="560"></a>

@@ -231,6 +231,7 @@ struct MenuOrder {
     std::optional<int> rarity;
     std::wstring name;
     bool isDefault = false;
+    bool favorite = false;
 
     bool Before(const MenuOrder& other, SortMode mode) const;
 };

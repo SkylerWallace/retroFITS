@@ -7781,13 +7781,40 @@ SortMode& OutfitSortMode() {
     return mode;
 }
 
+// Share the same durable character and family identity as progression, but
+// keep menu preferences independent of equipment and save-slot data.
+std::string OutfitProgressionKey(const OutfitChoice& choice);
+constexpr wchar_t favoriteSection[] = L"OutfitFavorites";
+
+std::wstring FavoriteKey(const OutfitChoice& choice) {
+    if (!choice.Selected()) return {};
+    if (!choice.custom) {
+        const auto* costume = FindCostume(choice.spec);
+        if (!costume || costume->isDefault) return {};
+    }
+    const auto id = OutfitProgressionKey(choice);
+    return {id.begin(), id.end()};
+}
+
+std::unordered_map<std::wstring, bool> outfitFavorites;
+
+bool OutfitFavorite(const std::wstring& key) {
+    if (key.empty()) return false;
+    const auto [item, inserted] = outfitFavorites.try_emplace(key, false);
+    if (inserted) {
+        const auto path = modular_outfit::SettingsPath();
+        item->second = !path.empty() && GetPrivateProfileIntW(favoriteSection, key.c_str(), 0, path.c_str()) != 0;
+    }
+    return item->second;
+}
+
 outfit_effects::MenuOrder OutfitOrder(const OutfitChoice& choice, void* textWidget, const std::wstring& family = {}) {
     const auto* effects = OutfitEffects(choice);
     const auto* costume = choice.custom ? nullptr : FindCostume(choice.spec);
     const auto* label = family.empty() ? choice.label : family.c_str();
     // The native $costume_change keys need the menu's localization context.
     return {effects ? effects->rarity : std::nullopt, ResolveGameText(label, textWidget),
-            costume && costume->isDefault};
+            costume && costume->isDefault, OutfitFavorite(FavoriteKey(choice))};
 }
 
 // Resolve game text once per row. Keep choices, families and item IDs together
@@ -8146,6 +8173,19 @@ void ToggleOutfitSort(void* window) {
     ReorderOutfits(window);
 }
 
+void ToggleOutfitFavorite(void* window) {
+    const auto key = FavoriteKey(outfitList.options.choices[outfitList.highlight.selected]);
+    if (key.empty()) return;
+    const bool favorite = !OutfitFavorite(key);
+    outfitFavorites[key] = favorite;
+    const auto path = modular_outfit::SettingsPath();
+    if (path.empty() || !WritePrivateProfileStringW(favoriteSection, key.c_str(),
+            favorite ? L"1" : nullptr, path.c_str())) {
+        Log("Could not save outfit favorite\r\n");
+    }
+    ReorderOutfits(window);
+}
+
 // The menu footer is a separate UMG window. Its EndTextBlock handles input
 // changes, remapped button glyphs and the localized navigation instructions.
 std::wstring_view FooterText(void* label, int offset) {
@@ -8189,6 +8229,9 @@ void UpdateOutfitHints() {
     if (CanReorderOutfits()) {
         hints = OutfitSortMode() == SortMode::Rarity
             ? L"<button=triangle>\u00a0Sort by Name  " : L"<button=triangle>\u00a0Sort by Rarity  ";
+        const auto key = FavoriteKey(outfitList.options.choices[outfitList.highlight.selected]);
+        if (!key.empty()) hints += OutfitFavorite(key)
+            ? L"<button=R1>\u00a0Unfavorite  " : L"<button=R1>\u00a0Favorite  ";
     }
     hints.append(outfitList.originalHints, outfitList.originalHints.find(L"<button=L2>"));
     if (hints == current) return;
@@ -8742,7 +8785,14 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
         SetText(label, {text.c_str(), length, length});
         SetPickerItemIcon(outfitList.visibility, icon, kSettingsIconLayer, kSettingsIcon);
     } else {
-        SetText(label, PickerOutfitText(index));
+        const auto name = PickerOutfitText(index);
+        if (outfitList.openFamily < 0 && OutfitFavorite(FavoriteKey(outfitList.options.choices[index]))) {
+            const auto text = L"\u2605 " + ResolveGameText(name.data, label);
+            const auto length = static_cast<int>(text.size() + 1);
+            SetText(label, {text.c_str(), length, length});
+        } else {
+            SetText(label, name);
+        }
         SetCostumeIcon(icon);
         SetOutfitVisibility(icon ? FindWidget(icon, kSettingsIconLayer) : nullptr, kCollapsed);
     }
@@ -10226,10 +10276,16 @@ void SwitchOutfitMember(void* window, int member) {
 void* EquipmentKeyDown(void* window, void* reply, void* geometry, void* event) {
     const auto key = Field<std::uint64_t>(event, 0x18);
     // The equipment menu reports the same action for keyboard and controller.
-    if (IsOutfitList(window) && CanReorderOutfits() && key == CostumeSpec("Gamepad_FaceButton_Top")) {
-        if (!Field<std::uint8_t>(event, 0xA)) ToggleOutfitSort(window);
-        ResolveNamedCall<void(*)(void*), kNamedSetInputHandled>()(reply);
-        return reply;
+    if (IsOutfitList(window) && Field<std::uint8_t>(window, 0x590) == 0x23 && CanReorderOutfits()) {
+        const bool sort = key == CostumeSpec("Gamepad_FaceButton_Top");
+        if (sort || key == CostumeSpec("Gamepad_RightShoulder")) {
+            if (!Field<std::uint8_t>(event, 0xA)) {
+                if (sort) ToggleOutfitSort(window);
+                else ToggleOutfitFavorite(window);
+            }
+            ResolveNamedCall<void(*)(void*), kNamedSetInputHandled>()(reply);
+            return reply;
+        }
     }
     constexpr auto removeKey = Binding::removeInputKey;
     if ((!legacyRuntime && key == *At<const std::uint64_t*>(removeKey)) || key == CostumeSpec("G") ||

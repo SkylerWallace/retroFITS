@@ -754,6 +754,7 @@ std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::
 
 bool MenuOrder::Before(const MenuOrder& other, SortMode mode) const {
     if (isDefault != other.isDefault) return isDefault;
+    if (favorite != other.favorite) return favorite;
     if (mode == SortMode::Rarity && rarity != other.rarity)
         return rarity && (!other.rarity || *rarity < *other.rarity);
     return CompareStringOrdinal(name.c_str(), -1, other.name.c_str(), -1, TRUE) == CSTR_LESS_THAN;
