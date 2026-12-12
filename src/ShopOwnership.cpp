@@ -31,6 +31,20 @@ constexpr char modifierPrefix[] = "modifiers=";
 constexpr char apPrefix[] = "ap=";
 constexpr char equippedPrefix[] = "equipped=";
 constexpr char weaponPrefix[] = "weapon=";
+constexpr char appearancePrefix[] = "outfitAppearance=";
+constexpr char gearPrefix[] = "weaponItem=";
+constexpr char skillPrefix[] = "weaponSkills=";
+
+bool ValidLoadout(const std::string& value) {
+    unsigned seen{};
+    if (value.size() != 4) return false;
+    for (char ch : value) {
+        if (ch == '-') continue;
+        if (ch < '0' || ch > '9' || (seen & (1u << (ch - '0')))) return false;
+        seen |= 1u << (ch - '0');
+    }
+    return true;
+}
 
 std::string Digest(const void* data, ULONG size) {
     std::array<unsigned char, 32> digest{};
@@ -107,6 +121,11 @@ bool IsOwned(const std::string& key) {
     return owned.find(key) != owned.end();
 }
 
+void RememberUnlock(const std::string& key) {
+    const std::lock_guard lock(ownershipMutex);
+    if (readable && IsKey(key)) owned.insert(key);
+}
+
 bool CanPurchase() {
     const std::lock_guard lock(ownershipMutex);
     return readable;
@@ -164,7 +183,8 @@ void Reset() {
 }
 
 std::set<std::string> Load(const std::byte* data, int size, std::wstring_view slot,
-                           WeaponSkins& weaponSkins) {
+                           WeaponSkins& weaponSkins, WeaponEquipment& weaponItems, WeaponLoadouts* loadouts,
+                           OutfitSkins* looks) {
     const std::lock_guard lock(ownershipMutex);
     owned.clear();
     outfitAp.clear();
@@ -180,6 +200,9 @@ std::set<std::string> Load(const std::byte* data, int size, std::wstring_view sl
     }
     std::set<std::string> equipped;
     WeaponSkins weapons;
+    OutfitSkins appearances;
+    WeaponEquipment gear;
+    WeaponLoadouts skills;
     if (fs::exists(path)) {
         if (fs::file_size(path) > 1024 * 1024) {
             throw std::runtime_error("FITS ownership file exceeds its maximum size");
@@ -191,17 +214,28 @@ std::set<std::string> Load(const std::byte* data, int size, std::wstring_view sl
         bool hasModifiers = false;
         std::string key;
         while (std::getline(input, key)) {
-            if (key.compare(0, sizeof(weaponPrefix) - 1, weaponPrefix) == 0) {
-                constexpr auto start = sizeof(weaponPrefix) - 1;
+            if (key.compare(0, sizeof(skillPrefix) - 1, skillPrefix) == 0) {
+                constexpr auto pos = sizeof(skillPrefix) - 1;
+                auto id = key.substr(pos, 64);
+                if (!IsKey(id) || key.size() != pos + 69 || key[pos + 64] != '=' ||
+                    !ValidLoadout(key.substr(pos+65)) || !skills.emplace(id, key.substr(pos+65)).second)
+                    throw std::runtime_error("Invalid weapon skills");
+                continue;
+            }
+            const bool item = key.compare(0, sizeof(gearPrefix) - 1, gearPrefix) == 0;
+            const bool appearance = key.compare(0, sizeof(appearancePrefix) - 1, appearancePrefix) == 0;
+            if (appearance || item || key.compare(0, sizeof(weaponPrefix) - 1, weaponPrefix) == 0) {
+                const auto start = appearance ? sizeof(appearancePrefix) - 1 :
+                    item ? sizeof(gearPrefix) - 1 : sizeof(weaponPrefix) - 1;
                 if (key.size() != start + 2 + 64 || key[start] < '0' ||
                     key[start] >= '0' + static_cast<int>(weapons.size()) || key[start + 1] != '=') {
-                    throw std::runtime_error("Invalid equipped weapon skin character");
+                    throw std::runtime_error("Invalid equipment character");
                 }
-                auto& skin = weapons[key[start] - '0'];
-                if (!skin.empty() || !IsKey(key.substr(start + 2))) {
-                    throw std::runtime_error("Invalid equipped weapon skin record");
+                auto& selection = (appearance ? appearances : item ? gear : weapons)[key[start] - '0'];
+                if (!selection.empty() || !IsKey(key.substr(start + 2))) {
+                    throw std::runtime_error("Invalid equipment selection");
                 }
-                skin = key.substr(start + 2);
+                selection = key.substr(start + 2);
                 continue;
             }
             if (key.compare(0, sizeof(equippedPrefix) - 1, equippedPrefix) == 0) {
@@ -251,11 +285,15 @@ std::set<std::string> Load(const std::byte* data, int size, std::wstring_view sl
     }
     readable = true;
     weaponSkins = std::move(weapons);
+    weaponItems = std::move(gear);
+    if (loadouts) *loadouts = std::move(skills);
+    if (looks) *looks = std::move(appearances);
     return equipped;
 }
 
 void Save(const std::byte* data, int size, std::wstring_view slot,
-          const std::set<std::string>& equipped, const WeaponSkins& weaponSkins) {
+          const std::set<std::string>& equipped, const WeaponSkins& weaponSkins,
+          const WeaponEquipment& weaponItems, const WeaponLoadouts& loadouts, const OutfitSkins& looks) {
     const std::lock_guard lock(ownershipMutex);
     if (!readable) {
         return;
@@ -266,7 +304,10 @@ void Save(const std::byte* data, int size, std::wstring_view slot,
     }
     const auto path = SlotSnapshot(legacy, slot);
     const bool hasWeaponSkin = std::any_of(weaponSkins.begin(), weaponSkins.end(), IsKey);
-    if (owned.empty() && outfitAp.empty() && equipped.empty() && !disabledModifiers && !hasWeaponSkin && !fs::exists(path) &&
+    const bool hasWeaponItem = std::any_of(weaponItems.begin(), weaponItems.end(), IsKey);
+    if (owned.empty() && outfitAp.empty() && equipped.empty() && !disabledModifiers &&
+        !hasWeaponSkin && !hasWeaponItem && loadouts.empty() &&
+        std::none_of(looks.begin(), looks.end(), IsKey) && !fs::exists(path) &&
         (path == legacy || !fs::exists(legacy))) {
         return;
     }
@@ -281,7 +322,12 @@ void Save(const std::byte* data, int size, std::wstring_view slot,
         output << equippedPrefix << key << '\n';
     }
     for (std::size_t player = 0; player < weaponSkins.size(); ++player) {
+        if (IsKey(looks[player])) output << appearancePrefix << player << '=' << looks[player] << '\n';
         if (IsKey(weaponSkins[player])) output << weaponPrefix << player << '=' << weaponSkins[player] << '\n';
+        if (IsKey(weaponItems[player])) output << gearPrefix << player << '=' << weaponItems[player] << '\n';
+    }
+    for (const auto& [id, value] : loadouts) {
+        if (IsKey(id) && ValidLoadout(value)) output << skillPrefix << id << '=' << value << '\n';
     }
     if (disabledModifiers) {
         output << modifierPrefix << disabledModifiers << '\n';

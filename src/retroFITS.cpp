@@ -11,6 +11,7 @@
 #include "OutfitEffects.h"
 #include "MateriaCatalog.h"
 #include "ShopOwnership.h"
+#include "WeaponInventory.h"
 #include "UnrealCall.h"
 
 #include <cstdio>
@@ -2563,11 +2564,15 @@ std::vector<outfit_effects::Effects> portraitOnlyEffects;
 std::vector<std::string> outfitPurchaseKeys;
 struct RegisteredWeaponSkin : outfit_effects::WeaponSkin {
     std::string saveKey;
+    const stock_weapons::Weapon* vanilla{};
+    std::string unlockKey;
+    std::optional<std::size_t> equipment;
     std::uint64_t loadedMesh{};
     bool loadFailed{};
 };
 std::vector<RegisteredWeaponSkin> weaponSkins;
 fits_shop::WeaponSkins equippedWeaponSkins;
+fits_shop::WeaponEquipment equippedWeaponItems;
 static_assert(std::tuple_size_v<fits_shop::WeaponSkins> == kPlayerCount);
 std::array<std::string, std::size(kCostumeLabels)> vanillaPortraitPaths;
 
@@ -3197,7 +3202,14 @@ void RegisterWeaponSkins(const std::vector<outfit_effects::WeaponSkin>& skins, s
         if (std::none_of(weaponSkins.begin(), weaponSkins.end(), [&](const auto& other) {
             return other.saveKey == key;
         })) {
-            weaponSkins.push_back({skin, key});
+            RegisteredWeaponSkin weapon{skin, key};
+            if (!weapon.familyExplicit && weapon.familySource.empty()) weapon.familySource = plugin;
+            const auto& profile = skin.profile;
+            if (!profile.requiredItem.empty() || !profile.requiredStoryFlag.empty()) {
+                weapon.unlockKey = fits_shop::OutfitKey("weapon-unlock:" + key + ':' +
+                    profile.requiredItem + ':' + profile.requiredStoryFlag);
+            }
+            weaponSkins.push_back(std::move(weapon));
         }
     }
 }
@@ -5392,6 +5404,8 @@ void FocusListRow(void* list, int index) {
         list, 0, index, 5, false, true, nullptr);
 }
 
+bool IsStoryFlagSet(const char* name);
+
 namespace weapon_appearance {
 
 constexpr wchar_t title[] = L"Weapon Appearance";
@@ -5429,6 +5443,11 @@ struct Picker {
     bool nested{};
     bool refreshing{};
     std::vector<std::size_t> choices;
+    std::vector<outfit_effects::WeaponFamily> families;
+    std::size_t openFamily = stock;
+    const std::vector<std::size_t>& Rows() const {
+        return openFamily == stock ? choices : families[openFamily].variants;
+    }
     std::size_t draft = stock;
     AppliedMesh preview;
     StaticPreview staticPreview;
@@ -5493,13 +5512,342 @@ void* MenuWorld() {
     return ResolveGetMenuWorld()(1);
 }
 
+// Stock and mod appearances use the same list of owned native item keys.
+void AddStockAppearances() {
+    static bool initialized{};
+    if (initialized) return;
+    for (const auto& w : stock_weapons::weapons) {
+        outfit_effects::WeaponSkin skin{w.player, w.id, w.name, w.mesh, {}};
+        weaponSkins.push_back({std::move(skin), fits_shop::OutfitKey(std::string("stock-weapon:") + w.id), &w});
+    }
+    initialized = true;
+}
+
+bool HasItem(const char* item) {
+    return ResolveNamedCall<int(*)(std::uint64_t, std::uint8_t), kNamedCountInventoryItem>()(CostumeSpec(item), 4) > 0;
+}
+
+bool Unlocked(const RegisteredWeaponSkin& skin) {
+    const auto& p = skin.profile;
+    return (p.requiredItem.empty() || HasItem(p.requiredItem.c_str())) &&
+           (p.requiredStoryFlag.empty() || IsStoryFlagSet(p.requiredStoryFlag.c_str()));
+}
+
+std::size_t FindSelection(std::uint8_t player, const std::string& key) {
+    if (!key.empty()) {
+        for (std::size_t i = 0; i < weaponSkins.size(); ++i) {
+            const auto& skin = weaponSkins[i];
+            if (skin.player == player && skin.saveKey == key) return i;
+        }
+    }
+    return stock;
+}
+
+std::size_t EquippedItem(std::uint8_t player) {
+    return FindSelection(player, equippedWeaponItems[player]);
+}
+
 std::size_t EquippedSkin(std::uint8_t player) {
-    const auto& key = equippedWeaponSkins[player];
-    if (key.empty()) return stock;
-    const auto found = std::find_if(weaponSkins.begin(), weaponSkins.end(), [&](const auto& skin) {
-        return skin.player == player && skin.saveKey == key;
-    });
-    return found == weaponSkins.end() ? stock : static_cast<std::size_t>(found - weaponSkins.begin());
+    return FindSelection(player, equippedWeaponSkins[player]);
+}
+
+std::size_t Appearance(std::uint8_t player) {
+    const auto choice = EquippedSkin(player);
+    return choice != stock ? choice : EquippedItem(player);
+}
+
+using GetWeaponName = std::uint64_t*(*)(std::uint64_t*, std::uint8_t);
+
+GetWeaponName WeaponNameReader() {
+    // Resolve the native equipped-row getter from the same validated handler
+    // used below. It supplies the current FName to the transfer comparison.
+    static const auto read = []() -> GetWeaponName {
+        const auto* code = reinterpret_cast<const unsigned char*>(
+            ResolveNamedCall<void(*)(void*, int), kNamedPressPicker>());
+        constexpr unsigned char prefix[]{0x40,0x8a,0xd7,0x48,0x8d,0x8d,0xa8,0x01,0,0,0xe8};
+        constexpr unsigned char after[]{0x40,0x8a,0xd7,0x48,0x8d,0x8d,0xd0,0,0,0,0x4c,0x8b,0x00};
+        for (int i = 0x100; i < 0x200; ++i) {
+            auto* end = code + i + sizeof(prefix) + 4;
+            if (std::memcmp(code + i, prefix, sizeof(prefix)) || std::memcmp(end, after, sizeof(after))) continue;
+            std::int32_t delta{};
+            std::memcpy(&delta, end - 4, 4);
+            return reinterpret_cast<GetWeaponName>(const_cast<unsigned char*>(end + delta));
+        }
+        Log("Weapon name reader unavailable. Using the equipment list for slot matching.\r\n");
+        return nullptr;
+    }();
+    return read;
+}
+
+std::uint64_t CurrentSlot(std::uint8_t player) {
+    std::uint64_t name{};
+    if (const auto read = WeaponNameReader()) read(&name, player);
+    return name;
+}
+
+struct ResidentTable {
+    std::uint64_t owner{};
+    weapon_data::Table data;
+
+    bool Valid() {
+        auto* object = owner ? TrackedWeakObject(owner) : nullptr;
+        return object && Field<std::byte*>(object, 0x38) == data.memory;
+    }
+
+    bool Load(const char* type, const char* name, std::size_t stride) {
+        if (Valid()) return true;
+        std::int32_t cursor{};
+        auto* object = reinterpret_cast<void*>(rebirth_addr::live_find_instance(type, name, cursor));
+        if (!object) return false;
+        auto* image = Field<std::byte*>(object, 0x38);
+        MEMORY_BASIC_INFORMATION region{};
+        if (!image || !VirtualQuery(image, &region, sizeof(region)) ||
+            region.State != MEM_COMMIT || region.Protect != PAGE_READWRITE) return false;
+        const auto length = reinterpret_cast<std::uintptr_t>(region.BaseAddress) + region.RegionSize -
+            reinterpret_cast<std::uintptr_t>(image);
+        SetTrackedWeakObject(owner, object);
+        data = {image, length, stride};
+        return true;
+    }
+};
+
+// The data manager builds its reverse ID index once by iterating Item.
+// Add the new definitions at that boundary, before it sees any inventory.
+std::unique_ptr<weapon_data::Registry> nativeRegistry;
+std::vector<weapon_data::Registration> nativeRows;
+std::uintptr_t poolAddress{};
+
+unsigned HashWeaponName(std::uint64_t name) {
+    const auto index = static_cast<std::uint32_t>(name);
+    weapon_data::Check(poolAddress && (index >> 16) < 8192, "invalid name index");
+    const auto block = weapon_data::Read<std::uintptr_t>(
+        reinterpret_cast<const std::byte*>(poolAddress + 16 + 8 * (index >> 16)));
+    weapon_data::Check(block != 0, "missing name block");
+    const auto* entry = reinterpret_cast<const std::byte*>(block + (index & 65535) * 4);
+    return weapon_data::Read<unsigned>(entry) + static_cast<unsigned>(name >> 32);
+}
+
+void PrepareNativeWeapons() {
+    if (nativeRegistry) return;
+    {
+        for (const auto& loose : looseStockAppearances) {
+            const auto& plugin = loose.plugin;
+            auto player = generatedPortraitMods / L".retroprofiles" / (plugin + L".json");
+            if (generatedPortraitMods.empty()) {
+                wchar_t exe[MAX_PATH]{};
+                if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return;
+                player = std::filesystem::path(exe).parent_path().parent_path().parent_path() /
+                    L"Mods" / L".retroprofiles" / (plugin + L".json");
+            }
+            RegisterWeaponSkins(outfit_effects::ResolveWeaponSkins({},
+                outfit_effects::LoadWeaponSkins(loose.profile, Log), player, Log),
+                std::filesystem::path(plugin).u8string());
+        }
+        const std::lock_guard lock(nativeOutfitMountMutex);
+        for (const auto& pair : nativeOutfitMounts) {
+            const auto& mount = pair.second;
+            if (mount.mounted && !mount.vanillaCatalog) RegisterWeaponSkins(mount.weaponSkins, mount.plugin);
+        }
+    }
+    std::vector<std::size_t> candidates;
+    for (std::size_t i=0; i<weaponSkins.size(); ++i)
+        if (!weaponSkins[i].vanilla) candidates.push_back(i);
+    std::vector<weapon_data::Registration> entries;
+    const auto groups = outfit_effects::GroupWeaponVariants(weaponSkins, candidates);
+    for (const auto& group : groups) {
+        if (!group.equipment) continue;
+        const auto& owner = weaponSkins[*group.equipment];
+        entries.push_back({&owner, owner.saveKey});
+        for (auto i : group.variants) weaponSkins[i].equipment = group.equipment;
+    }
+    Log(("Weapon appearances: " + std::to_string(candidates.size()) + " in " +
+         std::to_string(groups.size()) + " groups\r\n").c_str());
+    Log(("Weapon definitions at item indexing: " + std::to_string(entries.size()) + "\r\n").c_str());
+    if (entries.empty()) return;
+    ResidentTable it, eq, up;
+    weapon_data::Check(it.Load("EndDataObjectItem","Item",0x178) &&
+                       eq.Load("EndDataObjectEquipment","Equipment",0x210) &&
+                       up.Load("EndDataObjectWeaponUpgrade","WeaponUpgrade",0xd8),
+                       "resident tables are unavailable");
+    poolAddress = rebirth_addr::resolve("ue.FNamePool").address;
+    auto registry = std::make_unique<weapon_data::Registry>();
+    registry->Prepare(it.data, eq.data, up.data, CostumeSpec, HashWeaponName, entries);
+    for (auto& entry : entries) entry.skin = nullptr;
+    nativeRows = std::move(entries);
+    nativeRegistry = std::move(registry);
+    nativeRegistry->Publish();
+}
+
+void (*startDataWorkers)(){};
+void (*indexItems)(){};
+using LookupItem = std::uint64_t*(*)(std::uint64_t*, int);
+LookupItem lookupItem{};
+
+// One of the startup jobs builds the skill index. It must see the new
+// definitions before the item-to-character index runs on the main thread.
+void StartWorkersWithWeapons() {
+    try {
+        PrepareNativeWeapons();
+    } catch (const std::exception& e) {
+        Log(("Weapon registration skipped: " + std::string(e.what()) + "\r\n").c_str());
+    }
+    startDataWorkers();
+}
+
+void IndexItemsWithWeapons() {
+    indexItems();
+    if (nativeRegistry) {
+        unsigned matched = 0;
+        for (const auto& entry : nativeRows) {
+            std::uint64_t result{};
+            lookupItem(&result, entry.unique);
+            if (result == entry.name) ++matched;
+        }
+        Log(("Native weapon ID round trips: " + std::to_string(matched) + "/" +
+             std::to_string(nativeRows.size()) + "\r\n").c_str());
+    }
+}
+
+std::array<bool, kPlayerCount> validateLoadedWeapon{};
+fits_shop::WeaponLoadouts savedSkills;
+
+const weapon_data::Registration* Definition(const RegisteredWeaponSkin& skin) {
+    if (skin.equippable) {
+        for (const auto& entry : nativeRows)
+            if (entry.identity == skin.saveKey) return &entry;
+    }
+    return nullptr;
+}
+
+std::size_t NativeSelection(std::uint8_t player, std::uint64_t row) {
+    if (row) for (const auto& entry : nativeRows) {
+        if (entry.name == row) return FindSelection(player, entry.identity);
+    }
+    return stock;
+}
+
+// A cosmetic pack has no native item. For an opted-in family, every finish
+// requires the same owned item, plus any additional gate on that finish.
+template<class Owns>
+bool AvailableLook(const RegisteredWeaponSkin& skin, Owns owns) {
+    if (skin.vanilla) return owns(skin.vanilla->id);
+    if (skin.equipment) {
+        const auto& owner = weaponSkins[*skin.equipment];
+        const auto* item = Definition(owner);
+        if (!item || !owns(item->row.c_str())) return false;
+        if (&skin == &owner) return true;
+    } else if (skin.equippable) return false;
+    return skin.unlockKey.empty() || fits_shop::IsOwned(skin.unlockKey) || Unlocked(skin);
+}
+
+void SyncItems(std::uint8_t player) {
+    if (validateLoadedWeapon[player]) {
+        validateLoadedWeapon[player] = false;
+        const auto look = EquippedSkin(player);
+        if (look != stock) {
+            const auto& skin = weaponSkins[look];
+            if (!AvailableLook(skin, HasItem)) equippedWeaponSkins[player].clear();
+        }
+    }
+    if (nativeRows.empty() || !WeaponNameReader()) return;
+    const auto current = CurrentSlot(player);
+    if (!current) return;
+    const auto index = NativeSelection(player, current);
+    if (index == stock) equippedWeaponItems[player].clear();
+    else if (equippedWeaponItems[player] != weaponSkins[index].saveKey) {
+        equippedWeaponItems[player] = weaponSkins[index].saveKey;
+        Log(("Equipped native mod weapon " + weaponSkins[index].id + "\r\n").c_str());
+    }
+}
+
+void PopulateInventory(std::byte* buffer, int size) {
+    // A previous build may have equipped an item which now exists only as
+    // a finish. Keep its model unless a separate appearance was selected.
+    for (std::uint8_t player=0; player<kPlayerCount; ++player) {
+        const auto i = EquippedItem(player);
+        if (i == stock || weaponSkins[i].vanilla) {
+            equippedWeaponItems[player].clear();
+            continue;
+        }
+        const auto owner = weaponSkins[i].equipment;
+        if (owner && *owner == i) continue;
+        if (equippedWeaponSkins[player].empty()) equippedWeaponSkins[player] = weaponSkins[i].saveKey;
+        equippedWeaponItems[player] = owner ? weaponSkins[*owner].saveKey : std::string{};
+    }
+    if (nativeRows.empty()) return;
+    weapon_data::Inventory inventory;
+    if (!inventory.Bind(buffer, size)) {
+        Log("Skipped weapon grants on an unsupported save layout\r\n");
+        return;
+    }
+    unsigned count = 0;
+    for (const auto& skin : weaponSkins) {
+        const auto* entry = Definition(skin);
+        // The active world can still belong to the previous save here.
+        if (entry && (skin.unlockKey.empty() || fits_shop::IsOwned(skin.unlockKey)) &&
+            inventory.Grant(*entry, skin.player, equippedWeaponItems, savedSkills)) ++count;
+    }
+    Log(("Registered mod weapons in the load buffer: " + std::to_string(count) + "\r\n").c_str());
+}
+
+// New games and party members joining after a load need the same inventory
+// records as a loaded save. Only use the normal party's two verified arrays.
+std::byte* partyItems{};
+std::byte* partyUpgrades{};
+
+bool PartyRowsWritable(std::byte* rows, std::size_t bytes) {
+    MEMORY_BASIC_INFORMATION region{};
+    if (!VirtualQuery(rows, &region, sizeof(region)) || region.State != MEM_COMMIT ||
+        (region.Protect != PAGE_READWRITE && region.Protect != PAGE_WRITECOPY)) return false;
+    return reinterpret_cast<std::uintptr_t>(rows) + bytes <=
+           reinterpret_cast<std::uintptr_t>(region.BaseAddress) + region.RegionSize;
+}
+
+void RefreshGrants(void* field) {
+    if (!field || !partyItems || nativeRows.empty()) return;
+    static ULONGLONG next{};
+    const auto now = GetTickCount64();
+    if (now < next) return;
+    next = now + 1000;
+    if (!fits_shop::CanPurchase() || !PartyRowsWritable(partyItems, 128*32) ||
+        !PartyRowsWritable(partyUpgrades, 128*96)) return;
+    weapon_data::Inventory inventory;
+    if (!inventory.BindRows(partyItems, partyUpgrades)) return;
+    static bool checked{};
+    if (!checked) {
+        Log("Verified live weapon inventory and upgrade slots.\r\n");
+        checked = true;
+    }
+    unsigned count = 0;
+    for (const auto& skin : weaponSkins) {
+        const auto* entry = Definition(skin);
+        if (!entry || inventory.Contains(entry->unique) ||
+            !inventory.Contains(stock_weapons::weapons[skin.player * 7].uniqueId)) continue;
+        if (!skin.unlockKey.empty() && !fits_shop::IsOwned(skin.unlockKey) && !Unlocked(skin)) continue;
+        if (inventory.Grant(*entry, skin.player, equippedWeaponItems, savedSkills)) ++count;
+    }
+    if (count) Log(("Granted mod weapons in the field: " + std::to_string(count) + "\r\n").c_str());
+}
+
+void ExtractInventory(std::byte* buffer, int size, fits_shop::WeaponEquipment& equipped,
+                      fits_shop::WeaponLoadouts& loadouts) {
+    if (nativeRows.empty()) return;
+    for (std::size_t offset : {std::size_t{0}, std::size_t{0x771130}}) {
+        if (offset >= static_cast<std::size_t>(size)) break;
+        weapon_data::Inventory inventory;
+        if (!inventory.Bind(buffer+offset, size-offset)) continue;
+        fits_shop::WeaponEquipment keys{};
+        fits_shop::WeaponLoadouts skills;
+        for (const auto& skin : weaponSkins) {
+            const auto* entry = Definition(skin);
+            if (entry && inventory.Extract(*entry, skin.player, keys, skills) && !offset && !skin.unlockKey.empty())
+                fits_shop::RememberUnlock(skin.unlockKey);
+        }
+        if (!offset) {
+            equipped = std::move(keys);
+            loadouts = std::move(skills);
+        }
+    }
 }
 
 void* BaseMesh(void* component, AppliedMesh& applied) {
@@ -5509,10 +5857,18 @@ void* BaseMesh(void* component, AppliedMesh& applied) {
     return mesh;
 }
 
+// Stock models for one party member share a skeleton. A recipe's legacy
+// baseMeshes list records its original target, not an ownership requirement.
 bool CompatibleBase(const RegisteredWeaponSkin& skin, void* mesh) {
     if (!mesh) return false;
     const auto name = Field<std::uint64_t>(mesh, 0x18);
-    return skin.baseMeshes.empty() || std::any_of(skin.baseMeshes.begin(), skin.baseMeshes.end(),
+    if (skin.baseMeshes.empty()) return true;
+    for (const auto& item : stock_weapons::weapons) {
+        if (item.player != skin.player) continue;
+        const auto* leaf = std::strrchr(item.mesh, '.');
+        if (leaf && CostumeSpec(leaf + 1) == name) return true;
+    }
+    return std::any_of(skin.baseMeshes.begin(), skin.baseMeshes.end(),
         [&](const auto& entry) { return CostumeSpec(entry.c_str()) == name; });
 }
 
@@ -5562,7 +5918,7 @@ bool Apply(void* component, AppliedMesh& applied, std::size_t selection) {
     bool accepted = selection == stock;
     if (selection != stock) {
         auto& skin = weaponSkins[selection];
-        if (CompatibleBase(skin, original)) {
+        if (selection == EquippedItem(skin.player) || CompatibleBase(skin, original)) {
             auto* mesh = SkinMesh(skin);
             // The component rebuilds its pose for the new mesh. Dresscode weapons
             // may ship their own skeleton, even when the mesh uses a stock rig.
@@ -5989,9 +6345,10 @@ void TickPreview(void* window, void* world) {
     auto* original = BaseMesh(component, preview);
     if (!original) return;
 
-    auto* desired = picker.draft == stock
+    const auto look = picker.draft == stock ? EquippedItem(picker.player) : picker.draft;
+    auto* desired = look == stock
         ? BaseMesh(WeaponComponent(picker.player, world, true), menuMeshes[picker.player])
-        : SkinMesh(weaponSkins[picker.draft]);
+        : SkinMesh(weaponSkins[look]);
     if (!desired) desired = original;
     if (ObjectProperty(component, "SkeletalMesh") == desired) return;
     RestorePreviewEmissive();
@@ -6015,6 +6372,8 @@ bool IsOpen(void* window) {
 void ResetPicker();
 void MaintainPicker(void* window);
 void BackToWeapons(void* window);
+void BackFromAppearance(void* window);
+
 }
 
 // Alphreid shares Cloud's spine but omits C_Weapon_a/b, so the inherited
@@ -6084,18 +6443,20 @@ void UpdateAlphreidWeaponAttachment() {
 
 void TickWeaponSkins() {
     using namespace weapon_appearance;
-    if (weaponSkins.empty()) return;
+    AddStockAppearances();
     auto* window = picker.window ? TrackedWeakObject(picker.window) : nullptr;
     if (picker.window && (!window || !IsOpen(window))) {
         ResetPicker();
         window = nullptr;
     }
     if (window) MaintainPicker(window);
-    const bool preview = window && IsOpen(window) && picker.nested;
+    const bool preview = window && IsOpen(window) && (picker.nested || picker.draft != stock);
     auto* menu = MenuWorld();
     auto* field = ResolveNamedCall<void*(*)(), kNamedGetFieldWorld>()();
+    RefreshGrants(field);
     for (std::uint8_t player = 0; player < kPlayerCount; ++player) {
-        const auto equipped = EquippedSkin(player);
+        SyncItems(player);
+        const auto equipped = Appearance(player);
         if (equipped != stock || menuMeshes[player].component) {
             UpdateMesh(WeaponComponent(player, menu, true), menuMeshes[player], equipped);
         }
@@ -6668,6 +7029,9 @@ void ResetLoadedOutfits() {
     fieldOutfitRebuildPending.fill(false);
     boothOutfitRebuildPending.fill(false);
     equippedWeaponSkins = {};
+    equippedWeaponItems = {};
+    weapon_appearance::savedSkills.clear();
+    weapon_appearance::validateLoadedWeapon.fill(true);
 }
 
 void SaveWithShopOwnership(void* work) {
@@ -6688,7 +7052,11 @@ void SaveWithShopOwnership(void* work) {
                 }
             }
             if (data.data && data.count > 0 && data.count <= data.capacity) {
-                fits_shop::Save(data.data, data.count, NativeSaveName(work, 0x140), equipped, equippedWeaponSkins);
+                auto items = equippedWeaponItems;
+                fits_shop::WeaponLoadouts skills;
+                weapon_appearance::ExtractInventory(const_cast<std::byte*>(data.data), data.count, items, skills);
+                fits_shop::Save(data.data, data.count, NativeSaveName(work, 0x140), equipped,
+                                equippedWeaponSkins, items, skills);
             }
         } catch (const std::exception& failure) {
             Log(failure.what());
@@ -6709,7 +7077,9 @@ void LoadWithShopOwnership(void* work) {
     try {
         // The native reader copies the string at +0x130 for the same service.
         if (legacyRuntime) RegisterMountedOutfits104();
-        const auto equipped = fits_shop::Load(data.data, data.count, NativeSaveName(work, 0x130), equippedWeaponSkins);
+        const auto equipped = fits_shop::Load(data.data, data.count, NativeSaveName(work, 0x130),
+            equippedWeaponSkins, equippedWeaponItems, &weapon_appearance::savedSkills);
+        weapon_appearance::PopulateInventory(const_cast<std::byte*>(data.data), data.count);
         for (std::size_t i = 0; i < outfitPurchaseKeys.size(); ++i) {
             if (!equipped.count(outfitPurchaseKeys[i])) continue;
             auto restored = i;
@@ -7185,7 +7555,7 @@ void CloseOutfitList(void* window) {
 
 void BackOutfitList(void* window) {
     if (weapon_appearance::IsOpen(window) && weapon_appearance::picker.nested) {
-        weapon_appearance::BackToWeapons(window);
+        weapon_appearance::BackFromAppearance(window);
         return;
     }
     if (IsOutfitList(window) && outfitList.openFamily >= 0) {
@@ -7248,10 +7618,25 @@ void ResetPicker() {
     picker = {};
 }
 
+GameArray<std::uint64_t> Inventory(void* window) {
+    const auto names = Field<GameArray<std::uint64_t>>(window, 0x5D0);
+    if (!names.data || names.count <= 0 || names.count > names.capacity || names.count > 512) return {};
+    return names;
+}
+
+int NativeIndex(void* window, const char* id) {
+    const auto names = Inventory(window);
+    const auto key = CostumeSpec(id);
+    for (int i = 0; i < names.count; ++i) if (names.data[i] == key) return i;
+    return -1;
+}
+
 int AppearanceRow(void* window) {
-    // Keep the native inventory ordinals so preview, equip and mouse focus all
-    // use the same indices Rebirth stores in the equipment window.
-    return Field<int>(window, 0x5D8);
+    return Inventory(window).count;
+}
+
+bool OwnsLook(void* window, const RegisteredWeaponSkin& skin) {
+    return AvailableLook(skin, [&](const char* id) { return NativeIndex(window, id) >= 0; });
 }
 
 void Refresh(void* window, int count, int focus = -1) {
@@ -7266,8 +7651,9 @@ void Refresh(void* window, int count, int focus = -1) {
 }
 
 void Attach(void* window) {
+    AddStockAppearances();
     const auto state = Field<std::uint8_t>(window, 0x590);
-    if (weaponSkins.empty() || (legacyRuntime && !fitsEquip104Installed) ||
+    if ((legacyRuntime && !fitsEquip104Installed) ||
         !SkeletalMeshSetterSlot() || !List(window) || Field<int>(window, 0x7B4) != kWeapon ||
         state < 0x14 || state > weaponPickerReady) return;
     const auto player = SelectedPlayer(window);
@@ -7276,6 +7662,12 @@ void Attach(void* window) {
     })) return;
     SetTrackedWeakObject(picker.window, window);
     picker.player = player;
+    const auto names = Inventory(window);
+    int mods = 0;
+    for (int i=0; i<names.count; ++i)
+        if (NativeSelection(player, names.data[i]) != stock) ++mods;
+    Log(("Native weapon picker: " + std::to_string(names.count) + " items including " +
+         std::to_string(mods) + " modded\r\n").c_str());
     Refresh(window, AppearanceRow(window) + 1);
 }
 
@@ -7287,6 +7679,7 @@ void MaintainPicker(void* window) {
     }
     if (!picker.nested && Field<std::uint8_t>(window, 0x590) == weaponPickerReady) {
         auto* list = List(window);
+
         const auto count = AppearanceRow(window) + 1;
         if (list && Field<int>(list, 0x838) != count) Refresh(window, count);
     }
@@ -7304,22 +7697,43 @@ void BackToWeapons(void* window) {
     *reinterpret_cast<std::uint8_t*>(static_cast<std::byte*>(window) + 0x590) = weaponPickerReady;
     picker.draft = stock;
     picker.choices.clear();
-    UpdateMenu(picker.player, EquippedSkin(picker.player));
+    picker.families.clear();
+    picker.openFamily = stock;
+    UpdateMenu(picker.player, Appearance(picker.player));
     const auto row = AppearanceRow(window);
     Refresh(window, row + 1, row);
     HideGearDetails(window);
 }
 
+void BackFromAppearance(void* window) {
+    if (picker.openFamily == stock) {
+        BackToWeapons(window);
+        return;
+    }
+    const auto parent = std::exchange(picker.openFamily, stock);
+    picker.draft = picker.choices[parent];
+    Refresh(window, static_cast<int>(picker.choices.size()), static_cast<int>(parent));
+}
+
 void Open(void* window) {
-    auto* component = WeaponComponent(picker.player, MenuWorld(), true);
-    auto* base = BaseMesh(component, menuMeshes[picker.player]);
-    picker.choices = {stock};
+    RestorePreview();
+    std::vector<std::size_t> available;
     for (std::size_t i = 0; i < weaponSkins.size(); ++i) {
         const auto& skin = weaponSkins[i];
-        if (skin.player == picker.player && !skin.loadFailed &&
-            (!base || CompatibleBase(skin, base))) picker.choices.push_back(i);
+        if (skin.player == picker.player && !skin.loadFailed && OwnsLook(window, skin)) available.push_back(i);
     }
     const auto equipped = EquippedSkin(picker.player);
+    picker.openFamily = stock;
+    picker.choices = {stock};
+    picker.families = outfit_effects::GroupWeaponVariants(weaponSkins, available);
+    picker.families.insert(picker.families.begin(), outfit_effects::WeaponFamily{}); // Match
+    for (std::size_t i=1; i<picker.families.size(); ++i) {
+        const auto& variants = picker.families[i].variants;
+        const auto active = std::find(variants.begin(), variants.end(), equipped);
+        picker.choices.push_back(active != variants.end() ? equipped : variants.front());
+    }
+    Log(("Weapon Appearance: " + std::to_string(available.size()) + " unlocked looks in " +
+         std::to_string(picker.choices.size()-1) + " rows\r\n").c_str());
     const auto match = std::find(picker.choices.begin(), picker.choices.end(), equipped);
     const auto selected = match == picker.choices.end() ? 0 : static_cast<int>(match - picker.choices.begin());
     picker.nested = true;
@@ -7339,7 +7753,7 @@ bool SetupRow(void* window, void* row, int index) {
         return !previous || previous == row;
     }), picker.rows.end());
     if (!picker.nested && index != AppearanceRow(window)) return false;
-    if (picker.nested && (index < 0 || static_cast<std::size_t>(index) >= picker.choices.size())) return true;
+    if (picker.nested && (index < 0 || static_cast<std::size_t>(index) >= picker.Rows().size())) return true;
 
     auto& state = picker.rows.emplace_back();
     SetTrackedWeakObject(state.widget, row);
@@ -7354,9 +7768,15 @@ bool SetupRow(void* window, void* row, int index) {
         SetPickerItemIcon(state.visibility, icon, kSettingsIconLayer, kSettingsIcon);
     }
     SetPickerVisibility(state.visibility, Field<void*>(row, 0x3F0), kCollapsed);
-    const auto selection = picker.nested ? picker.choices[index] : EquippedSkin(picker.player);
-    const auto* label = selection == stock ? stockLabel : weaponSkins[selection].name.c_str();
+    const auto selection = picker.nested ? picker.Rows()[index] : EquippedSkin(picker.player);
+    std::wstring localized;
+    if (selection != stock && weaponSkins[selection].vanilla)
+        localized = ResolveGameText(weaponSkins[selection].vanilla->label, nullptr);
+    const auto* label = selection == stock ? stockLabel :
+        localized.empty() ? weaponSkins[selection].name.c_str() : localized.c_str();
     std::wstring text = picker.nested ? label : std::wstring(title) + L"  \u203A  " + label;
+    if (picker.nested && picker.openFamily == stock && picker.families[index].variants.size() > 1)
+        text = weaponSkins[selection].family + L"  \u203A";
     const auto length = static_cast<int>(text.size() + 1);
     SetText(FindWidget(row, "Txt_Title"), {text.c_str(), length, length});
     return true;
@@ -7366,16 +7786,21 @@ bool SelectRow(void* window, int index) {
     if (!IsOpen(window)) return false;
     if (picker.refreshing) return true;
     if (picker.nested) {
-        if (index >= 0 && static_cast<std::size_t>(index) < picker.choices.size()) {
-            picker.draft = picker.choices[index];
+        if (index >= 0 && static_cast<std::size_t>(index) < picker.Rows().size()) {
+            picker.draft = picker.Rows()[index];
         }
         return true;
     }
+    if (picker.draft != stock) RestorePreview();
+    picker.draft = stock;
     if (index == AppearanceRow(window)) {
         HideGearDetails(window);
         return true;
     }
     RestoreVisibility(picker.visibility);
+    const auto items = Inventory(window);
+    if (index < 0 || index >= items.count) return true;
+    picker.draft = NativeSelection(picker.player, items.data[index]);
     return false;
 }
 
@@ -7383,14 +7808,28 @@ bool PressRow(void* window, int index) {
     if (!IsOpen(window)) return false;
     if (picker.refreshing) return true;
     if (!picker.nested) {
-        if (index != AppearanceRow(window)) return false;
-        if (Field<std::uint8_t>(window, 0x590) == weaponPickerReady) Open(window);
-        return true;
+        if (index == AppearanceRow(window)) {
+            if (Field<std::uint8_t>(window, 0x590) == weaponPickerReady) Open(window);
+            return true;
+        }
+        RestorePreview();
+        picker.draft = stock;
+        return index < 0 || index >= Inventory(window).count;
     }
-    if (index >= 0 && static_cast<std::size_t>(index) < picker.choices.size()) {
-        const auto selection = picker.choices[index];
-        if (selection == stock || UpdateMenu(picker.player, selection)) {
+    if (index >= 0 && static_cast<std::size_t>(index) < picker.Rows().size()) {
+        const auto selection = picker.Rows()[index];
+        if (picker.openFamily == stock && picker.families[index].variants.size() > 1) {
+            picker.openFamily = static_cast<std::size_t>(index);
+            const auto& variants = picker.Rows();
+            const auto selected = std::find(variants.begin(), variants.end(), selection);
+            picker.draft = selection;
+            Log(("Opened weapon family with " + std::to_string(variants.size()) + " finishes\r\n").c_str());
+            Refresh(window, static_cast<int>(variants.size()), static_cast<int>(selected - variants.begin()));
+            return true;
+        }
+        if (selection == stock || (OwnsLook(window, weaponSkins[selection]) && UpdateMenu(picker.player, selection))) {
             equippedWeaponSkins[picker.player] = selection == stock ? std::string{} : weaponSkins[selection].saveKey;
+            Log(selection == stock ? "Matching equipped weapon\r\n" : "Confirmed weapon appearance\r\n");
             BackToWeapons(window);
         }
     }
@@ -10598,6 +11037,60 @@ bool Install() {
     return false;
 }
 
+bool InstallWeaponRegistration() {
+    // These two adjacent calls initialize the parallel data tasks, then the
+    // item index. Match each caller independently and require common callees.
+    constexpr const char* first =
+        "44 8A 4D ?? B2 01 41 8A C9 E8 ?? ?? ?? ?? 45 84 C9 0F 85 ?? ?? ?? ?? "
+        "E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8B 89 90 01 00 00";
+    constexpr const char* second =
+        "44 8A 8D ?? ?? 00 00 B2 01 41 8A C9 E8 ?? ?? ?? ?? 45 84 C9 0F 85 ?? ?? ?? ?? "
+        "E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8B 89 90 01 00 00";
+    constexpr const char* lookup =
+        "48 89 7C 24 08 8B 05 ?? ?? ?? ?? 4C 8B C9 3B 05 ?? ?? ?? ?? 4C 63 D2 0F 84 "
+        "?? ?? ?? ?? 48 63 0D ?? ?? ?? ?? 48 8D 3D ?? ?? ?? ?? 48 8B 15";
+    constexpr const char* inventory =
+        "48 8D 1D ?? ?? ?? ?? 4C 8D 35 ?? ?? ?? ?? 44 39 7B 08 74 67 48 0F BE 03";
+    constexpr const char* upgrades =
+        "48 8D 05 ?? ?? ?? ?? 39 50 F8 74 11 FF C1 48 83 C0 60 81 F9 00 02 00 00 7C ED";
+    const char* patterns[]{first,second,lookup,inventory,upgrades};
+    rebirth_addr::Result match[5];
+    rebirth_addr::scan_batch(patterns,match,5);
+    if (!match[0] || !match[1] || !match[2]) return false;
+    const auto a = match[0].address+23;
+    const auto b = match[1].address+26;
+    const auto workers = DirectCallTarget(a);
+    const auto items = DirectCallTarget(a+5);
+    if (a == b || workers == items || workers != DirectCallTarget(b) ||
+        items != DirectCallTarget(b+5)) return false;
+    using namespace weapon_appearance;
+    if (match[3] && match[4]) {
+        const auto target = [](std::uintptr_t instruction) {
+            return instruction + 7 + weapon_data::Read<std::int32_t>(
+                reinterpret_cast<const std::byte*>(instruction + 3));
+        };
+        // The inventory loop bounds all 12,800 records. The upgrade
+        // lookup points eight bytes into the first 96-byte record.
+        const auto base = target(match[3].address);
+        const auto gear = target(match[4].address) - 8;
+        if (base + 12800 * 32 == gear && target(match[3].address+7) == gear) {
+            partyItems = reinterpret_cast<std::byte*>(base + 2048*32);
+            partyUpgrades = reinterpret_cast<std::byte*>(gear);
+        }
+    }
+    if (!partyItems) Log("Live weapon unlocks unavailable on this build.\r\n");
+    startDataWorkers = reinterpret_cast<void(*)()>(workers);
+    indexItems = reinterpret_cast<void(*)()>(items);
+    lookupItem = reinterpret_cast<LookupItem>(match[2].address);
+    auto hook = [](std::uintptr_t site, std::uintptr_t target, void (*handler)()) {
+        return CheckedCallPatch(reinterpret_cast<void*>(site), reinterpret_cast<const void*>(target),
+                                reinterpret_cast<const void*>(handler));
+    };
+    Patch calls[]{hook(a, workers, StartWorkersWithWeapons), hook(b, workers, StartWorkersWithWeapons),
+                  hook(a+5, items, IndexItemsWithWeapons), hook(b+5, items, IndexItemsWithWeapons)};
+    return InstallCheckedCalls(calls);
+}
+
 bool InstallRebirth104() {
     if (VerifyEquipmentCalls(kEquipment)) {
         legacyRuntime = true;
@@ -10623,6 +11116,7 @@ bool InstallRebirth104() {
     const bool picker = InstallFitsPreview104();
     fitsEquip104Installed = picker && InstallFitsEquip104();
     if (fitsEquip104Installed) {
+        if (!InstallWeaponRegistration()) Log("Native weapon registration unavailable\r\n");
         Log(InstallSharedBattleHooks104() ? "Rebirth 1.004 battle and spell hooks installed.\r\n"
                                           : "Rebirth 1.004 battle and spell hook verification failed.\r\n");
         Log(InstallShopHooks104() ? "Rebirth 1.004 FIT shop hooks installed.\r\n"
@@ -10799,6 +11293,7 @@ bool InstallRebirth105() {
     if (!InstallNativeOutfitMount<mesh_compatibility::Target::Rebirth105>()) {
         Log("Native End/Mods mount hook unavailable; legacy outfits there will be skipped\r\n");
     }
+    if (!InstallWeaponRegistration()) Log("Native weapon registration unavailable\r\n");
     Log("retroFITS loaded for Rebirth 1.005\r\n");
     return true;
 }
