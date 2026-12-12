@@ -402,10 +402,10 @@ to enabled on a new game and on saves without modifier settings.
 
 ## Battle passives
 
-`"passives": { "regenOnBattleStart": true, "autoLife": true }` declares the
-planned Bandaged Coat effects. An override replaces the object as a whole.
-Omit it to inherit or use `null` to clear both settings. The parser accepts
-this metadata now. Applying these effects in battle is pending. See the
+Set `"passives": { "regenOnBattleStart": true, "autoLife": true }` to grant
+Regen and Auto-Life at the start of each battle. Auto-Life revives the wearer
+once per battle. An override replaces the entire `passives` object. Omit it
+to inherit the existing settings or use `null` to clear them. See the
 [battle status catalog](BattleStatusCatalog.md) for the native row IDs.
 
 ## Outfit families
@@ -538,7 +538,7 @@ retroFITS discovers skeletal meshes declared in cooked Dresscode Weapon registra
 
 Compatible Tifa glove skins use the stock glove preview pose.
 
-To correct joint ordering in a compatible rig, generate a recipe with [`prepare_weapon_rig.py`](../profiles/collection/prepare_weapon_rig.py). Supply the source archive and mesh paths, and a reference archive and mesh path. The tool matches shared bones by name and verifies their hierarchy. Install the recipe as `End/Mods/.rigrules/<plugin>.rfrig`, where `<plugin>` is the filename stem of the mod's `.uplugin` descriptor. retroFITS applies the recipe to matching mesh hashes in its generated cache. The [Collection recipe](../profiles/collection/Mods/.rigrules/Tifa_Feathered_Gloves.rfrig) covers both variants of the tested Feathered Gloves pack.
+To correct joint ordering in a compatible rig, generate a recipe with [`prepare_weapon_rig.py`](../profiles/collection/prepare_weapon_rig.py). Supply the source archive and mesh paths, and a reference archive and mesh path. The tool matches shared bones by name and verifies their hierarchy. Install the recipe as `End/Mods/.rigrules/<plugin>.rfrig`, where `<plugin>` is the filename stem of the mod's `.uplugin` descriptor. retroFITS applies the recipe to matching mesh hashes in its generated cache. A single recipe can cover multiple mesh variants in the same plugin.
 
 To register a skin directly or override a Dresscode entry for the same character and mesh, add `weaponSkins` to a content plugin's `retroFITS.json` beside its `.uplugin` descriptor. A weapon-only profile can omit `outfits`. Cook the skin as a distinct skeletal mesh under the plugin's own mount root and ship it in one IoStore container in `Content/Paks`.
 
@@ -547,10 +547,10 @@ To register a skin directly or override a Dresscode entry for the same character
   "schemaVersion": 1,
   "weaponSkins": [
     {
-      "id": "forged-edge",
+      "id": "example-weapon",
       "character": "cloud",
-      "name": "Forged Edge",
-      "mesh": "/ForgedEdge/Weapons/SK_ForgedEdge.SK_ForgedEdge"
+      "name": "Example Weapon",
+      "mesh": "/ExampleWeapon/Weapons/SK_ExampleWeapon.SK_ExampleWeapon"
     }
   ]
 }

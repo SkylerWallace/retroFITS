@@ -26,7 +26,7 @@ planned registrations and acquisition IDs in the 1.005 catalog. Changing
 room and Beachwear support are ready for in-game verification. Native
 companion-card checkout remains a separate integration task.
 
-The staged files are independent of the local BeachBabes test profile.
+The staged files are independent of local test profiles.
 
 ## Batch outfit portraits
 
@@ -86,8 +86,8 @@ Original presets are not overwritten. Each run has a JSON capture report.
 
 ```powershell
 & .\profiles\collection\UUU-Capture.cmd --plan
-& .\profiles\collection\UUU-Capture.cmd --outfit AC_Tifa --limit 1 --min-bones 1500
-& .\profiles\collection\UUU-Capture.cmd --outfit AC_Tifa --min-bones 1500 --settle 3
+& .\profiles\collection\UUU-Capture.cmd --outfit ExampleJacket --limit 1 --min-bones 1500
+& .\profiles\collection\UUU-Capture.cmd --outfit ExampleJacket --min-bones 1500 --settle 3
 ```
 
 If the Pose Editor moves, supply `--editor-origin X Y` with the center of
@@ -128,9 +128,9 @@ the source textures, including the hair and fabric alpha.
   "profileRoot": "../profiles/collection",
   "outfits": {
     "459-tifa": {
-      "model": "models/ACTifa.blend",
+      "model": "models/ExampleJacket.blend",
       "frame": 24,
-      "sidecar": {"file": "Mods/.retroprofiles/ACTifa.json"}
+      "sidecar": {"file": "Mods/.retroprofiles/ExampleJacket.json"}
     }
   }
 }
@@ -186,7 +186,7 @@ normal conversion). For `reuse`, `standard` and `hair`, specify a `template`
 material name. Unconfigured materials are retained and reported. The master
 scene and outfit source files are not overwritten.
 
-The local `build/portrait-studio-test.json` demonstrates the AC Tifa recipe.
+The local `build/portrait-studio-test.json` contains a sample portrait recipe.
 Calibrated studio drafts use half the template's native resolution; final
 renders retain its native dimensions. Verify the game's intended aspect
 ratio before cooking the resulting PNG.
@@ -211,7 +211,7 @@ and clothing remain unchanged. Do not enable this for unrelated body meshes.
 Import the production PNGs as UI `Texture2D` assets with alpha in the
 game-compatible Unreal project and cook/package them in a mounted content
 pack. Use the resulting object path as the job's `"cookedPortrait"`, such as
-`/ACTifa/UI/T_FITS_459_tifa.T_FITS_459_tifa`. The batch stages the profiles
+`/ExampleJacket/UI/T_FITS_459_tifa.T_FITS_459_tifa`. The batch stages the profiles
 after this packaging step.
 
 For a shop-specific texture, also set `"cookedShopPortrait"` to the cooked
@@ -331,7 +331,7 @@ The project distributes the workflow scripts and pose presets. Users obtain the 
 
 Use one container set per run. For a multi-variant additive download, extract the intended variant into a single-set ZIP. Stock replacements require the original archive to preserve the recipe's fingerprint. Use `--character`, `--pose`, or `--output` to override those inputs. Arbitrary legacy archives, texture-only packs, and outfits without a verified registration are outside this workflow.
 
-For an outfit that needs geometry repairs, run with `--preview-only --save-blend`. Open the posed scene in Blender to make the repair with the portrait camera and lights already in place. For example, the Chocobo Wrangler Tifa wrists need an outfit-specific donor mesh and seam adjustment.
+For an outfit that needs geometry repairs, run with `--preview-only --save-blend`. Open the posed scene in Blender to make the repair with the portrait camera and lights already in place. For example, closing a gap at the wrist may require a donor mesh and a seam adjustment.
 
 ### Resume after Blender edits
 

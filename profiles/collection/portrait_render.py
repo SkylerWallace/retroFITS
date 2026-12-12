@@ -182,8 +182,8 @@ def add_barret_beard_detail(mesh, load_texture):
         source = Path(color.image.filepath).stem.casefold()
         if source not in ('pc0001_00_head_c', 'newface_c'):
             continue
-        # Stock Barret's detail map marks the beard. ElectroArmor has its
-        # own face atlas, so use the dark regions of that atlas for the grain.
+        # Stock Barret's detail map marks the beard. For the alternate face
+        # atlas, use its dark regions for the grain.
         mask = tree.nodes.new('ShaderNodeMapRange')
         mask.inputs['To Min'].default_value = .27
         mask.inputs['To Max'].default_value = 0

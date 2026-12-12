@@ -23,7 +23,7 @@ verified runtime numeric IDs.
 | Reflect | `BSC_Reflection` | Reflect eligible magic. |
 | Shield | `BSC_Shield` | Guard against eligible physical damage. |
 
-For Bandaged Coat, the sidecar's `regenOnBattleStart` and `autoLife` fields
+The `regenOnBattleStart` and `autoLife` fields in an outfit sidecar
 correspond to `BSC_Regeneration` and `BSC_Reraise`. The status package also
 contains references to `SYS_Reraise_01`. Keep this system action distinct
 from the status applied to the wearer. Use the ordinary player rows before

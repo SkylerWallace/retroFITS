@@ -174,7 +174,7 @@ class Overlay:
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--outfit', help='Outfit label, e.g. AC_Tifa')
+    parser.add_argument('--outfit', help='Outfit label, e.g. ExampleJacket')
     parser.add_argument('--pose-dir',type=Path,help='Override the preset directory in the configuration')
     parser.add_argument('--config',type=Path,default=DEFAULT_LIST)
     parser.add_argument('--output',type=Path,default=ROOT/'build'/'uuu-captures')

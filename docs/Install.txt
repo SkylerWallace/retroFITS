@@ -20,8 +20,8 @@ If another mod already uses that filename, keep its file in place.
 Outfit downloads are optional. Extract the archive before installing it.
 Vortex and manual installs both use End\Mods.
 Put each manually extracted outfit plugin under End\Mods. Keep its
-.uplugin and Content folder together. For example, keep BeachBabes.uplugin
-under End\Mods\BeachBabes with Content\Paks beside it. Use one release
+.uplugin and Content folder together. For example, keep ExampleJacket.uplugin
+under End\Mods\ExampleJacket with Content\Paks beside it. Use one release
 per plugin name. Keep any outfit profile named retroFITS.json beside the
 .uplugin. Install separately supplied profiles under End\Mods\.retroprofiles.
 The same plugin folder can contain 1.005 assets or supported

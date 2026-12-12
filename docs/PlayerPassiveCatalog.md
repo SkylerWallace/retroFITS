@@ -18,8 +18,8 @@ This is a table inventory. Runtime verification is still needed for effect units
 
 | Effect | Native control or identifier | What to verify |
 | --- | --- | --- |
-| Regen at battle start | `BSC_Regeneration` | **Verified on Bandaged Coat** in two consecutive battles and after switching away. |
-| Auto-Life | `BSC_Reraise`. Revival Earrings `E_ACC_0008` reference it through type 129. | **Verified on Bandaged Coat** on the first KO, consumed on the second KO, restored in the next fight. The FIT grants a fresh battle status and has no equipped earring to consume. |
+| Regen at battle start | `BSC_Regeneration` | **Verified.** Regen applied in two consecutive battles and stopped after switching to a different FIT. |
+| Auto-Life | `BSC_Reraise`. Revival Earrings `E_ACC_0008` reference it through type 129. | **Verified.** Auto-Life revived the wearer on the first KO only and returned in the next battle. The FIT grants a fresh battle status and has no equipped earring to consume. |
 | Haste at battle start | Hermes Shoes `E_ACC_0232`, type 128, `BSC_Haste` | Check the icon on entry and compare ATB fill while Haste is active. |
 | Other opening buffs | Type 128 and status references such as `BSC_Brave`, `BSC_Faith`, `BSC_Protes`, and `BSC_Shell` | Compare the status and the corresponding damage or defense behavior. |
 | Reprieve | Weapon upgrade `W_TSW_0001_06_0001`, type 128, `BSC_LastLeave` | Test survival at 1 HP under eligible damage. Auto-Life has its own KO-and-revive behavior. |
