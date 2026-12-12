@@ -5292,7 +5292,8 @@ bool ConfirmChoice(int row, int next) {
     if (player >= kPlayerCount) return false;
     const auto& profile = *Profile(choice);
     const auto& option = profile.options[row];
-    if (outfitList.modularChoiceValue != next && !PreviewValue(row, next)) return false;
+    if ((outfitList.modularChoiceRow != row || outfitList.modularChoiceValue != next) &&
+        !PreviewValue(row, next)) return false;
     if (next == Value(profile, option)) return true;
     const auto key = SettingKey(profile, option);
     const auto id = option.materials.empty() ? (next ? L"hidden" : L"shown") : option.materials[next].id;
@@ -7415,7 +7416,8 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
         const auto text = choosing >= 0
             ? std::wstring(modular_outfit::ValueLabel(choosing, index))
             : modular_outfit::MenuOptions()[setting].label + L": " +
-                modular_outfit::ValueLabel(setting, modular_outfit::MenuValue(setting)) + L"  \u203A";
+                modular_outfit::ValueLabel(setting, modular_outfit::MenuValue(setting)) +
+                (modular_outfit::MenuOptions()[setting].materials.empty() ? L"" : L"  \u203A");
         SetText(label, {text.c_str(), static_cast<int>(text.size() + 1), static_cast<int>(text.size() + 1)});
         if (setting >= 0) {
             SetPickerItemIcon(outfitList.visibility, icon, kSettingsIconLayer, kSettingsIcon);
@@ -8696,6 +8698,14 @@ void PressEquipmentPickerRow(void* window, int index) {
     if (const int setting = modular_outfit::Row(index); setting >= 0) {
         auto* picker = Field<void*>(window, 0x540);
         if (auto* list = picker ? Field<void*>(picker, 0x3D0) : nullptr) {
+            if (modular_outfit::MenuOptions()[setting].materials.empty()) {
+                const int next = modular_outfit::MenuValue(setting) ? 0 : 1;
+                if (modular_outfit::ConfirmChoice(setting, next)) {
+                    ReturnToModularSetting(window, list, setting);
+                    Log(next ? "Modular option hidden\r\n" : "Modular option shown\r\n");
+                }
+                return;
+            }
             outfitList.modularChoiceRow = setting;
             outfitList.modularChoiceValue = modular_outfit::MenuValue(setting);
             RefreshOutfitList(window, list, outfitList.modularChoiceValue);
