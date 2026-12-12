@@ -1,38 +1,59 @@
-[b]retroFITS 1.0.0[/b]
+[center][size=6][b][color=#69E6FF]retroFITS[/color][/b][/size]
+[size=3]Outfits and weapon appearances for FINAL FANTASY VII REBIRTH[/size]
 
-Change outfits from [b]Materia & Equipment[/b]. Select a party member, move below Accessories to [b]FITS[/b] and confirm. Browse variants, preview stat changes and choose a look for the field. Save the game to keep your selection.
+[url=https://github.com/SkylerWallace/retroFITS]GitHub[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/releases/tag/v1.0.0]1.0.0 release notes[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/Install.txt]Installation guide[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/issues]Report a bug[/url][/center]
 
-[b]What can I do with FITS?[/b]
+Wear your favorite outfit through a gear change, swap a weapon's finish, or give each party member a different look. Everything happens in [b]Materia & Equipment[/b], with a live preview before you commit.
+
+[b]No separate mod loader required.[/b] Start with your unlocked vanilla gear or install compatible packs. Custom outfits, weapons and the Immersive Collection are separate downloads.
+
+[size=5][color=#69E6FF][b]Choose your look[/b][/color][/size]
+
+[b]Outfits[/b]  •  Select a character and open [b]FITS[/b] below Accessories. Choose [b]Outfit Appearance[/b] at the bottom of the list. Your equipped FIT keeps its stats, Materia, passives and AP.
 [list]
-[*]Find modded looks in Outfit Appearance and Weapon Appearance by default. Profiles can add equipment with "equippable": true. Changing booths include vanilla outfits and unlocked, equippable FITS.
-[*]Choose Outfit Appearance at the bottom of FITS to wear an unlocked outfit or variant. Keep your equipped outfit's bonuses, Materia and AP. Select your current outfit by name to keep that look when changing equipment. Match Equipped Outfit clears the override.
-[*]Toggle Shown/Hidden parts with one press. Open a color or material palette to preview the choices.
-[*]Check FITS Info for outfit AP, rank, Materia, stats and passives. Available effects depend on the outfit profile.
-[*]Choose Disable Modifiers on the FITS row to keep the look without the bonuses. This setting is saved separately for each character.
-[*]Browse weapon finishes in a family submenu. Each equippable family gets one shared weapon with its own skill choices. Profiles can change stats, skills, abilities, Materia slots and unlock requirements.
-[*]Choose Weapon Appearance to wear any owned vanilla or modded weapon for that character as a skin. Select Match Equipped Weapon to return to the equipped model.
+[*]Pick an outfit by name to keep wearing it when you change gear. Choose [b]Match Equipped Outfit[/b] to follow your equipment again.
+[*]Open a family to browse variants. On modular outfits, press Confirm on a [b]Shown[/b] or [b]Hidden[/b] row to toggle that part. Open a palette to try different colors or materials.
+[*]Check [b]FITS Info[/b] for bonuses and AP progression. Use [b]Disable Modifiers[/b] on the FITS row to turn off outfit effects for that character.
 [/list]
+[b]Weapons[/b]  •  Open [b]Weapon → Weapon Appearance[/b] to preview unlocked modded looks and vanilla weapons you own. The picker is titled [b]Wpn. Appearance[/b]. Choose a finish without changing the equipped weapon's stats or skills. [b]Match Equipped Weapon[/b] restores the equipped model.
 
-[b]What comes with the download?[/b]
-The standalone DLL works with vanilla outfits. Complete the play to unlock the LOVELESS costumes with their portraits. The custom outfits and bonuses shown in the screenshots come from separate packs and profiles. This download does not include the Immersive Collection or weapon skins. No additional mod loader is required for retroFITS.
+[b]Where are my mods?[/b] Look in the appearance menus first. Modded gear is cosmetic by default. A profile can also add a regular equipment item. Some packs require a story event, a purchase or another unlock. Changing booths show vanilla outfits and unlocked, equippable FITS. The LOVELESS outfits unlock after the play and include portraits.
 
-[b]Windows compatibility[/b]
-Tested on Steam 1.004 and Steam 1.005 (build 23447986). Epic 1.005 has not been verified for this release. Automatic loose outfit import requires 1.005.
+[size=5][color=#69E6FF][b]Install or update[/b][/color][/size]
 
-[b]Installation and updates[/b]
-Close Rebirth. If a different mod already uses D3DCompiler_43.dll, stop before overwriting it. Extract the End folder into the game directory containing End. Check that End\Binaries\Win64\D3DCompiler_43.dll is beside ff7rebirth_.exe. When updating retroFITS, replace its previous DLL and keep your outfit packs.
+[b]Windows[/b]  •  Tested on Steam 1.004 and 1.005 (build 23447986). Epic 1.005 is unverified.
+[list]
+[*][b]Close Rebirth.[/b] Extract the Nexus archive into the game folder containing [b]End[/b]. If you downloaded the standalone DLL from GitHub, place it in [b]End\Binaries\Win64[/b].
+[*]Check that [b]D3DCompiler_43.dll[/b] sits beside [b]ff7rebirth_.exe[/b]. Replace an older retroFITS DLL when updating. If another mod uses that filename, stop before overwriting it.
+[*]Install supported plugins under [b]End\Mods[/b]. Keep each .uplugin, Content folder and supplied retroFITS.json together. Use one version per plugin. On 1.005, leave loose outfit replacements in [b]End\Content\Paks\~mods[/b] for automatic import.
+[*]If you see [b]Generating assets[/b] at the title menu, let it finish. retroFITS creates missing portraits for supported outfits and reuses them on later launches.
+[/list]
+[b]Saving and removal[/b]  •  Save in-game to keep your appearance selections. Modular part settings are shared across saves. Back up [b]%LOCALAPPDATA%\retroFITS\ShopOwnership[/b] with your saves. To uninstall, close the game and remove the retroFITS DLL or uninstall it through your mod manager. Loose replacements may resume replacing stock outfits.
 
-[b]Adding outfits[/b]
-Keep each outfit plugin together under End\Mods, including its .uplugin, Content folder and any retroFITS.json. Install only one version per plugin. Supported Dresscode registrations work directly. On 1.005, leave loose body replacements in End\Content\Paks\~mods. Compatible packs appear as separate looks automatically.
+[size=5][color=#69E6FF][b]For mod authors[/b][/color][/size]
 
-[b]Why does the title menu say “Generating assets”?[/b]
-On both Steam versions, retroFITS automatically creates missing portraits for supported outfits. Wait for the progress screen to close. Outfits with included artwork keep it, and cached portraits are reused on later launches.
+[b]Already using Dresscode?[/b] retroFITS reads supported cooked outfit and weapon registrations automatically. Try your pack in the appearance menu first. Add a profile to customize an existing registration or to register your own assets directly.
 
-[b]Why is an outfit missing?[/b]
-Some outfits unlock through quests, chests or shops. Story sequences can temporarily restrict changing clothes. Check the plugin layout and %TEMP%\retroFITS.log for skipped packs. Include your game version, storefront, outfit name and relevant log lines in bug reports. Remove personal folder names from the log before sharing.
+[b]Where the profile goes[/b]  •  Ship a UTF-8 file named [b]retroFITS.json[/b] beside your [b].uplugin[/b]. Use [b]"schemaVersion": 1[/b] and include an [b]outfits[/b] array, a [b]weapons[/b] array, or both. For a standalone registration, include the cooked IoStore pack in [b]Content\Paks[/b]. You can also distribute a separate profile at [b]End\Mods\.retroprofiles\PluginName.json[/b], using the filename of the .uplugin without its extension.
 
-[b]Saves and removal[/b]
-Back up %LOCALAPPDATA%\retroFITS\ShopOwnership with your saves. To uninstall, close the game and remove the retroFITS DLL or uninstall it through your mod manager. Loose replacements may resume replacing stock outfits.
+[b]Adding an outfit[/b]
+[list]
+[*]Use [b]match[/b] to extend a Dresscode outfit by character and name. For a new outfit, use [b]registration[/b] with the character, display name and cooked mesh or Blueprint actor path.
+[*]Add portraits, variants or modular controls as needed. Set [b]"equippable": true[/b] on each outfit entry you want in the regular FITS list and changing rooms. Put it beside [b]match[/b] or [b]registration[/b].
+[/list]
+[url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/OutfitMetadata.md#choose-how-to-register-the-outfit]Outfit examples[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/OutfitMetadata.md#modular-appearance]Modular controls[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/AcquisitionCatalog.md]Chest, shop and quest IDs[/url]
 
-[b]Credits[/b]
-Mesh compatibility includes code from [url=https://github.com/nikolaybutnik/FFVII-Rebirth-Mesh-Patcher]nikolaybutnik's FFVII Rebirth Mesh Patcher[/url]. License included.
+[b]Adding a weapon[/b]
+[list]
+[*]Give each new entry a stable [b]id[/b], [b]character[/b], [b]name[/b] and cooked [b]mesh[/b] path. Give related finishes the same [b]family[/b] value for that character.
+[*]Set [b]"equippable": true[/b] on one entry per family to add a single weapon with shared progression. The character's starter weapon supplies the defaults. You can override attack, magic attack, ability, skills, linked or single Materia slots and unlock requirements.
+[/list]
+[url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponProfiles.md#register-a-weapon]Weapon example[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponProfiles.md#weapon-variants]Finish families[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponCatalog.md]Skills, abilities and progression[/url]
+
+[b]Test your pack[/b]  •  Validate the file against the [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/retroFITS.schema.json]JSON schema[/url], restart the game and check the appearance menu for the intended character. If you enabled equipment, check the regular list too.
+
+[size=5][color=#69E6FF][b]Help and credits[/b][/color][/size]
+
+If a pack is missing, check its folder layout and unlock requirements. Include your game version, storefront, steps to reproduce and relevant lines from [b]%TEMP%\retroFITS.log[/b] in a [url=https://github.com/SkylerWallace/retroFITS/issues]GitHub issue[/url]. Remove personal folder names before sharing.
+
+Mesh compatibility includes code from [url=https://github.com/nikolaybutnik/FFVII-Rebirth-Mesh-Patcher]nikolaybutnik's FFVII Rebirth Mesh Patcher[/url]. [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/MeshCompatibility.LICENSE]License[/url]
