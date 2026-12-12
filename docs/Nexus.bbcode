@@ -9,7 +9,7 @@ Outfits and weapon appearances for FINAL FANTASY VII REBIRTH
 
 Still on [b]1.004[/b] because your favorite outfit never got an update? retroFITS lets you use older skins on [b]1.005[/b] and newer ones on [b]1.004[/b]. It automatically creates a compatible copy of each supported model when needed and leaves your original mod files untouched.
 
-retroFITS supports the [b]most common outfit and weapon skin formats[/b]. It recognizes Dresscode and retroFITS packs automatically. On 1.005, it can even turn compatible outfit replacements in [b]~mods[/b] into separate looks you can switch between in-game.
+retroFITS supports the [b]most common outfit and weapon skin formats[/b]. It recognizes Dresscode and retroFITS packs automatically. On 1.005, it can turn compatible outfit and weapon replacements in [b]~mods[/b] into separate looks you can switch between in-game.
 
 Preview outfits and weapon finishes in [b]Materia & Equipment[/b]. Keep the look you like, even when you change gear.
 
@@ -20,6 +20,8 @@ Preview outfits and weapon finishes in [b]Materia & Equipment[/b]. Keep the look
 [b]Outfits[/b]  •  Select a character and open [b]FITS[/b] below Accessories. Choose [b]Outfit Appearance[/b] at the bottom of the list. Your equipped FIT keeps its stats, Materia, passives and AP.
 [list]
 [*]Pick an outfit by name to keep wearing it when you change gear. Choose [b]Match Equipped Outfit[/b] to follow your equipment again.[/*]
+[*]Switch between [b]Sort by Name[/b] and [b]Sort by Rarity[/b] with R, Y or Triangle. Each rarity group is sorted by name.[/*]
+[*]Press X, RB or R1 to [b]Favorite[/b] an outfit or variant group. Starred outfits stay just below the character's default outfit. Both lists remember your favorites and sort order.[/*]
 [*]Open a family to browse variants. On modular outfits, press Confirm on a [b]Shown[/b] or [b]Hidden[/b] row to toggle that part. Open a palette to try different colors or materials.[/*]
 [*]Check [b]FITS Info[/b] for bonuses and AP progression. Use [b]Disable Modifiers[/b] on the FITS row to turn off outfit effects for that character.[/*]
 [/list]
@@ -40,6 +42,8 @@ Guest weapon skins are cosmetic. Zack's materia, armor and accessory stay locked
 [/spoiler]
 
 [size=5][color=#69E6FF][b]Installation[/b][/color][/size]
+
+[b]Windows[/b]  •  Tested on Steam 1.004 and 1.005 (build 23447986). Epic 1.005 and Steam Deck are unverified for this release.
 
 [b]Already using D3DCompiler_43.dll for another mod?[/b] Leave it in place. Open the filename options below before extracting or deploying retroFITS.
 [spoiler]
@@ -80,19 +84,19 @@ Close Rebirth. Uninstall through Vortex or delete only the retroFITS DLL from [b
 [*]Use [b]match[/b] to extend a Dresscode outfit by character and name. For a new outfit, use [b]registration[/b] with the character, display name and cooked mesh or Blueprint actor path.[/*]
 [*]Add portraits, variants or modular controls as needed. Set [b]"equippable": true[/b] on each outfit entry you want in the regular FITS list and changing rooms. Put it beside [b]match[/b] or [b]registration[/b].[/*]
 [/list]
-[url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/OutfitMetadata.md#choose-how-to-register-the-outfit]Outfit examples[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/OutfitMetadata.md#modular-appearance]Modular controls[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/AcquisitionCatalog.md]Chest, shop and quest IDs[/url]
+[url=https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/OutfitMetadata.md#choose-how-to-register-the-outfit]Outfit examples[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/OutfitMetadata.md#modular-appearance]Modular controls[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/AcquisitionCatalog.md]Chest, shop and quest IDs[/url]
 
 [b]Adding a weapon[/b]
 [list]
 [*]Give each new entry a stable [b]id[/b], [b]character[/b], [b]name[/b] and cooked [b]mesh[/b] path. Give related finishes the same [b]family[/b] value for that character.[/*]
 [*]Set [b]"equippable": true[/b] on one entry per family to add a single weapon with shared progression. The character's starter weapon supplies the defaults. You can override attack, magic attack, ability, skills, linked or single Materia slots and unlock requirements.[/*]
 [/list]
-[url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponProfiles.md#register-a-weapon]Weapon example[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponProfiles.md#weapon-variants]Finish families[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponCatalog.md]Skills, abilities and progression[/url]
+[url=https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/WeaponProfiles.md#register-a-weapon]Weapon example[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/WeaponProfiles.md#weapon-variants]Finish families[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/WeaponCatalog.md]Skills, abilities and progression[/url]
 
-[b]Test your pack[/b]  •  Validate the file against the [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/retroFITS.schema.json]JSON schema[/url], restart the game and check the appearance menu for the intended character. If you enabled equipment, check the regular list too.
+[b]Test your pack[/b]  •  Validate the file against the [url=https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/retroFITS.schema.json]JSON schema[/url], restart the game and check the appearance menu for the intended character. If you enabled equipment, check the regular list too.
 
 [size=5][color=#69E6FF][b]Help and credits[/b][/color][/size]
 
 If a pack is missing, check its folder layout and unlock requirements. Include your game version, storefront, steps to reproduce and relevant lines from [b]%TEMP%\retroFITS.log[/b] in a [url=https://github.com/SkylerWallace/retroFITS/issues]GitHub issue[/url]. Remove personal folder names before sharing.
 
-Mesh compatibility includes code from [url=https://github.com/nikolaybutnik/FFVII-Rebirth-Mesh-Patcher]nikolaybutnik's FFVII Rebirth Mesh Patcher[/url]. [url=https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/MeshCompatibility.LICENSE]License[/url]
+Mesh compatibility includes code from [url=https://github.com/nikolaybutnik/FFVII-Rebirth-Mesh-Patcher]nikolaybutnik's FFVII Rebirth Mesh Patcher[/url]. [url=https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/MeshCompatibility.LICENSE]License[/url]

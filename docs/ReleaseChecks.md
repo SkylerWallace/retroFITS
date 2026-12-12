@@ -1,8 +1,22 @@
-# retroFITS 1.1.0 development checks
+# retroFITS 1.1.0 release checks
+
+The standalone DLL and Nexus ZIP match candidate 1 byte for byte. GitHub distributes the DLL. The ZIP includes the same DLL, the updated installation guide and the mesh converter license.
+
+| File | SHA-256 |
+| --- | --- |
+| D3DCompiler_43.dll | `994FFD07BA49059B1D39035673B5FFCA2D46687093F4E9CC9F18CD769A97CD63` |
+| retroFITS-1.1.0.zip | `48C4FDA1CD31FEB52ECB966BFE0F4C6DCF299AEA6BEA3B0D34CBF1E63DD3D7AD` |
+
+## Outfit menus and regression tests
+
+- [x] Loaded a Chapter 13 save manually on Steam 1.004 and 1.005 (build 23447986) with a diagnostic build. Checked the native button guide, both sort modes, the default outfit position, pinning, unpinning and full-detail portrait requests.
+- [x] Confirmed on 1.005 that the selected sort mode and a starred variant group survived a restart. Removed the test favorites and restored the original preferences. The menu tests used keyboard input. Physical controllers remain unverified.
+- [x] Passed outfit roster, save state, weapon profile, registration and inventory tests, including 62 in-memory records from 31 saves. All six portrait worker tests passed in release mode.
+- [x] Verified both DLL version fields, the standalone build's path and embedded portrait checks, all three ZIP entries and the final SHA-256 sums.
 
 ## Alternate DLL filenames
 
-These results cover the unpublished filename prototype (DLL SHA-256 `4AE8DC2DD7F4135F920A3ADF84F6437E37FE7673488C1AA2261DD1629B633917`). Repeat the checks on the eventual 1.1.0 release candidate.
+The following checks used the 1.1.0 release DLL. All 34 isolated startups verified the expected runtime bindings and installed the portrait hooks.
 
 On Windows, `tests\RebirthImports.cmd` passed for `D3DCompiler_43.dll`, `d3d9.dll`, `d3d11.dll`, `dxgi.dll`, `dsound.dll`, `winmm.dll`, `xinput1_3.dll`, `hid.dll` and `dwmapi.dll`. It checks loading and representative graphics, audio, timer and input calls in a separate process per filename.
 
@@ -11,7 +25,7 @@ On Windows, `tests\RebirthImports.cmd` passed for `D3DCompiler_43.dll`, `d3d9.dl
 | 1.004 | 9/9 | 8/8 | 209/209 |
 | 1.005 | 9/9 | 8/8 | 231/231 |
 
-The second DLL was a test fixture named `D3DCompiler_43.dll` that exported `D3DDisassemble` and recorded process attachment. Both DLLs initialized on all 16 paired runs. Each test used a separate copy of the Steam executable and stopped after the portrait input guard installed. Full gameplay, compatibility with specific third-party mods, Steam Deck and Epic remain unverified for these filenames.
+The second DLL was a test fixture named `D3DCompiler_43.dll` that exported `D3DDisassemble` and recorded process attachment. Both DLLs initialized on all 16 paired runs. Tests ran from an isolated copy of each Steam executable and stopped after the portrait input guard installed. Full gameplay with alternate filenames, compatibility with specific third-party mods, Steam Deck and Epic remain unverified.
 
 # retroFITS 1.0.0 release checks
 

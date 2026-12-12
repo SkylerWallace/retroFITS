@@ -102,6 +102,16 @@ unlocked outfit or variant. The equipped FIT keeps its stats, Materia,
 passives and AP. Match Equipped Outfit clears the appearance for that
 character. Back cancels an unconfirmed preview.
 
+In FITS and Outfit Appearance, use R (Y on Xbox, Triangle on PlayStation)
+to switch between rarity and name. Rarity runs from Common to Legendary,
+then unrated outfits. Each group is sorted by name.
+
+Highlight an outfit or variant group and press X (RB on Xbox, R1 on
+PlayStation) to pin it below the character's default outfit. Press the
+same button again to unpin it. Follow the button guide if you changed
+your controls. Both lists share favorites and sort order across saves.
+These preferences are stored in retroFITS.ini beside the DLL.
+
 In either list, confirm Shown or Hidden to toggle a part immediately.
 Colors and materials open a list of choices. Confirmed settings are
 shared across saves in retroFITS.ini. The selected appearance is saved

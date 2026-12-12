@@ -15,7 +15,7 @@ The standalone DLL includes the outfit and weapon appearance menus. No separate 
 **If another mod uses `D3DCompiler_43.dll`, leave it in place.** Check the filename options below before extracting or deploying retroFITS.
 
 <details>
-<summary>Alternate DLL filenames for Windows (coming in retroFITS 1.1.0)</summary>
+<summary>Alternate DLL filenames for Windows (retroFITS 1.1.0 or later)</summary>
 
 Use **one** of these names in `End\Binaries\Win64` beside `ff7rebirth_.exe`.
 

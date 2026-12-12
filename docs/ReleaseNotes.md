@@ -1,26 +1,38 @@
-# retroFITS 1.0.0
+# retroFITS 1.1.0
 
-Change how your party looks without giving up your equipped gear. Open **Materia & Equipment**, select a character and choose **FITS → Outfit Appearance** or **Weapon → Weapon Appearance**.
+Pin your favorite outfits and switch between rarity and name in **Materia & Equipment → FITS** and **Outfit Appearance**. Both lists remember your choices across saves and restarts.
 
-## Highlights
+| Action | Keyboard (default) | Xbox | PlayStation |
+| --- | --- | --- | --- |
+| Switch sort order | R | Y | Triangle |
+| Favorite or unfavorite | X | RB | R1 |
 
-- Steam 1.004 and 1.005 automatically generate missing portraits for supported outfits at the title menu. Cached portraits are reused on restart.
-- The LOVELESS outfits include portraits in FITS and changing rooms. Cloud carries his sheathed sword on his back when wearing Alphreid.
-- **Modded outfits and weapons are cosmetic by default.** Set `"equippable": true` in an [outfit](https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/OutfitMetadata.md#appearance-or-equipment) or [weapon](https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponProfiles.md) entry to add equipment. Existing stat or portrait profiles need this flag too. Unlock requirements still apply.
-- Compatible profiles can add outfit AP, Materia, passives and unlocks through shops, chests and quests. Turn off modifiers per character to keep outfit changes cosmetic.
-- **Outfit Appearance** lets you wear an unlocked look or variant while keeping your equipped FIT's bonuses, Materia and AP. **Match Equipped Outfit** clears the override. Toggle Shown/Hidden parts in one press or open a color or material palette.
-- **Weapon → Weapon Appearance** opens the **Wpn. Appearance** list. Choose an unlocked look or an owned vanilla weapon. **Match Equipped Weapon** restores the equipped model.
-- [Weapon families](https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponProfiles.md#weapon-variants) group finishes into a submenu. Each opted-in family has one inventory item with shared stats, skills and progression. Profiles can change attack, magic attack, skills, ability, Materia slots and unlock requirements. See the [weapon catalog](https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/WeaponCatalog.md) for IDs.
-- Supported loose body replacements in `~mods` can appear as separate FITS on 1.005 without a conversion recipe. Local recipes take priority.
-- Shops show outfits offered by the installed profiles. Duplicate outfit registrations sharing a save key are skipped.
-- The startup log identifies the mod version, detected game build and registered outfit count.
+Your character's default outfit stays first, followed by starred outfits and variant groups. Rarity sorting runs from Common to Legendary, then unrated outfits. Each group is alphabetical. The button guide shows the available actions as you browse.
+
+## Also new in 1.1.0
+
+- Outfit previews request the highest available texture detail to reduce blur on modded portraits.
+- More wardrobe controls are recognized, including parts that use material indices. Confirming a variant keeps it selected while you adjust its options.
+- On 1.005, compatible loose weapon replacements in `~mods` appear as separate choices in **Weapon Appearance**.
+- Windows users can choose from eight alternate DLL filenames if another mod already uses the default.
+
+<details>
+<summary>Guest characters (story spoilers)</summary>
+
+Zack and Sephiroth can change outfits and weapon appearances when selectable in **Materia & Equipment**. Zack can use Cloud's unlocked modded weapon looks. A matching Zack version takes priority, and each character saves their own choice.
+
+While exploring as Zack, press **Menu** and select **Materia & Equipment**. If Menu previously opened Pause, hold **Shift** or **LB** while pressing Menu to pause.
+
+</details>
 
 ## Installing or updating
 
-Close Rebirth. Download `D3DCompiler_43.dll` from the release assets and place it in `End\Binaries\Win64` beside `ff7rebirth_.exe`. If you're updating retroFITS, replace the old DLL and keep your outfit packs and saves. If another mod uses that filename, stop before replacing it.
+Close Rebirth. Download **D3DCompiler_43.dll** below and place it in `End\Binaries\Win64` beside `ff7rebirth_.exe`. To update, replace your existing retroFITS DLL and keep your packs and saves.
 
-Tested on Steam 1.004 and Steam 1.005 build 23447986. Epic 1.005 is unverified for this release. Custom outfits, weapon packs and the Immersive Collection are separate downloads.
+**If another mod uses that filename**, leave it in place. Rename the downloaded retroFITS DLL to `d3d9.dll` if available, or choose an unused name from the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/Install.txt). Keep only one copy of retroFITS.
 
-See the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/docs/Install.txt) and [mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.0.0/MeshCompatibility.LICENSE).
+Tested on Steam for Windows 1.004 and 1.005 (build 23447986). Epic 1.005 and Steam Deck are unverified for this release. Outfit and weapon packs are separate downloads.
 
-Verified DLL SHA-256 `E42EB4CA27378E474D1C14E8550C1D7D8F9F6A4ECABBA53B69A41CE55B656F49`
+[Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/MeshCompatibility.LICENSE)
+
+DLL SHA-256 `994FFD07BA49059B1D39035673B5FFCA2D46687093F4E9CC9F18CD769A97CD63`
