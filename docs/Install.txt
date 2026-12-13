@@ -172,6 +172,16 @@ launches reuse it for unchanged files. You can edit profiles normally.
 A missing or damaged index is rebuilt automatically. Only referenced
 generated portrait packs are mounted. Older portraits stay on disk.
 
+Leave End\Mods\.retrocache in place when upgrading. On NTFS, Rebirth 1.005
+reuses eligible finished archives and removes the redundant intermediate
+copies at outfit registration. Both game versions track generated archives
+separately. An updated mod can retire its old conversion once the new one
+is ready. A removed mod must be missing at two consecutive registrations.
+Unrecognized folders, modified tracked files and folders with unexpected
+files are left alone. Player profiles and portrait caches are separate.
+The "Cache maintenance" line in %TEMP%\retroFITS.log reports how many
+archives migrated, how many were retired and the file bytes reclaimed.
+
 For startup problems, look for lines beginning with "Pack plugin=" in
 %TEMP%\retroFITS.log. They show the file, cache status, conversion and
 mount result. Duplicate plugin names or IoStore container IDs produce

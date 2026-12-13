@@ -31,7 +31,7 @@ if errorlevel 1 (
 )
 cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /wd4191 /LD ^
     ..\src\retroFITS.cpp ..\src\RebirthImports.cpp ..\src\CustomModelImport.cpp ..\src\DresscodeCatalog.cpp ^
-    ..\src\OutfitCache.cpp ..\src\Startup.cpp ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp ^
+    ..\src\OutfitCache.cpp ..\src\CacheMaintenance.cpp ..\src\Startup.cpp ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp ^
     ..\src\AddressMap.cpp ..\src\NativePortrait.cpp ..\src\PortraitCover.cpp ^
     ..\src\third_party\rebirth_addr\rebirth_addr.cpp DwmImports.obj retroFITS.res %RETROFITS_STOCK_RESOURCE% ^
     /link portrait-target\release\retrofits_portraits.lib bcrypt.lib runtimeobject.lib user32.lib windowsapp.lib ^

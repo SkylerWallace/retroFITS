@@ -12,6 +12,13 @@ using Clock = std::chrono::steady_clock;
 using Path = std::filesystem::path;
 using Logger = void(*)(const char*);
 
+// Shared by the discovery index and the separate cache ownership records.
+namespace records {
+std::string Stamp(const Path& path);
+std::string ReadRecord(const Path& file, size_t maxBytes);
+void Publish(const Path& file, const std::string& data);
+}
+
 enum class Phase { Inspect, Convert, Validate, Hash, Mount, Portraits, Count };
 enum class Event { Hit, Miss, HashHit, HashMiss, Portrait, Rebuild, Count };
 std::string PortraitRoot(std::string_view path);

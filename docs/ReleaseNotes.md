@@ -1,6 +1,7 @@
 # retroFITS 1.1.1
 
 - Rebirth 1.005 now builds new stock recipe packs and converts their meshes in one pass. Existing working caches stay usable. On systems with four or more logical processors, up to two workers check large chunks while the archive is written.
+- On NTFS, 1.005 upgrades can reclaim space by moving eligible finished stock conversions into the new cache format. Both game versions remove unchanged tracked copies after a replacement is ready or the source is missing for two consecutive startups. Profiles and portraits stay in place. The startup log reports the bytes reclaimed.
 - When Windows briefly locks a generated cache folder, retroFITS retries the rename before skipping the pack.
 - On NTFS, repeat launches reuse outfit registrations and loose archive hashes for unchanged files. Changes to profiles still apply on the next launch.
 - Rebirth 1.005 loads generated portrait packs as outfits need them. Archive inspection reuses decompressed data on both game builds.

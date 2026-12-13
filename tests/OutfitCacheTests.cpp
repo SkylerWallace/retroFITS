@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include "../src/OutfitCache.h"
+#include "../src/CacheMaintenance.h"
 #include "../src/Startup.h"
 
 #include <algorithm>
@@ -357,6 +358,153 @@ static void CheckDiscovery(const Path& folder) {
         assert(startup::PortraitRoot(invalid).empty());
 }
 
+static void CheckMigration(const Path& end) {
+    const auto root = end / "Mods/.retrocache";
+    const auto toc = end / "Content/Paks/~mods/Original.utoc";
+    Fixture(toc);
+    auto tocHash = mod_containers::Sha256(toc);
+    auto dataHash = mod_containers::Sha256(Path(toc).replace_extension(".ucas"));
+    std::string recipe = "RFSTOCK1";
+    recipe.append(reinterpret_cast<char*>(tocHash.data()), tocHash.size());
+    recipe.append(reinterpret_cast<char*>(dataHash.data()), dataHash.size());
+    StockRecipe spec{toc, {}, root / "loose-123-1/Example.utoc", recipe, "{}"};
+    Fixture(spec.legacyToc);
+    const auto old = spec.legacyToc.parent_path();
+    const auto newSlot = root / "loose-123-1-fit105-v1";
+    const auto profile = old / "retroFITS.json";
+    Write(profile, {'{','}'});
+    Trace trace(Log, L"Example", toc);
+    mode = Mode::Convert;
+    // Produce the old second-pass archive using the real key and publisher.
+    const auto final = PrepareInstalledPack(root, spec.legacyToc, L"Example", trace).tocPath;
+    const auto finalId = startup::records::Stamp(final);
+    const int builds = conversions;
+    const int recipes = stockBuilds;
+    Path author;
+    auto run = [&] {
+        Trace attempt(Log, L"Example", toc);
+        return PrepareStockPack(spec, L"Example", attempt, {}, &author).tocPath;
+    };
+    // Extra files, edited sidecars, mismatched sources and a sharing violation
+    // must never destroy the only usable copy or force another conversion.
+    Write(old / "notes.txt", {1});
+    assert(run() == final && author == profile && !fs::exists(newSlot));
+    fs::remove(old / "notes.txt");
+    Write(profile, {'{',' ','}'});
+    assert(run() == final && fs::file_size(profile) == 3);
+    Write(profile, {'{','}'});
+    recipe.back() ^= 1;
+    assert(run() == final && !fs::exists(newSlot));
+    recipe.back() ^= 1;
+    const auto lock = CreateFileW(final.parent_path().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                  nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    assert(lock != INVALID_HANDLE_VALUE);
+    assert(run() == final && fs::exists(profile) && !fs::exists(final.parent_path() / "retroFITS.json"));
+    CloseHandle(lock);
+    const auto migrated = run();
+    assert(migrated == newSlot / "Example.utoc" && author == newSlot / "retroFITS.json");
+    assert(startup::records::Stamp(migrated) == finalId);
+    assert(fs::exists(old) && !fs::exists(final.parent_path()));
+    mod_containers::ValidateCache(spec.legacyToc); // Preserved until registration.
+    assert(ReadBytes(author) == Bytes({'{','}'}));
+    Maintain(root, Target::Rebirth105, Log);
+    assert(!fs::exists(old));
+    assert(messages.back().find("migrated=1 retired=1 reclaimed_bytes=464") != std::string::npos);
+    const auto checks = inspections;
+    assert(run() == migrated && conversions == builds && stockBuilds == recipes && inspections == checks);
+    Maintain(root, Target::Rebirth105, Log);
+    assert(messages.back().find("migrated=0 retired=0 reclaimed_bytes=0") != std::string::npos);
+    assert(fs::exists(migrated) && fs::exists(toc));
+
+    // A recipe needing no mesh edits has just one folder to move.
+    spec.legacyToc = root / "stock-123/Example.utoc";
+    Fixture(spec.legacyToc);
+    spec.diskRecipe = end / "Mods/stockfit.rfmap";
+    Write(spec.diskRecipe, Bytes(recipe.begin(), recipe.end()));
+    mode = Mode::Native;
+    const auto single = run();
+    assert(single.parent_path() == root / "stock-123-fit105-v1" && !fs::exists(spec.legacyToc));
+    mod_containers::ValidateCache(single);
+    Maintain(root, Target::Rebirth105, Log);
+    assert(messages.back().find("migrated=1 retired=1") != std::string::npos); // Superseded same source.
+    assert(!fs::exists(migrated) && fs::exists(single));
+}
+
+static void CheckMaintenance(const Path& end) {
+    const auto root = end / "Mods/.retrocache";
+    const auto source = end / "Mods/Installed/Example.utoc";
+    const auto profile = end / "Mods/.retroprofiles/Example.json";
+    const auto portrait = end / ".retrocache/portraits/Example/Example.utoc";
+    const auto other = root / "777/Example.utoc";
+    Fixture(source);
+    Fixture(portrait);
+    Fixture(other); // A valid-looking, untracked archive is never a deletion candidate.
+    fs::create_directories(profile.parent_path());
+    Write(profile, {9});
+    auto use = [&](Target target = Target::Rebirth105) {
+        mode = Mode::Convert;
+        Trace trace(Log, L"Example", source);
+        return PrepareInstalledPack(root, source, L"Example", trace, target).tocPath;
+    };
+    auto sweep = [&] { Maintain(root, Target::Rebirth105, Log); };
+    auto update = [&] { fs::last_write_time(source, fs::last_write_time(source) + std::chrono::seconds(1)); };
+    const auto a = use();
+    sweep();
+    update();
+    const auto b = use();
+    assert(a != b && fs::exists(a));
+    const auto lock = CreateFileW(a.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    assert(lock != INVALID_HANDLE_VALUE);
+    sweep();
+    mod_containers::ValidateCache(a);
+    CloseHandle(lock);
+    sweep(); // The source exists but this launch did not prepare it.
+    assert(fs::exists(a) && fs::exists(b));
+    assert(use() == b);
+    sweep();
+    assert(!fs::exists(a) && fs::exists(b));
+    const auto legacy = use(Target::Rebirth104);
+    Maintain(root, Target::Rebirth104, Log);
+    assert(fs::exists(b) && legacy != b);
+    const auto disabled = end / "Disabled.utoc";
+    fs::rename(source, disabled);
+    sweep();
+    assert(fs::exists(b));
+    fs::rename(disabled, source);
+    // Seeing this source again resets the missing-launch count.
+    Observe(source, b, Target::Rebirth105);
+    sweep();
+    fs::remove(source);
+    sweep();
+    assert(fs::exists(b));
+    sweep();
+    assert(!fs::exists(b) && fs::exists(legacy));
+
+    Fixture(source);
+    const auto changed = use();
+    sweep();
+    Write(Path(changed).replace_extension(".ucas"), Bytes(16, 43));
+    update();
+    const auto extra = use();
+    sweep();
+    Write(extra.parent_path() / "notes.bak", {1});
+    update();
+    const auto linked = use();
+    sweep();
+    fs::create_hard_link(linked, end / "keep.utoc");
+    update();
+    const auto damaged = use();
+    sweep();
+    const auto record = root / ".discovery" / (damaged.parent_path().filename().wstring() + L".rf105");
+    Write(record, {9});
+    fs::remove(source);
+    sweep();
+    sweep();
+    for (const auto& file : {changed, extra, linked, damaged, other, portrait, profile, legacy})
+        assert(fs::exists(file));
+    assert(ReadBytes(profile) == Bytes({9}) && ReadBytes(extra.parent_path() / "notes.bak") == Bytes({1}));
+}
+
 static void CheckTemporaryLock(const Path& root) {
     Trace trace(Log, L"Temporary", root / "Temporary.utoc");
     Entry entry(root / "published/Temporary.utoc", trace);
@@ -411,6 +559,8 @@ int wmain(int argc, wchar_t** argv) {
     CheckPrefixReuse(folder / "prefix");
     CheckStock(folder / "stock");
     CheckDiscovery(folder / "discovery");
+    CheckMigration(folder / "migration");
+    CheckMaintenance(folder / "maintenance");
     CheckTemporaryLock(folder / "temporary");
     CheckWarnings(folder / "duplicates");
     fs::remove_all(folder);

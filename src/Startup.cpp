@@ -28,6 +28,9 @@ struct Stats {
 };
 Stats stats;
 long long Millis(Duration d) { return std::chrono::duration_cast<std::chrono::milliseconds>(d).count(); }
+} // namespace
+
+namespace records {
 
 // NTFS ChangeTime also changes on a rewrite with a restored last-write time.
 // Decline reuse on other filesystems, on links to redirected files, and while
@@ -56,24 +59,7 @@ std::string Stamp(const Path& path) {
     return std::string(reinterpret_cast<const char*>(fields), sizeof(fields));
 }
 
-std::string Triple(const std::array<Path, 3>& files) {
-    std::string stamp;
-    for (const auto& p : files) {
-        const auto part = Stamp(p);
-        if (part.empty()) return {};
-        stamp += part;
-    }
-    return stamp;
-}
-
-std::string PreparedStamp(const Path& toc, const Path& original) {
-    if (toc == original) return "native";
-    return Triple({Path(toc).replace_extension(L".pak"), Path(toc).replace_extension(L".ucas"), toc});
-}
-
-constexpr size_t MaxRecord = 16 * 1024 * 1024;
-constexpr unsigned MaxPackages = 4096;
-bool Checksum(const std::string& data, Digest& result) {
+static bool Checksum(const std::string& data, Digest& result) {
     return BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
         reinterpret_cast<PUCHAR>(const_cast<char*>(data.data())), static_cast<ULONG>(data.size()),
         result.data(), static_cast<ULONG>(result.size())) >= 0;
@@ -111,6 +97,29 @@ void Publish(const Path& file, const std::string& data) {
     if (!ok || !closed || !MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(temp.c_str());
 }
 
+} // namespace records
+namespace {
+using records::Stamp;
+using records::ReadRecord;
+using records::Publish;
+
+std::string Triple(const std::array<Path, 3>& files) {
+    std::string stamp;
+    for (const auto& p : files) {
+        const auto part = Stamp(p);
+        if (part.empty()) return {};
+        stamp += part;
+    }
+    return stamp;
+}
+
+std::string PreparedStamp(const Path& toc, const Path& original) {
+    if (toc == original) return "native";
+    return Triple({Path(toc).replace_extension(L".pak"), Path(toc).replace_extension(L".ucas"), toc});
+}
+
+constexpr size_t MaxRecord = 16 * 1024 * 1024;
+constexpr unsigned MaxPackages = 4096;
 void Put(std::string& dest, size_t n) {
     const auto v = static_cast<std::uint32_t>(n);
     dest.append(reinterpret_cast<const char*>(&v), sizeof(v));

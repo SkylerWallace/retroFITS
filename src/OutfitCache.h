@@ -17,6 +17,7 @@ struct Trace {
     const char* cache = "none";
     const char* conversion = "unknown";
     bool required = false;
+    bool published = false;
 
     explicit Trace(Logger logger) : log(logger) {}
     Trace(Logger logger, const std::wstring& plugin, const Path& toc);

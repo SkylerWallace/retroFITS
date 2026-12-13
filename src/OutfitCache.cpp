@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "OutfitCache.h"
+#include "CacheMaintenance.h"
 #include "Startup.h"
 
 #include <algorithm>
@@ -141,6 +142,7 @@ void Entry::Publish(const Path& output) {
         }
         throw fs::filesystem_error("Could not publish cache", output, slot, error);
     }
+    trace.published = true;
     trace.cache = repairing ? "rebuilt" : "created";
     if (repairing) startup::Count(startup::Event::Rebuild);
     if (repairing) {
@@ -172,9 +174,9 @@ static std::string ReadRig(const Path& cacheRoot, const std::wstring& plugin) {
     return rigRecipe;
 }
 
-custom_model_import::ImportedContainer PrepareInstalledPack(
+static custom_model_import::ImportedContainer PrepareInstalled(
     const Path& cacheRoot, const Path& toc, const std::wstring& plugin, Trace& trace,
-    mesh_compatibility::Target target) {
+    Target target, mod_containers::Report& report) {
     trace.cache = "checking";
     trace.conversion = "pending";
     trace.Record("preparing");
@@ -221,11 +223,10 @@ custom_model_import::ImportedContainer PrepareInstalledPack(
     // already has compatible meshes. Only a damaged slot forbids reuse.
     if (cached || (!wrapped && !entry.IsRepairing())) {
         const auto& path = cached ? entry.toc : toc;
-        mod_containers::Report metadata;
-        const auto status = discovery.Read(path, metadata);
+        const auto status = discovery.Read(path, report);
         if (status == startup::Lookup::Hit) {
             try {
-                auto imported = catalog(path, metadata);
+                auto imported = catalog(path, report);
                 startup::Count(startup::Event::Hit);
                 if (!cached) trace.conversion = "native";
                 trace.Record("discovery=hit");
@@ -242,7 +243,7 @@ custom_model_import::ImportedContainer PrepareInstalledPack(
     if (cached) {
         try {
             trace.Record("reading cached pack");
-            auto report = custom_model_import::Inspect(entry.toc, {}, target);
+            report = custom_model_import::Inspect(entry.toc, {}, target);
             auto imported = catalog(entry.toc, report);
             discovery.Save(entry.toc, report);
             return imported;
@@ -261,7 +262,7 @@ custom_model_import::ImportedContainer PrepareInstalledPack(
         fs::copy_file(pak, Path(input).replace_extension(L".pak"));
     }
 
-    auto report = custom_model_import::Inspect(input, [&] {
+    report = custom_model_import::Inspect(input, [&] {
         // Decide before attempting any writes, including staging. A failed
         // conversion must never make the native hook mount the original.
         trace.required = true;
@@ -277,6 +278,14 @@ custom_model_import::ImportedContainer PrepareInstalledPack(
         imported.tocPath = entry.toc;
     }
     discovery.Save(imported.tocPath, report);
+    return imported;
+}
+
+custom_model_import::ImportedContainer PrepareInstalledPack(
+    const Path& cacheRoot, const Path& toc, const std::wstring& plugin, Trace& trace, Target target) {
+    mod_containers::Report report;
+    auto imported = PrepareInstalled(cacheRoot, toc, plugin, trace, target, report);
+    Observe(toc, imported.tocPath, target, trace.published);
     return imported;
 }
 
@@ -302,21 +311,33 @@ custom_model_import::ImportedContainer PrepareStockPack(
     const auto slot = cache / name;
     const bool bundled = stock.diskRecipe.empty();
     if (bundled && !profile) throw std::runtime_error("Missing stock profile destination");
-    if (!fs::exists(slot) && fs::exists(legacy)) {
-        Entry previous(stock.legacyToc, trace);
-        if (previous.Lookup() && (!bundled || fs::is_regular_file(legacy / L"retroFITS.json"))) {
-            if (bundled) *profile = legacy / L"retroFITS.json";
-            trace.Record("stock recipe ready");
-            return PrepareInstalledPack(cache, stock.legacyToc, plugin, trace);
-        }
-    }
-
     Entry entry(slot / stock.legacyToc.filename(), trace);
     if (bundled) *profile = slot / L"retroFITS.json";
     const auto data = Path(stock.source).replace_extension(
         stock.source.extension() == L".rfutoc" ? L".rfucas" : L".ucas");
     // Embedded recipe and profile digests are already part of the slot name.
     const startup::Discovery discovery(slot, bundled ? stock.source : stock.diskRecipe, data, stock.source);
+    const auto track = [&] {
+        Observe(stock.source, entry.toc, Target::Rebirth105, trace.published, bundled ? L"retroFITS.json" : L"");
+    };
+    if (!fs::exists(slot) && fs::exists(legacy)) {
+        Entry previous(stock.legacyToc, trace);
+        if (previous.Lookup() && (!bundled || fs::is_regular_file(legacy / L"retroFITS.json"))) {
+            trace.Record("stock recipe ready");
+            mod_containers::Report report;
+            auto result = PrepareInstalled(cache, stock.legacyToc, plugin, trace, Target::Rebirth105, report);
+            if (Migrate(stock, result.tocPath, entry.toc, fresh, trace)) {
+                result.tocPath = entry.toc;
+                trace.cache = "migrated";
+                trace.published = true;
+                track();
+                discovery.Save(entry.toc, report);
+            } else if (bundled) {
+                *profile = legacy / L"retroFITS.json";
+            }
+            return result;
+        }
+    }
     const auto catalog = [&](const mod_containers::Report& report) {
         auto result = custom_model_import::ReadCatalog(entry.toc, report);
         result.tocPath = entry.toc;
@@ -334,6 +355,7 @@ custom_model_import::ImportedContainer PrepareStockPack(
                 auto result = catalog(report);
                 startup::Count(startup::Event::Hit);
                 trace.Record("discovery=hit");
+                track();
                 return result;
             }
             trace.Record("reading cached pack");
@@ -341,6 +363,7 @@ custom_model_import::ImportedContainer PrepareStockPack(
             auto result = catalog(report);
             discovery.Save(entry.toc, report);
             startup::Count(startup::Event::Miss);
+            track();
             return result;
         } catch (const std::exception& failure) {
             entry.Invalid(failure.what());
@@ -367,6 +390,7 @@ custom_model_import::ImportedContainer PrepareStockPack(
     entry.Publish(output);
     discovery.Save(entry.toc, report);
     trace.Record("stock recipe ready");
+    track();
     return result;
 }
 

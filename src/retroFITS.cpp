@@ -10,6 +10,7 @@
 #include "NativePortrait.h"
 #include "OutfitEffects.h"
 #include "OutfitCache.h"
+#include "CacheMaintenance.h"
 #include "Startup.h"
 #include <unordered_set>
 #include "OutfitAppearance.h"
@@ -2777,6 +2778,8 @@ std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
         outfit.meshPath = std::move(registration.mesh);
         outfits.push_back(std::move(outfit));
     }
+    outfit_cache::Observe(toc, entry.toc, mesh_compatibility::Target::Rebirth105,
+                          trace.published, L"appearances.tsv");
     return slot / (plugin + L".pak");
 }
 
@@ -3389,6 +3392,7 @@ void InitializeLegacyNativePortraits() {
     const auto end = fs::path(executable).parent_path().parent_path().parent_path();
     const auto root = end / L"Mods";
     RegisterMountedOutfits104();
+    outfit_cache::Maintain(root / L".retrocache", mesh_compatibility::Target::Rebirth104, Log);
     Log(("Registered " + std::to_string(importedOutfits.size()) + " playable outfit entries\r\n").c_str());
     if (importedOutfits.empty() && portraitOnlyOutfits.empty()) {
         startup::Finish(Log);
@@ -3654,6 +3658,7 @@ void ReadOutfitPacks() {
         }
     }
     ApplyOutfitFamilyEffects(importedOutfits, importedEffects);
+    outfit_cache::Maintain(cacheRoot, mesh_compatibility::Target::Rebirth105, Log);
     Log(("Registered " + std::to_string(importedOutfits.size()) + " playable outfit entries\r\n").c_str());
     const bool regenerate = fs::is_regular_file(root / L".retrofits-regenerate-portraits", error);
     QueueStartupPortraits(end, regenerate);
