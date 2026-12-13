@@ -1,3 +1,20 @@
+# retroFITS 1.1.1 release checks
+
+## Cache and startup
+
+- [x] Run `tests\OutfitCache.cmd` for the 1.004 and 1.005 conversion targets. Verify cache hits, partial entries, damaged index and header data, a blocked cache directory, locked publication, rollback, wrapped packs and unrelated files. The test uses a substitute for game decoding and mesh conversion.
+- [x] Validate the archive structure of 189 existing cached containers across two installations in read-only mode. Independently verify 490 uncompressed skeletal mesh hashes against their IoStore tables.
+- [x] Exercise the native mount routine with a simulated loader on both conversion targets. A locked directory, write failure or invalid output made no request to mount the source. A rejected prepared mount made no second request. A compatible native pack reached the loader unchanged.
+- [x] Build private candidate 1, verify the three ZIP entries, and check the DLL imports under all nine supported filenames. The roster, save state, weapon fixtures and six portrait tests passed. The weapon inventory test used fixtures only.
+- [x] Verify that a second source with the same plugin name or container ID logs both paths once. Repeated scans of a single path produce no warnings.
+- [x] Run private candidate 1 once on Steam 1.005 (build 23447986) with existing caches. All 91 mount requests succeeded, including 38 cached mounts. The game registered 279 playable outfit entries. No duplicate warnings or cache rebuilds occurred.
+- [x] Check normal plugins and loose replacements in that session. The candidate included separate preview changes. Cait Sith changed outfits but his Moogle did not. Track that issue separately from pack loading.
+- [ ] Verify the release build on Steam 1.004 and 1.005. Launch twice with a populated shader cache and compare pack logs. Confirm converted outfits load on the second launch.
+- [ ] Check a wrapped pack and a duplicate plugin in game. Confirm the same appearance is selected as before.
+- [ ] Confirm the reported startup crash on an affected installation before claiming a fix for it.
+
+---
+
 # retroFITS 1.1.0 release checks
 
 The standalone DLL and Nexus ZIP match candidate 1 byte for byte. GitHub distributes the DLL. The ZIP includes the same DLL, the updated installation guide and the mesh converter license.

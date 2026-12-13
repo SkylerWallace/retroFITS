@@ -74,6 +74,14 @@ Bytes ReadAt(std::ifstream& file, std::uint64_t offset, std::size_t count) {
     return result;
 }
 
+void CheckSha1(Bytes& bytes, const std::uint8_t* expected, const char* message) {
+    std::array<std::uint8_t, 20> hash{};
+    Require(bytes.size() <= std::numeric_limits<ULONG>::max() &&
+            BCryptHash(BCRYPT_SHA1_ALG_HANDLE, nullptr, 0, bytes.data(), static_cast<ULONG>(bytes.size()),
+                       hash.data(), static_cast<ULONG>(hash.size())) >= 0 &&
+            std::equal(hash.begin(), hash.end(), expected), message);
+}
+
 struct Chunk {
     std::uint64_t id, offset, length;
     std::uint8_t type;
@@ -154,6 +162,15 @@ struct Container {
                 block.offset <= dataSize && block.compressedSize && block.compressedSize <= dataSize - block.offset,
                 "Invalid IoStore block");
         return block;
+    }
+
+    void CheckChunkHash(std::size_t index, Bytes& bytes) const {
+        // WriteCopy stores SHA-1 for rewritten chunks. Some original packs
+        // omit the digest for untouched chunks.
+        const auto hash = toc.data() + metaTable + index * kChunkMeta;
+        if (std::any_of(hash, hash + 20, [](auto b) { return b != 0; })) {
+            CheckSha1(bytes, hash, "Cached IoStore chunk hash mismatch");
+        }
     }
 
     Bytes ReadChunk(Chunk chunk, Decompress decode, std::size_t limit) {
@@ -801,6 +818,50 @@ void RemapStockStore(Bytes& store, const std::map<std::uint64_t, StockPackage>& 
 
 } // namespace
 
+void ValidateCache(const Path& tocPath) {
+    // Rebirth's UE4 PAKs have a SHA-1 of the primary index in their v11 footer.
+    auto pak = tocPath;
+    pak.replace_extension(L".pak");
+    Require(std::filesystem::is_regular_file(pak), "Missing cached PAK");
+    std::ifstream stream(pak, std::ios::binary);
+    const auto size = std::filesystem::file_size(pak);
+    constexpr std::size_t footerSize = 204;
+    Require(size >= footerSize, "Truncated cached PAK");
+    const auto footer = ReadAt(stream, size - footerSize, footerSize);
+    const auto offset = Read(footer, 8, 8);
+    const auto length = Read(footer, 16, 8);
+    Require(Read(footer, 0, 4) == 0x5a6f12e1 && Read(footer, 4, 4) == 11 &&
+            offset <= size - footerSize && length && length <= size - footerSize - offset &&
+            length <= 128 * 1024 * 1024, "Invalid cached PAK index");
+    auto index = ReadAt(stream, offset, static_cast<std::size_t>(length));
+    CheckSha1(index, footer.data() + 24, "Cached PAK index hash mismatch");
+
+    Container source(tocPath);
+    Require(source.dataSize != 0, "Empty cached UCAS");
+    for (std::size_t i = 0; i < source.blockCount; ++i) source.GetBlock(i);
+    // Generated copies allocate whole blocks to each chunk. Bound the total
+    // work even when a damaged TOC repeats the same large span many times.
+    auto remainingBlocks = source.blockCount;
+    for (std::size_t i = 0; i < source.chunkCount; ++i) {
+        const auto chunk = source.GetChunk(i);
+        const auto blocks = (chunk.length + source.blockSize - 1) / source.blockSize;
+        Require(blocks <= remainingBlocks, "Overlapping cached IoStore chunks");
+        remainingBlocks -= static_cast<std::size_t>(blocks);
+        bool compressed = false;
+        for (std::uint64_t pos = 0; pos < chunk.length; pos += source.blockSize) {
+            const auto block = source.GetBlock(static_cast<std::size_t>((chunk.offset + pos) / source.blockSize));
+            Require(block.rawSize >= std::min<std::uint64_t>(source.blockSize, chunk.length - pos),
+                    "Truncated cached IoStore chunk");
+            compressed |= block.method != 0;
+        }
+        if (chunk.type == kContainerHeader && !compressed && chunk.length <= 8 * 1024 * 1024) {
+            auto header = source.ReadChunk(chunk, nullptr, static_cast<std::size_t>(chunk.length));
+            source.CheckChunkHash(i, header);
+        }
+    }
+    ReadAt(source.data, source.dataSize - 1, 1);
+}
+
 Sha256Digest Sha256(const Path& path) {
     return HashFile(path);
 }
@@ -1068,7 +1129,7 @@ std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Pat
     return outfits;
 }
 
-Report Prepare(const Path& tocPath, const Path& outputDirectory, Decompress decode,
+Report Prepare(const Path& tocPath, const ConversionOutput& beginConversion, Decompress decode,
                mesh_compatibility::Target target, std::string_view rigRecipe) {
     Container source(tocPath);
     const auto repairs = ReadRigRepairs(rigRecipe);
@@ -1105,6 +1166,11 @@ Report Prepare(const Path& tocPath, const Path& outputDirectory, Decompress deco
         }
         Require(chunk.length <= maxAsset, "Mod asset exceeds the supported size");
         auto data = source.ReadChunk(chunk, decode, maxAsset);
+        // Warm scans already read these assets in full. Check rewritten mesh
+        // chunks here without another read of the large texture payloads.
+        if (!beginConversion && mesh && !source.GetBlock(chunk.offset / source.blockSize).method) {
+            source.CheckChunkHash(i, data);
+        }
         if (registration) {
             report.characterRegistrations.push_back(std::move(data));
             continue;
@@ -1117,6 +1183,10 @@ Report Prepare(const Path& tocPath, const Path& outputDirectory, Decompress deco
         const auto result = mesh_compatibility::ConvertPackage(data, converted, target);
         Require(result != mesh_compatibility::Result::Unsupported, "Unsupported skeletal mesh layout");
         if (result == mesh_compatibility::Result::Converted || repaired) {
+            if (modified.empty()) {
+                Require(static_cast<bool>(beginConversion), "Cached mesh still needs conversion");
+                report.outputDirectory = beginConversion();
+            }
             if (result == mesh_compatibility::Result::Unchanged) converted = std::move(data);
             changes.emplace(chunk.id, static_cast<std::int64_t>(converted.size()) -
                                       static_cast<std::int64_t>(originalSize));
@@ -1129,7 +1199,7 @@ Report Prepare(const Path& tocPath, const Path& outputDirectory, Decompress deco
         auto header = source.ReadChunk(source.GetChunk(headerIndex), decode, maxAsset);
         UpdatePackageLengths(header, changes);
         modified.emplace(headerIndex, std::move(header));
-        WriteCopy(source, tocPath, outputDirectory, modified);
+        WriteCopy(source, tocPath, report.outputDirectory, modified);
     }
     return report;
 }

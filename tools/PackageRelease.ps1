@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
-    $version = '1.1.0'
+    $version = '1.1.1'
     $candidateName = "$version-rc.$Candidate"
     if ($Final) {
         # Promote the tested binary without relinking it.

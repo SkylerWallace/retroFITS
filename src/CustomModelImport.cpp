@@ -206,14 +206,14 @@ std::wstring Wide(const std::string& text) {
 } // namespace
 
 ImportedContainer Prepare(const std::filesystem::path& tocPath,
-                          const std::filesystem::path& outputDirectory, Target target,
+                          const mod_containers::ConversionOutput& beginConversion, Target target,
                           std::string_view rigRecipe) {
     if (!ResolveOodleDecoder()) {
         throw std::runtime_error("Rebirth's built-in Oodle decoder is unavailable for this version");
     }
-    const auto report = mod_containers::Prepare(tocPath, outputDirectory, Decode, target, rigRecipe);
+    const auto report = mod_containers::Prepare(tocPath, beginConversion, Decode, target, rigRecipe);
     ImportedContainer imported{
-        report.convertedMeshes ? outputDirectory / tocPath.filename() : tocPath,
+        report.convertedMeshes ? report.outputDirectory / tocPath.filename() : tocPath,
         report.convertedMeshes, {}, {},
     };
     for (const auto& package : report.characterRegistrations) {

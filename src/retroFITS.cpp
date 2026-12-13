@@ -9,6 +9,7 @@
 #include "ModularNativeBindings.h"
 #include "NativePortrait.h"
 #include "OutfitEffects.h"
+#include "OutfitCache.h"
 #include "OutfitAppearance.h"
 #include "PlayerRoster.h"
 #include "MateriaCatalog.h"
@@ -2613,98 +2614,7 @@ fits_shop::WeaponSkins equippedWeaponSkins;
 fits_shop::WeaponEquipment equippedWeaponItems;
 std::array<std::string, std::size(kCostumeLabels)> vanillaPortraitPaths;
 
-custom_model_import::ImportedContainer PrepareInstalledPack(const std::filesystem::path& cacheRoot,
-                                                             const std::filesystem::path& toc,
-                                                             const std::wstring& plugin,
-                                                             mesh_compatibility::Target target =
-                                                                 mesh_compatibility::Target::Rebirth105) {
-    namespace fs = std::filesystem;
-    auto stem = toc;
-    stem.replace_extension();
-    // Include all three source files so a replaced data file gets its own
-    // cache even when the mod retains the same filename.
-    auto pak = stem;
-    pak.replace_extension(L".pak");
-    auto wrappedPak = stem;
-    wrappedPak.replace_extension(L".rfpak");
-    const bool privateContainer = toc.extension() == L".rfutoc";
-    const bool wrapped = privateContainer || (!fs::exists(pak) && fs::is_regular_file(wrappedPak));
-    if (wrapped) {
-        pak = wrappedPak;
-    }
-    auto data = stem;
-    data.replace_extension(privateContainer ? L".rfucas" : L".ucas");
-    auto tocName = toc.filename();
-    tocName.replace_extension(L".utoc");
-    std::wstring key = plugin + L"-" + toc.stem().wstring() + (wrapped ? L"-wrapped-1" : L"-1");
-    const bool legacy = target == mesh_compatibility::Target::Rebirth104;
-    if (legacy) {
-        key += L"-1.004";
-    }
-    std::string rigRecipe;
-    if (!plugin.empty()) {
-        const auto path = cacheRoot.parent_path() / L".rigrules" / (plugin + L".rfrig");
-        std::error_code recipeError;
-        const auto size = fs::file_size(path, recipeError);
-        if (!recipeError && size && size <= 1024 * 1024) {
-            std::ifstream input(path, std::ios::binary);
-            rigRecipe.resize(static_cast<std::size_t>(size));
-            if (!input.read(rigRecipe.data(), rigRecipe.size())) {
-                throw std::runtime_error("Could not read the weapon rig recipe");
-            }
-            key += L"-rig-" + std::to_wstring(std::hash<std::string>{}(rigRecipe));
-        }
-    }
-    for (const auto& sidecar : {pak, data, toc}) {
-        key += L"." + std::to_wstring(fs::file_size(sidecar)) + L"." +
-               std::to_wstring(fs::last_write_time(sidecar).time_since_epoch().count());
-    }
-    const auto cache = cacheRoot / std::to_wstring(std::hash<std::wstring>{}(key));
-    const auto prepared = cache / tocName;
-    const auto prepare = [&](const fs::path& source, const fs::path& output) {
-        auto imported = custom_model_import::Prepare(source, output, target,
-                                                       output.empty() ? std::string_view{} : rigRecipe);
-        if (!plugin.empty()) {
-            dresscode_catalog::GroupPluginVariants(imported.outfits, fs::path(plugin).u8string());
-        }
-        return imported;
-    };
-    std::error_code error;
-    if (fs::is_regular_file(prepared, error)) {
-        return prepare(prepared, {});
-    }
-    fs::create_directories(cache.parent_path());
-    const auto staging = fs::path(cache.wstring() + L"-" +
-                                 std::to_wstring(GetCurrentProcessId()) + L"-" +
-                                 std::to_wstring(GetTickCount64()));
-    if (wrapped) {
-        const auto input = staging / L"input";
-        const auto output = staging / L"output";
-        fs::create_directories(input);
-        try {
-            const auto inputToc = input / tocName;
-            fs::copy_file(toc, inputToc);
-            fs::copy_file(data, fs::path(inputToc).replace_extension(L".ucas"));
-            fs::copy_file(pak, fs::path(inputToc).replace_extension(L".pak"));
-            auto imported = prepare(inputToc, output);
-            fs::rename(imported.convertedMeshes ? output : input, cache);
-            fs::remove_all(staging, error);
-            imported.tocPath = prepared;
-            return imported;
-        } catch (...) {
-            fs::remove_all(staging, error);
-            throw;
-        }
-    }
-    auto imported = prepare(toc, staging);
-    if (imported.convertedMeshes) {
-        fs::rename(staging, cache);
-        imported.tocPath = prepared;
-        Log(legacy ? "Converted an outfit pack for Rebirth 1.004\r\n"
-                   : "Converted an outfit pack for Rebirth 1.005\r\n");
-    }
-    return imported;
-}
+outfit_cache::Duplicates packWarnings;
 
 struct NativePakPath {
     const wchar_t* data;
@@ -2795,9 +2705,6 @@ std::wstring LocalStockPlugin(const std::filesystem::path& folder) {
 std::vector<mod_containers::StockOutfit> ReadAutomaticStockOutfits(const std::filesystem::path& slot,
                                                                  const std::wstring& plugin) {
     namespace fs = std::filesystem;
-    for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
-        if (!fs::is_regular_file(slot / (plugin + extension))) return {};
-    }
     const auto registration = slot / L"appearances.tsv";
     if (!fs::is_regular_file(registration) || fs::file_size(registration) > 64 * 1024) return {};
     std::ifstream input(registration, std::ios::binary);
@@ -2821,48 +2728,46 @@ std::vector<mod_containers::StockOutfit> ReadAutomaticStockOutfits(const std::fi
 std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
     const std::filesystem::path& mods, const std::wstring& plugin,
     std::vector<dresscode_catalog::Outfit>& outfits, std::vector<dresscode_catalog::Weapon>& weapons,
-    bool& recognized) {
+    bool& recognized, outfit_cache::Trace& trace) {
     namespace fs = std::filesystem;
     auto data = toc;
     data.replace_extension(L".ucas");
     const auto revision = StockDigestName(mod_containers::Sha256(data)).substr(0, 24);
     // Older caches didn't retain weapon registrations in mixed packs.
     const auto slot = mods / L".retrocache" / (plugin + L"-3-" + revision);
-    auto registrations = ReadAutomaticStockOutfits(slot, plugin);
-    if (registrations.empty()) {
-        const auto staging = fs::path(slot.wstring() + L"-" + std::to_wstring(GetCurrentProcessId()) +
-                                      L"-" + std::to_wstring(GetTickCount64()));
-        fs::create_directories(staging);
-        const auto output = staging / L"output";
+    outfit_cache::Entry entry(slot / (plugin + L".utoc"), trace);
+    std::vector<mod_containers::StockOutfit> registrations;
+    if (entry.Lookup()) {
         try {
-            registrations = custom_model_import::PrepareAutomaticStockFitRebirth105(toc, output, plugin, recognized);
-            if (!registrations.empty()) {
-                for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
-                    auto filename = toc.filename().replace_extension(extension);
-                    fs::rename(output / filename, output / (plugin + extension));
-                }
-                std::ofstream report(output / L"appearances.tsv", std::ios::binary);
-                for (const auto& registration : registrations) {
-                    report << unsigned(registration.player) << (registration.weapon ? "\tW\t" : "\tO\t")
-                           << registration.mesh << '\n';
-                }
-                report.close();
-                if (!report) throw std::runtime_error("Could not write the automatic stock outfit registrations");
-                std::error_code moveError;
-                fs::rename(output, slot, moveError);
-                if (moveError && ReadAutomaticStockOutfits(slot, plugin).empty()) {
-                    throw std::filesystem::filesystem_error("Could not publish the automatic stock outfit", output,
-                                                            slot, moveError);
-                }
-            }
-            fs::remove_all(staging);
-        } catch (...) {
-            std::error_code ignored;
-            fs::remove_all(staging, ignored);
-            throw;
+            registrations = ReadAutomaticStockOutfits(slot, plugin);
+            if (registrations.empty()) entry.Invalid("invalid appearance registrations");
+        } catch (const fs::filesystem_error& failure) {
+            entry.Invalid(failure.what());
         }
     }
-    if (registrations.empty()) return {};
+    if (registrations.empty()) {
+        const auto output = entry.Stage() / L"output";
+        registrations = custom_model_import::PrepareAutomaticStockFitRebirth105(toc, output, plugin, recognized);
+        if (!registrations.empty()) {
+            for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
+                auto filename = toc.filename().replace_extension(extension);
+                fs::rename(output / filename, output / (plugin + extension));
+            }
+            std::ofstream report(output / L"appearances.tsv", std::ios::binary);
+            for (const auto& registration : registrations) {
+                report << unsigned(registration.player) << (registration.weapon ? "\tW\t" : "\tO\t")
+                       << registration.mesh << '\n';
+            }
+            report.close();
+            if (!report) throw std::runtime_error("Could not write the automatic stock outfit registrations");
+            trace.conversion = "converted";
+            entry.Publish(output);
+        }
+    }
+    if (registrations.empty()) {
+        trace.conversion = "native";
+        return {};
+    }
     recognized = true;
     auto label = toc.stem().u8string();
     if (label.size() > 2 && label.compare(label.size() - 2, 2, "_P") == 0) label.resize(label.size() - 2);
@@ -2895,6 +2800,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     bool weaponReplacement = false;
     bool localStockReplacement = false;
     bool automaticStockReplacement = false;
+    outfit_cache::Trace trace(Log);
     try {
         std::wstring name(pak);
         std::replace(name.begin(), name.end(), L'\\', L'/');
@@ -2913,6 +2819,9 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                 toc.replace_extension(L".utoc");
                 const auto data = fs::path(toc).replace_extension(L".ucas");
                 if (fs::is_regular_file(toc) && fs::is_regular_file(data)) {
+                    trace = outfit_cache::Trace(Log, {}, toc);
+                    trace.Record("checking loose archive");
+                    packWarnings.Container(toc, Log);
                     const auto mods = end / L"Mods";
                     const auto outfitRecipes = mods / L".stockfits";
                     const auto weaponRecipes = mods / L".stockweapons";
@@ -2952,6 +2861,8 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                     if (!plugin.empty()) {
                         if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
                                         [&](const auto& appearance) { return appearance.plugin == plugin; })) return true;
+                        trace = outfit_cache::Trace(Log, plugin, toc);
+                        trace.required = true;
                         const auto cache = mods / L".retrocache";
                         const auto recipeData = id ? StockResource(id) : std::string_view{};
                         const auto profileData = id ? StockResource(id + 10000) : std::string_view{};
@@ -2972,49 +2883,46 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                         if (id) author = slot / L"retroFITS.json";
                         // Vortex can rename the original container to apply load order.
                         const auto preparedToc = slot / (plugin + L".utoc");
-                        if (!fs::is_regular_file(preparedToc) || !fs::is_regular_file(author)) {
-                            const auto staging = fs::path(slot.wstring() + L"-" +
-                                std::to_wstring(GetCurrentProcessId()) + L"-" +
-                                std::to_wstring(GetTickCount64()));
-                            fs::create_directories(staging);
-                            try {
-                                const auto recipe = id ? staging / L"stockfit.rfmap" : diskRecipe;
-                                const auto output = staging / L"output";
-                                if (id) WriteStockResource(recipe, recipeData);
-                                custom_model_import::PrepareStockFitRebirth105(toc, recipe, output);
-                                for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
-                                    auto filename = toc.filename().replace_extension(extension);
-                                    fs::rename(output / filename, output / (plugin + extension));
-                                }
-                                if (id) WriteStockResource(output / L"retroFITS.json", profileData);
-                                fs::rename(output, slot);
-                                fs::remove_all(staging);
-                            } catch (...) {
-                                std::error_code error;
-                                fs::remove_all(staging, error);
-                                throw;
+                        outfit_cache::Entry entry(preparedToc, trace);
+                        const bool cached = entry.Lookup();
+                        if (!cached || !fs::is_regular_file(author)) {
+                            if (cached) entry.Invalid("missing bundled outfit profile");
+                            const auto staging = entry.Stage();
+                            const auto recipe = id ? staging / L"stockfit.rfmap" : diskRecipe;
+                            const auto output = staging / L"output";
+                            if (id) WriteStockResource(recipe, recipeData);
+                            custom_model_import::PrepareStockFitRebirth105(toc, recipe, output);
+                            for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
+                                auto filename = toc.filename().replace_extension(extension);
+                                fs::rename(output / filename, output / (plugin + extension));
                             }
+                            if (id) WriteStockResource(output / L"retroFITS.json", profileData);
+                            trace.conversion = "converted";
+                            entry.Publish(output);
                         }
-                        auto prepared = PrepareInstalledPack(cache, preparedToc, plugin).tocPath;
+                        trace.Record("stock recipe ready");
+                        auto prepared = outfit_cache::PrepareInstalledPack(cache, preparedToc, plugin, trace).tocPath;
                         prepared.replace_extension(L".pak");
                         preparedPak = prepared.generic_wstring();
                     } else if (useIoStore) {
                         plugin = L"RetroFITS_Loose_" + digest.substr(0, 24);
                         if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
                                         [&](const auto& appearance) { return appearance.plugin == plugin; })) return true;
+                        trace = outfit_cache::Trace(Log, plugin, toc);
                         const auto prepared = PrepareLooseStockOutfits(toc, mods, plugin, automaticOutfits,
-                                                                      automaticWeapons, automaticStockReplacement);
+                                                                      automaticWeapons, automaticStockReplacement, trace);
                         preparedPak = prepared.generic_wstring();
                     }
                 }
             }
         }
     } catch (const std::exception& failure) {
-        Log(("Loose stock FIT preparation failed for " + fs::path(pak).filename().u8string() + ": ").c_str());
-        Log(failure.what());
-        Log("\r\n");
+        if (trace.source.empty()) trace = outfit_cache::Trace(Log, {}, fs::path(pak));
+        trace.Record(std::string("loose preparation failed: ") + failure.what());
     }
+    if (!preparedPak.empty()) trace.Record("mount=prepared begin");
     if (!preparedPak.empty() && mount(platform, preparedPak.c_str(), priority, mountPoint, useIoStore)) {
+        trace.Record("mount=accepted");
         looseStockAppearances.push_back({std::move(plugin), std::move(author), std::move(automaticOutfits),
                                          std::move(automaticWeapons)});
         if (automaticStockReplacement) {
@@ -3027,16 +2935,22 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
         }
         return true;
     }
+    if (trace.required || automaticStockReplacement || weaponReplacement || localStockReplacement) {
+        trace.Record(preparedPak.empty() ? "mount=skipped" : "mount=rejected");
+    }
     if (weaponReplacement) {
         Log("Skipped the original weapon replacement to preserve the stock weapon\r\n");
         return true;
     }
-    if (localStockReplacement || automaticStockReplacement) {
+    if (localStockReplacement || automaticStockReplacement || trace.required) {
         const auto source = fs::path(pak).filename().u8string();
         Log(("Skipped loose replacement " + source + " because its appearances could not be mounted\r\n").c_str());
         return true;
     }
-    return mount(platform, pak, priority, mountPoint, useIoStore);
+    if (!trace.source.empty()) trace.Record("mount=original begin");
+    const bool mounted = mount(platform, pak, priority, mountPoint, useIoStore);
+    if (!trace.source.empty()) trace.Record(mounted ? "mount=original accepted" : "mount=original rejected");
+    return mounted;
 }
 
 std::wstring NativeOutfitKey(const std::filesystem::path& path) {
@@ -3087,6 +3001,7 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
     std::wstring key;
     std::wstring preparedPath;
     bool explicitFitProfile = false;
+    outfit_cache::Trace trace(Log);
     try {
         auto filenamePath = std::wstring(filename->data, static_cast<std::size_t>(filename->length - 1));
         std::replace(filenamePath.begin(), filenamePath.end(), L'\\', L'/');
@@ -3125,12 +3040,15 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
                                 if constexpr (target == mesh_compatibility::Target::Rebirth104) {
                                     explicitFitProfile = fs::is_regular_file(folder / L"retroFITS.json");
                                 }
+                                trace = outfit_cache::Trace(Log, plugin, toc);
+                                packWarnings.Plugin(folder / (plugin + L".uplugin"), Log);
+                                packWarnings.Container(toc, Log);
                                 key = NativeOutfitKey(toc);
                                 const std::lock_guard lock(nativeOutfitMountMutex);
                                 auto it = nativeOutfitMounts.find(key);
                                 if (it == nativeOutfitMounts.end()) {
-                                    auto imported = PrepareInstalledPack(end / L"Mods" / L".retrocache",
-                                                                         toc, plugin, target);
+                                    auto imported = outfit_cache::PrepareInstalledPack(
+                                        end / L"Mods" / L".retrocache", toc, plugin, trace, target);
                                     std::vector<outfit_effects::Effects> effects;
                                     if constexpr (target == mesh_compatibility::Target::Rebirth104) {
                                         effects = outfit_effects::Load(folder / L"retroFITS.json",
@@ -3152,6 +3070,10 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
                                         NativeOutfitMount{std::move(imported), std::move(effects),
                                                           std::move(skins), fs::path(plugin).u8string(),
                                                           IsVanillaDresscodeCatalog(plugin)}).first;
+                                } else {
+                                    trace.cache = "memory";
+                                    trace.required = it->second.pack.tocPath != toc;
+                                    trace.conversion = trace.required ? "cached" : "native";
                                 }
                                 const auto& imported = it->second.pack;
                                 if (imported.tocPath != toc &&
@@ -3167,32 +3089,23 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
             }
         }
     } catch (const std::exception& failure) {
-        Log("Native End/Mods outfit preparation failed: ");
-        Log(failure.what());
-        Log("\r\n");
-        if (explicitFitProfile) {
-            Log("Skipped an unsupported retroFITS outfit pack on Rebirth 1.004\r\n");
-            return nullptr;
-        }
+        const bool skip = trace.SkipOnFailure(explicitFitProfile);
+        trace.Record(std::string(skip ? "mount=skipped " : "preparation failed, native pass-through: ") +
+                     failure.what());
+        if (skip) return nullptr;
     }
-    if (preparedPath.empty()) {
-        auto* mounted = mount(platform, filename, priority);
-        if constexpr (target == mesh_compatibility::Target::Rebirth104) {
-            if (mounted && !key.empty()) {
-                const std::lock_guard lock(nativeOutfitMountMutex);
-                const auto entry = nativeOutfitMounts.find(key);
-                if (entry != nativeOutfitMounts.end()) entry->second.mounted = true;
-            }
-        }
-        return mounted;
-    }
+    const bool prepared = !preparedPath.empty();
     const auto size = static_cast<int>(preparedPath.size() + 1);
     const NativePakPath replacement{preparedPath.c_str(), size, size};
-    auto* mounted = mount(platform, &replacement, priority);
-    if (mounted) {
+    if (!trace.source.empty()) trace.Record(prepared ? "mount=prepared begin" : "mount=original begin");
+    auto* mounted = mount(platform, prepared ? &replacement : filename, priority);
+    if (!trace.source.empty()) trace.Record(mounted ? "mount=accepted" : "mount=rejected");
+    if (mounted && !key.empty() && (prepared || target == mesh_compatibility::Target::Rebirth104)) {
         const std::lock_guard lock(nativeOutfitMountMutex);
-        nativeOutfitMounts.at(key).mounted = true;
+        const auto entry = nativeOutfitMounts.find(key);
+        if (entry != nativeOutfitMounts.end()) entry->second.mounted = true;
     }
+    if (!prepared) return mounted;
     if constexpr (target == mesh_compatibility::Target::Rebirth104) {
         Log(MaterialPackSetter() ? "Resolved SetMaterialPack by name on Rebirth 1.004\r\n"
                                  : "Could not resolve SetMaterialPack on Rebirth 1.004\r\n");
@@ -3574,14 +3487,14 @@ void ReadOutfitPacks() {
     }
     std::sort(replacements.begin(), replacements.end());
     for (const auto& toc : replacements) {
+        outfit_cache::Trace trace(Log, {}, toc);
         try {
-            const auto imported = PrepareInstalledPack(cacheRoot, toc, {});
-            if (custom_model_import::MountRebirth105(imported, {})) {
-                Log("Mounted a stock outfit replacement\r\n");
-            }
+            packWarnings.Container(toc, Log);
+            const auto imported = outfit_cache::PrepareInstalledPack(cacheRoot, toc, {}, trace);
+            trace.Record("mount=prepared begin");
+            trace.Record(custom_model_import::MountRebirth105(imported, {}) ? "mount=accepted" : "mount=rejected");
         } catch (const std::exception& failure) {
-            Log(failure.what());
-            Log("\r\n");
+            trace.Record(std::string("mount=skipped ") + failure.what());
         }
     }
     for (const auto& entry : fs::directory_iterator(root, error)) {
@@ -3617,6 +3530,7 @@ void ReadOutfitPacks() {
     for (const auto& manifest : manifests) {
         const bool privatePlugin = _wcsicmp(manifest.extension().c_str(), L".rfplugin") == 0;
         const auto plugin = manifest.stem().wstring();
+        packWarnings.Plugin(manifest, Log);
         // Dresscode ships its own catalog of vanilla looks. FITS already
         // exposes these through the native costume list.
         if (IsVanillaDresscodeCatalog(plugin)) continue;
@@ -3647,7 +3561,9 @@ void ReadOutfitPacks() {
         }
         bool hasDresscodeOutfits = false;
         for (const auto& pack : packs) {
+            outfit_cache::Trace trace(Log, plugin, pack);
             try {
+                packWarnings.Container(pack, Log);
                 auto mountedPack = pack;
                 if (stockFit) {
                     std::wstring key = plugin + L"-stock-1";
@@ -3660,27 +3576,20 @@ void ReadOutfitPacks() {
                         (L"stock-" + std::to_wstring(std::hash<std::wstring>{}(key)));
                     const auto tocName = pack.filename().replace_extension(L".utoc");
                     mountedPack = cache / tocName;
-                    if (!fs::is_regular_file(mountedPack)) {
-                        fs::create_directories(cache.parent_path());
-                        const auto staging = fs::path(cache.wstring() + L"-" +
-                            std::to_wstring(GetCurrentProcessId()) + L"-" +
-                            std::to_wstring(GetTickCount64()));
+                    outfit_cache::Entry entry(mountedPack, trace);
+                    if (!entry.Lookup()) {
+                        const auto staging = entry.Stage();
                         const auto input = staging / L"input";
                         const auto output = staging / L"output";
                         fs::create_directories(input);
-                        try {
-                            const auto inputToc = input / tocName;
-                            fs::copy_file(pack, inputToc);
-                            fs::copy_file(data, fs::path(inputToc).replace_extension(L".ucas"));
-                            custom_model_import::PrepareStockFitRebirth105(inputToc, recipe, output);
-                            fs::rename(output, cache);
-                            fs::remove_all(staging, error);
-                        } catch (...) {
-                            fs::remove_all(staging, error);
-                            throw;
-                        }
-                        Log("Converted a stock replacement to a standalone FIT\r\n");
+                        const auto inputToc = input / tocName;
+                        fs::copy_file(pack, inputToc);
+                        fs::copy_file(data, fs::path(inputToc).replace_extension(L".ucas"));
+                        custom_model_import::PrepareStockFitRebirth105(inputToc, recipe, output);
+                        trace.conversion = "converted";
+                        entry.Publish(output);
                     }
+                    trace.Record("stock recipe ready");
                 }
                 custom_model_import::ImportedContainer imported{};
                 bool preparedByNativeScan = false;
@@ -3695,15 +3604,19 @@ void ReadOutfitPacks() {
                     }
                 }
                 if (!preparedByNativeScan) {
-                    imported = PrepareInstalledPack(cacheRoot, mountedPack, plugin);
+                    imported = outfit_cache::PrepareInstalledPack(cacheRoot, mountedPack, plugin, trace);
+                } else {
+                    trace.cache = "memory";
+                    trace.conversion = imported.tocPath == pack ? "native" : "cached";
                 }
                 if (!privatePlugin && !convertedPackMounted &&
                     (imported.convertedMeshes || imported.tocPath != pack)) {
-                    Log("Skipping a legacy End/Mods outfit with game-visible archives\r\n");
+                    trace.Record("mount=skipped legacy archive was not mounted");
                     continue;
                 }
                 hasDresscodeOutfits |= !imported.outfits.empty();
                 if (imported.outfits.empty() && imported.weapons.empty() && packs.size() != 1) {
+                    trace.Record("registration=skipped no appearances");
                     continue;
                 }
                 auto effects = outfit_effects::Load(
@@ -3711,26 +3624,28 @@ void ReadOutfitPacks() {
                 auto packSkins = outfit_effects::ResolveWeaponSkins(imported.weapons, skins,
                     profiles / (plugin + L".json"), Log);
                 if (imported.outfits.empty() && packSkins.empty()) {
+                    trace.Record("registration=skipped no resolved appearances");
                     continue;
                 }
                 // Leave native plugin assets unloaded until equip.
                 const bool alreadyAvailable = convertedPackMounted ||
                     (!privatePlugin && !imported.convertedMeshes && imported.tocPath == pack);
-                if (!alreadyAvailable && !custom_model_import::MountRebirth105(imported, stockFit ? L"" : plugin)) {
-                    Log(("Could not mount outfit pack: " + pack.filename().u8string() + "\r\n").c_str());
-                    continue;
+                if (!alreadyAvailable) {
+                    trace.Record("mount=prepared begin");
+                    if (!custom_model_import::MountRebirth105(imported, stockFit ? L"" : plugin)) {
+                        trace.Record("mount=rejected");
+                        continue;
+                    }
+                    trace.Record("mount=accepted");
+                } else {
+                    trace.Record(convertedPackMounted ? "mount=already accepted" : "mount=native registration");
                 }
                 RegisterOutfits(imported.outfits, effects, plugin);
                 RegisterWeaponSkins(packSkins, fs::path(plugin).u8string());
                 mounted.push_back(plugin);
                 break;
             } catch (const std::exception& failure) {
-                Log("Skipping an unreadable outfit pack. ");
-                const auto filename = pack.filename().u8string();
-                Log(filename.c_str());
-                Log(": ");
-                Log(failure.what());
-                Log("\r\n");
+                trace.Record(std::string("mount=skipped ") + failure.what());
             }
         }
         if (!hasDresscodeOutfits && packs.size() > 1 && fs::is_regular_file(author, error)) {

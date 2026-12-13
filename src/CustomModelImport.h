@@ -22,7 +22,7 @@ struct ImportedContainer {
 // container for the game loader and leaves the input files untouched.
 // The target must be the running Steam build. Mounting is a separate step.
 ImportedContainer Prepare(const std::filesystem::path& tocPath,
-                          const std::filesystem::path& outputDirectory,
+                          const mod_containers::ConversionOutput& beginConversion,
                           mesh_compatibility::Target target, std::string_view rigRecipe = {});
 void PrepareStockFitRebirth105(const std::filesystem::path& tocPath,
                               const std::filesystem::path& recipe,

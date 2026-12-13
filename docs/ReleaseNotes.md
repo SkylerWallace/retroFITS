@@ -1,3 +1,17 @@
+# retroFITS 1.1.1
+
+- retroFITS checks each cached outfit pack before using it. A missing file, bad index or damaged container header triggers a rebuild of just that entry.
+- If retroFITS identifies a required conversion and cannot save or mount it, the affected pack is skipped. Your source packs and profiles stay in place.
+- `%TEMP%\retroFITS.log` now records the plugin, archive, cache status, conversion and mount result. Duplicate plugin names and IoStore container IDs produce warnings with both paths. Load order is unchanged.
+
+## Installing or updating
+
+Close Rebirth and replace your existing retroFITS DLL using the same filename. For a new install, place `D3DCompiler_43.dll` beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Keep only one copy of retroFITS. You can leave the cache and profiles in place.
+
+[Installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.1.1/docs/Install.txt) · [Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.1.1/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.1.1/MeshCompatibility.LICENSE)
+
+---
+
 # retroFITS 1.1.0
 
 Pin your favorite outfits and switch between rarity and name in **Materia & Equipment → FITS** and **Outfit Appearance**. Both lists remember your choices across saves and restarts.
