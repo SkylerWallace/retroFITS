@@ -205,13 +205,16 @@ std::wstring Wide(const std::string& text) {
 
 } // namespace
 
-ImportedContainer Prepare(const std::filesystem::path& tocPath,
-                          const mod_containers::ConversionOutput& beginConversion, Target target,
-                          std::string_view rigRecipe) {
+mod_containers::Report Inspect(const std::filesystem::path& tocPath,
+                               const mod_containers::ConversionOutput& beginConversion, Target target,
+                               std::string_view rigRecipe) {
     if (!ResolveOodleDecoder()) {
         throw std::runtime_error("Rebirth's built-in Oodle decoder is unavailable for this version");
     }
-    const auto report = mod_containers::Prepare(tocPath, beginConversion, Decode, target, rigRecipe);
+    return mod_containers::Prepare(tocPath, beginConversion, Decode, target, rigRecipe);
+}
+
+ImportedContainer ReadCatalog(const std::filesystem::path& tocPath, const mod_containers::Report& report) {
     ImportedContainer imported{
         report.convertedMeshes ? report.outputDirectory / tocPath.filename() : tocPath,
         report.convertedMeshes, {}, {},
@@ -242,10 +245,10 @@ ImportedContainer Prepare(const std::filesystem::path& tocPath,
     return imported;
 }
 
-void PrepareStockFitRebirth105(const std::filesystem::path& tocPath,
-                              const std::filesystem::path& recipe,
-                              const std::filesystem::path& outputDirectory) {
-    mod_containers::PrepareStockFit(tocPath, recipe, outputDirectory, Decode);
+mod_containers::Report PrepareStockFitRebirth105(
+    const std::filesystem::path& tocPath, const std::filesystem::path& recipe,
+    const std::filesystem::path& outputDirectory, std::string_view rigRecipe, const startup::FreshHash& fresh) {
+    return mod_containers::PrepareStockFit(tocPath, recipe, outputDirectory, Decode, rigRecipe, fresh);
 }
 
 std::vector<mod_containers::StockOutfit> PrepareAutomaticStockFitRebirth105(

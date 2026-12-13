@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "OutfitCache.h"
+#include "Startup.h"
 
 #include <algorithm>
 #include <atomic>
@@ -76,6 +77,7 @@ bool Entry::Lookup() {
     trace.required = true;
     if (error) throw fs::filesystem_error("Cannot inspect cache entry", toc.parent_path(), error);
     try {
+        startup::Timer validation(startup::Phase::Validate);
         mod_containers::ValidateCache(toc);
         trace.cache = "hit";
         trace.conversion = "cached";
@@ -98,8 +100,26 @@ Path Entry::Stage() {
     return staging;
 }
 
+// A newly closed directory can briefly be held without delete sharing.
+// Keep retries local to publication, bounded, and never replace a competing
+// entry. A persistent failure still takes the normal rollback/skip path.
+static std::error_code RenameSlot(const Path& from, const Path& to) {
+    for (unsigned attempt = 0;; ++attempt) {
+        if (MoveFileW(from.c_str(), to.c_str())) return {};
+        const auto code = GetLastError();
+        if (attempt == 4 || (code != ERROR_SHARING_VIOLATION && code != ERROR_LOCK_VIOLATION &&
+                             code != ERROR_ACCESS_DENIED)) {
+            return {static_cast<int>(code), std::system_category()};
+        }
+        Sleep(5u << attempt); // 5 + 10 + 20 + 40 ms at most per rename
+    }
+}
+
 void Entry::Publish(const Path& output) {
-    mod_containers::ValidateCache(output / toc.filename());
+    {
+        startup::Timer validation(startup::Phase::Validate);
+        mod_containers::ValidateCache(output / toc.filename());
+    }
     const auto slot = toc.parent_path();
     // Never remove an existing entry before its replacement has passed validation.
     // Keep the old slot outside the temporary tree. Never recursively delete
@@ -111,22 +131,18 @@ void Entry::Publish(const Path& output) {
             (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
             throw std::runtime_error("Cache entry is not a replaceable directory");
         }
-        fs::rename(slot, previous);
-    }
-    try {
-        fs::rename(output, slot);
-    } catch (...) {
-        if (repairing) {
-            std::error_code rollback;
-            fs::rename(previous, slot, rollback);
-            if (rollback) {
-                // Preserve the old entry when another process has taken the slot.
-                trace.Record("old cache retained at " + previous.u8string());
-            }
+        if (auto error = RenameSlot(slot, previous)) {
+            throw fs::filesystem_error("Could not park previous cache", slot, previous, error);
         }
-        throw;
+    }
+    if (auto error = RenameSlot(output, slot)) {
+        if (repairing && RenameSlot(previous, slot)) {
+            trace.Record("old cache retained at " + previous.u8string());
+        }
+        throw fs::filesystem_error("Could not publish cache", output, slot, error);
     }
     trace.cache = repairing ? "rebuilt" : "created";
+    if (repairing) startup::Count(startup::Event::Rebuild);
     if (repairing) {
         std::error_code ignored;
         for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
@@ -137,6 +153,23 @@ void Entry::Publish(const Path& output) {
         }
         if (!fs::remove(previous, ignored)) trace.Record("remaining files preserved at " + previous.u8string());
     }
+}
+
+static std::string ReadRig(const Path& cacheRoot, const std::wstring& plugin) {
+    std::string rigRecipe;
+    if (!plugin.empty()) {
+        const auto path = cacheRoot.parent_path() / L".rigrules" / (plugin + L".rfrig");
+        std::error_code recipeError;
+        const auto size = fs::file_size(path, recipeError);
+        if (!recipeError && size && size <= 1024 * 1024) {
+            std::ifstream input(path, std::ios::binary);
+            rigRecipe.resize(static_cast<std::size_t>(size));
+            if (!input.read(rigRecipe.data(), rigRecipe.size())) {
+                throw std::runtime_error("Could not read the weapon rig recipe");
+            }
+        }
+    }
+    return rigRecipe;
 }
 
 custom_model_import::ImportedContainer PrepareInstalledPack(
@@ -166,39 +199,53 @@ custom_model_import::ImportedContainer PrepareInstalledPack(
     if (legacy) {
         key += L"-1.004";
     }
-    std::string rigRecipe;
-    if (!plugin.empty()) {
-        const auto path = cacheRoot.parent_path() / L".rigrules" / (plugin + L".rfrig");
-        std::error_code recipeError;
-        const auto size = fs::file_size(path, recipeError);
-        if (!recipeError && size && size <= 1024 * 1024) {
-            std::ifstream input(path, std::ios::binary);
-            rigRecipe.resize(static_cast<std::size_t>(size));
-            if (!input.read(rigRecipe.data(), rigRecipe.size())) {
-                throw std::runtime_error("Could not read the weapon rig recipe");
-            }
-            key += L"-rig-" + std::to_wstring(std::hash<std::string>{}(rigRecipe));
-        }
-    }
+    const auto rigRecipe = ReadRig(cacheRoot, plugin);
+    if (!rigRecipe.empty()) key += L"-rig-" + std::to_wstring(std::hash<std::string>{}(rigRecipe));
     for (const auto& sidecar : {pak, data, toc}) {
         key += L"." + std::to_wstring(fs::file_size(sidecar)) + L"." +
                std::to_wstring(fs::last_write_time(sidecar).time_since_epoch().count());
     }
     const auto cache = cacheRoot / std::to_wstring(std::hash<std::wstring>{}(key));
     Entry entry(cache / tocName, trace);
-    const auto prepare = [&](const Path& source, const mod_containers::ConversionOutput& begin) {
-        auto imported = custom_model_import::Prepare(source, begin, target,
-            begin ? std::string_view(rigRecipe) : std::string_view{});
+    const startup::Discovery discovery(cache, pak, data, toc);
+    const auto catalog = [&](const Path& source, const mod_containers::Report& report) {
+        auto imported = custom_model_import::ReadCatalog(source, report);
         if (!plugin.empty()) {
             dresscode_catalog::GroupPluginVariants(imported.outfits, Path(plugin).u8string());
         }
         return imported;
     };
 
-    if (entry.Lookup()) {
+    bool cached = entry.Lookup();
+    // A loose replacement may require its recipe even when its result
+    // already has compatible meshes. Only a damaged slot forbids reuse.
+    if (cached || (!wrapped && !entry.IsRepairing())) {
+        const auto& path = cached ? entry.toc : toc;
+        mod_containers::Report metadata;
+        const auto status = discovery.Read(path, metadata);
+        if (status == startup::Lookup::Hit) {
+            try {
+                auto imported = catalog(path, metadata);
+                startup::Count(startup::Event::Hit);
+                if (!cached) trace.conversion = "native";
+                trace.Record("discovery=hit");
+                return imported;
+            } catch (const std::exception&) {
+                trace.Record("invalid discovery record, inspecting archive");
+            }
+        } else if (cached && status == startup::Lookup::SourceChanged) {
+            entry.Invalid("source identity changed");
+            cached = false;
+        }
+    }
+    startup::Count(startup::Event::Miss);
+    if (cached) {
         try {
             trace.Record("reading cached pack");
-            return prepare(entry.toc, {});
+            auto report = custom_model_import::Inspect(entry.toc, {}, target);
+            auto imported = catalog(entry.toc, report);
+            discovery.Save(entry.toc, report);
+            return imported;
         } catch (const std::exception& failure) {
             entry.Invalid(failure.what());
         }
@@ -214,21 +261,113 @@ custom_model_import::ImportedContainer PrepareInstalledPack(
         fs::copy_file(pak, Path(input).replace_extension(L".pak"));
     }
 
-    auto imported = prepare(input, [&] {
+    auto report = custom_model_import::Inspect(input, [&] {
         // Decide before attempting any writes, including staging. A failed
         // conversion must never make the native hook mount the original.
         trace.required = true;
         trace.conversion = "required";
         trace.Record("building compatible copy");
         return entry.Stage() / L"output";
-    });
+    }, target, rigRecipe);
+    auto imported = catalog(input, report);
     trace.conversion = imported.convertedMeshes ? "converted" : (wrapped ? "unwrapped" : "native");
     if (imported.convertedMeshes || wrapped) {
         trace.required = true;
         entry.Publish(imported.tocPath.parent_path());
         imported.tocPath = entry.toc;
     }
+    discovery.Save(imported.tocPath, report);
     return imported;
+}
+
+static void WriteStockResource(const std::filesystem::path& path, std::string_view bytes) {
+    if (bytes.empty()) throw std::runtime_error("Missing bundled stock FIT resource");
+    std::ofstream output(path, std::ios::binary);
+    output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    output.close();
+    if (!output) throw std::runtime_error("Could not write bundled stock FIT resource");
+}
+
+custom_model_import::ImportedContainer PrepareStockPack(
+    const StockRecipe& stock, const std::wstring& plugin, Trace& trace,
+    const startup::FreshHash& fresh, Path* profile) {
+    trace.required = true;
+    const auto legacy = stock.legacyToc.parent_path();
+    const auto cache = legacy.parent_path();
+    const auto rig = ReadRig(cache, plugin);
+    // A fused output already reflects the current rig. Keep its identity
+    // separate from an older recipe-only cache, even if the rig is removed.
+    auto name = legacy.filename().wstring() + L"-fit105-v1";
+    if (!rig.empty()) name += L"-rig-" + std::to_wstring(std::hash<std::string>{}(rig));
+    const auto slot = cache / name;
+    const bool bundled = stock.diskRecipe.empty();
+    if (bundled && !profile) throw std::runtime_error("Missing stock profile destination");
+    if (!fs::exists(slot) && fs::exists(legacy)) {
+        Entry previous(stock.legacyToc, trace);
+        if (previous.Lookup() && (!bundled || fs::is_regular_file(legacy / L"retroFITS.json"))) {
+            if (bundled) *profile = legacy / L"retroFITS.json";
+            trace.Record("stock recipe ready");
+            return PrepareInstalledPack(cache, stock.legacyToc, plugin, trace);
+        }
+    }
+
+    Entry entry(slot / stock.legacyToc.filename(), trace);
+    if (bundled) *profile = slot / L"retroFITS.json";
+    const auto data = Path(stock.source).replace_extension(
+        stock.source.extension() == L".rfutoc" ? L".rfucas" : L".ucas");
+    // Embedded recipe and profile digests are already part of the slot name.
+    const startup::Discovery discovery(slot, bundled ? stock.source : stock.diskRecipe, data, stock.source);
+    const auto catalog = [&](const mod_containers::Report& report) {
+        auto result = custom_model_import::ReadCatalog(entry.toc, report);
+        result.tocPath = entry.toc;
+        dresscode_catalog::GroupPluginVariants(result.outfits, Path(plugin).u8string());
+        return result;
+    };
+    trace.Record("preparing");
+    if (entry.Lookup()) {
+        try {
+            if (bundled && !fs::is_regular_file(*profile)) throw std::runtime_error("missing bundled outfit profile");
+            mod_containers::Report report;
+            const auto status = discovery.Read(entry.toc, report);
+            if (status == startup::Lookup::SourceChanged) throw std::runtime_error("stock source changed");
+            if (status == startup::Lookup::Hit) {
+                auto result = catalog(report);
+                startup::Count(startup::Event::Hit);
+                trace.Record("discovery=hit");
+                return result;
+            }
+            trace.Record("reading cached pack");
+            report = custom_model_import::Inspect(entry.toc, {}, mesh_compatibility::Target::Rebirth105);
+            auto result = catalog(report);
+            discovery.Save(entry.toc, report);
+            startup::Count(startup::Event::Miss);
+            return result;
+        } catch (const std::exception& failure) {
+            entry.Invalid(failure.what());
+        }
+    }
+
+    startup::Count(startup::Event::Miss);
+    trace.conversion = "required";
+    trace.Record("building stock and mesh changes together");
+    const auto stage = entry.Stage();
+    const auto output = stage / L"output";
+    const auto recipe = bundled ? stage / L"stockfit.rfmap" : stock.diskRecipe;
+    if (bundled) WriteStockResource(recipe, stock.bundledRecipe);
+    auto report = custom_model_import::PrepareStockFitRebirth105(stock.source, recipe, output, rig, fresh);
+    // Deployment tools can rename the loose source to set load priority.
+    for (const auto* ext : {L".pak", L".utoc", L".ucas"}) {
+        const auto from = stock.source.filename().replace_extension(ext);
+        const auto to = entry.toc.filename().replace_extension(ext);
+        if (from != to) fs::rename(output / from, output / to);
+    }
+    if (bundled) WriteStockResource(output / L"retroFITS.json", stock.bundledProfile);
+    auto result = catalog(report);
+    trace.conversion = "converted";
+    entry.Publish(output);
+    discovery.Save(entry.toc, report);
+    trace.Record("stock recipe ready");
+    return result;
 }
 
 } // namespace outfit_cache

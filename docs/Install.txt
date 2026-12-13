@@ -166,10 +166,19 @@ updating. If a required conversion fails, retroFITS skips the affected
 pack. Check that End\Mods\.retrocache is writable and the original pack
 is complete.
 
+On NTFS, retroFITS saves outfit discovery data and loose archive hashes in
+End\Mods\.retrocache\.discovery. The first launch builds this index. Later
+launches reuse it for unchanged files. You can edit profiles normally.
+A missing or damaged index is rebuilt automatically. Only referenced
+generated portrait packs are mounted. Older portraits stay on disk.
+
 For startup problems, look for lines beginning with "Pack plugin=" in
 %TEMP%\retroFITS.log. They show the file, cache status, conversion and
 mount result. Duplicate plugin names or IoStore container IDs produce
 warnings with both paths. These warnings do not change load order.
+The "Startup profile" line shows elapsed milliseconds through outfit
+registration and portrait setup, cache hit counts and time spent in each
+loading phase. "Startup slow pack" identifies the five slowest packs.
 Review local paths before sharing logs.
 
 The compatibility converter accepts unsigned, unencrypted, single-partition

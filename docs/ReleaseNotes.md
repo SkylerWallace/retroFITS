@@ -1,5 +1,10 @@
 # retroFITS 1.1.1
 
+- Rebirth 1.005 now builds new stock recipe packs and converts their meshes in one pass. Existing working caches stay usable. On systems with four or more logical processors, up to two workers check large chunks while the archive is written.
+- When Windows briefly locks a generated cache folder, retroFITS retries the rename before skipping the pack.
+- On NTFS, repeat launches reuse outfit registrations and loose archive hashes for unchanged files. Changes to profiles still apply on the next launch.
+- Rebirth 1.005 loads generated portrait packs as outfits need them. Archive inspection reuses decompressed data on both game builds.
+- The startup log includes elapsed time, cache use and the five slowest packs.
 - retroFITS checks each cached outfit pack before using it. A missing file, bad index or damaged container header triggers a rebuild of just that entry.
 - If retroFITS identifies a required conversion and cannot save or mount it, the affected pack is skipped. Your source packs and profiles stay in place.
 - `%TEMP%\retroFITS.log` now records the plugin, archive, cache status, conversion and mount result. Duplicate plugin names and IoStore container IDs produce warnings with both paths. Load order is unchanged.

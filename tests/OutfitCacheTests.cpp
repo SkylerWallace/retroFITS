@@ -3,11 +3,13 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include "../src/OutfitCache.h"
+#include "../src/Startup.h"
 
 #include <algorithm>
 #include <cassert>
 #include <fstream>
 #include <iostream>
+#include <thread>
 
 namespace fs = std::filesystem;
 using namespace outfit_cache;
@@ -58,13 +60,14 @@ enum class Mode { Convert, Native, Locked, FailedWrite, BadCacheRead, BadOutput 
 static Mode mode;
 static HANDLE held = INVALID_HANDLE_VALUE;
 static Path heldStage;
-static int conversions;
+static int conversions, inspections;
 extern "C" std::uint64_t retrofits_cityhash64(const std::uint8_t*, std::size_t) { std::abort(); }
 void dresscode_catalog::GroupPluginVariants(std::vector<Outfit>&, std::string_view) {}
-custom_model_import::ImportedContainer custom_model_import::Prepare(
+mod_containers::Report custom_model_import::Inspect(
     const Path& toc, const mod_containers::ConversionOutput& begin, Target, std::string_view) {
+    ++inspections;
     if (!begin && mode == Mode::BadCacheRead) throw std::runtime_error("Bad export");
-    if (!begin || mode == Mode::Native) return {toc, 0, {}, {}};
+    if (!begin || mode == Mode::Native) return {{}, 0, {{1,2,3}}, {{4,5}}};
     ++conversions;
     const auto output = begin();
     if (mode == Mode::FailedWrite) throw std::runtime_error("Write failed after conversion");
@@ -77,7 +80,15 @@ custom_model_import::ImportedContainer custom_model_import::Prepare(
                            nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
         assert(held != INVALID_HANDLE_VALUE);
     }
-    return {out, 1, {}, {}};
+    return {output, 1, {{1,2,3}}, {{4,5}}};
+}
+
+custom_model_import::ImportedContainer custom_model_import::ReadCatalog(
+    const Path& toc, const mod_containers::Report& report) {
+    if (report.characterRegistrations.empty() && report.wardrobePackages.empty()) return {toc, 0, {}, {}};
+    assert(report.characterRegistrations == std::vector<Bytes>({{1,2,3}}));
+    assert(report.wardrobePackages == std::vector<Bytes>({{4,5}}));
+    return {report.convertedMeshes ? report.outputDirectory / toc.filename() : toc, report.convertedMeshes, {}, {}};
 }
 
 static void CheckCache(const Path& folder, Target target) {
@@ -116,9 +127,8 @@ static void CheckCache(const Path& folder, Target target) {
         }
         return result;
     };
-    assert(run(Mode::Native, "miss") == source);
-    assert(!fs::exists(cache)); // Compatible archives do not need a writable cache.
     Write(cache, Bytes{3}); // A file blocks creation of the cache directory.
+    assert(run(Mode::Native, "miss") == source); // Indexing must remain optional.
     run(Mode::Convert, "miss", true);
     assert(fs::file_size(cache) == 1);
     fs::remove(cache);
@@ -128,8 +138,13 @@ static void CheckCache(const Path& folder, Target target) {
     assert(fs::is_empty(cache));
     auto cached = run(Mode::Convert, "created");
     assert(cached != source);
+    const auto index = cache / ".discovery" / (cached.parent_path().filename().wstring() + L".rfi");
+    const int initial = inspections;
     const int before = conversions;
     assert(run(Mode::Convert, "hit") == cached && before == conversions);
+    assert(inspections == initial && fs::is_regular_file(index));
+    Write(index, Bytes{1,2,3}); // Bad metadata must not discard a healthy archive.
+    assert(run(Mode::Convert, "hit") == cached && inspections == initial + 1);
     const auto unrelated = cache / "neighbor/keep.txt";
     fs::create_directories(unrelated.parent_path());
     Write(unrelated, Bytes{31});
@@ -151,6 +166,7 @@ static void CheckCache(const Path& folder, Target target) {
     auto data = Path(cached).replace_extension(".ucas");
     std::fstream(data, std::ios::in | std::ios::out | std::ios::binary).put('!');
     run(Mode::Convert, "rebuilt");
+    fs::remove(index);
     run(Mode::BadCacheRead, "rebuilt");
     // Failed publication must roll back the old directory, never fall back to source.
     fs::remove(pak);
@@ -160,7 +176,7 @@ static void CheckCache(const Path& folder, Target target) {
     assert(run(Mode::Convert, "hit") == cached);
     assert(original == mod_containers::Sha256(source));
     assert(fs::file_size(profile) == 3 && fs::file_size(unrelated) == 1);
-    assert(std::distance(fs::directory_iterator(cache), fs::directory_iterator{}) == 2);
+    assert(std::distance(fs::directory_iterator(cache), fs::directory_iterator{}) == 3);
 
     Write(cached.parent_path() / "other.txt", Bytes{1, 2});
     fs::remove(pak);
@@ -185,6 +201,181 @@ static void CheckCache(const Path& folder, Target target) {
     Trace repair(Log, L"Wrapped", wrapped);
     assert(PrepareInstalledPack(cache, wrapped, L"Wrapped", repair, target).tocPath == copy.tocPath);
     assert(repair.cache == std::string("rebuilt") && mod_containers::Sha256(wrapped) == original);
+}
+
+static int decodes;
+static bool DecodeTestBlock(const std::string& codec, const Bytes& input, Bytes& out) {
+    assert(codec == "test" && input.size() == 16 && out.size() == 160);
+    ++decodes;
+    out[44] = 64;
+    out[48] = 136;
+    const std::uint64_t registration = 0xbc84a4240bbde881;
+    std::memcpy(out.data() + 64 + 32, &registration, sizeof(registration));
+    out.back() = 17;
+    return true;
+}
+
+static void CheckPrefixReuse(const Path& folder) {
+    const auto toc = folder / "Compressed.utoc";
+    Fixture(toc);
+    Bytes header(static_cast<std::size_t>(fs::file_size(toc)));
+    std::ifstream(toc, std::ios::binary).read(reinterpret_cast<char*>(header.data()), header.size());
+    header[36] = 1;
+    header[40] = 8;
+    header[44] = 160;
+    header[155] = 2; // Export bundle
+    header[165] = header[174] = 160;
+    header[177] = 1;
+    header.insert(header.begin() + 178, {'t','e','s','t',0,0,0,0});
+    Write(toc, header);
+    const auto result = mod_containers::Prepare(toc, {}, DecodeTestBlock);
+    assert(decodes == 1); // Summary, export table and whole registration share one block.
+    assert(result.characterRegistrations.size() == 1 && result.characterRegistrations.front().back() == 17);
+}
+
+// Use production recipe parsing, hashing, writing and validation here. This
+// fixture has no meshes so the decoder and game are not needed.
+static int stockBuilds;
+mod_containers::Report custom_model_import::PrepareStockFitRebirth105(
+    const Path& toc, const Path& recipe, const Path& out, std::string_view rig, const startup::FreshHash& fresh) {
+    ++stockBuilds;
+    return mod_containers::PrepareStockFit(toc, recipe, out, nullptr, rig, fresh);
+}
+
+static Bytes ReadBytes(const Path& file) {
+    std::ifstream stream(file, std::ios::binary);
+    return Bytes(std::istreambuf_iterator<char>(stream), {});
+}
+
+static void CheckStock(const Path& root) {
+    const auto toc = root / "Source.utoc";
+    const auto data = root / "Source.ucas";
+    const auto recipe = root / "stockfit.rfmap";
+    const auto cache = root / ".retrocache";
+    Fixture(toc);
+    const auto tocHash = mod_containers::Sha256(toc);
+    const auto dataHash = mod_containers::Sha256(data);
+    const auto pak = ReadBytes(root / "Source.pak");
+    const auto header = ReadBytes(toc);
+    Bytes bytes{'R','F','S','T','O','C','K','1'};
+    bytes.insert(bytes.end(), tocHash.begin(), tocHash.end());
+    bytes.insert(bytes.end(), dataHash.begin(), dataHash.end());
+    bytes.insert(bytes.end(), header.begin(), header.begin() + 156);
+    auto append = [&](std::uint32_t v) {
+        for (int n = 0; n < 4; ++n) bytes.push_back(static_cast<std::uint8_t>(v >> (8 * n)));
+    };
+    append(static_cast<std::uint32_t>(pak.size()));
+    bytes.insert(bytes.end(), pak.begin(), pak.end());
+    append(1);
+    append(0);
+    append(16);
+    // A large replacement exercises asynchronous hashing on multi-core hosts.
+    constexpr unsigned count = 300 * 1024;
+    append(count);
+    bytes.resize(bytes.size() + count, 51);
+    Write(recipe, bytes);
+    startup::FreshHash fresh;
+    assert(startup::DataHash(cache, data, &fresh) == dataHash);
+    assert(fresh.Verify(data) == dataHash);
+    StockRecipe spec{toc, recipe, cache / "local/Example.utoc", {}, {}};
+    auto run = [&] {
+        Trace trace(Log, L"Example", toc);
+        return PrepareStockPack(spec, L"Example", trace, fresh).tocPath;
+    };
+    const auto out = run();
+    assert(stockBuilds == 1 && !fs::exists(spec.legacyToc));
+    assert(out.filename() == "Example.utoc");
+    mod_containers::ValidateCache(out);
+    const auto generated = Path(out).replace_extension(".ucas");
+    assert(ReadBytes(generated) == Bytes(count, 51));
+    assert(out == run() && stockBuilds == 1);
+    fs::resize_file(generated, 7);
+    assert(out == run() && stockBuilds == 2);
+    mod_containers::ValidateCache(out);
+    const auto originalTime = fs::last_write_time(data);
+    Write(data, Bytes(16, 43));
+    fs::last_write_time(data, originalTime);
+    assert(fresh.Verify(data) != dataHash);
+    bool rejected = false;
+    try { run(); } catch (const std::exception&) { rejected = true; }
+    assert(rejected && stockBuilds == 3);
+    mod_containers::ValidateCache(out); // Failed repair preserved the good copy.
+    Write(data, Bytes(16, 42));
+    fs::rename(toc, root / "Source.rfutoc");
+    fs::rename(data, root / "Source.rfucas");
+    spec.source = root / "Source.rfutoc";
+    spec.legacyToc = cache / "private/Source.utoc";
+    const auto wrapped = run();
+    assert(ReadBytes(Path(wrapped).replace_extension(".ucas")) == ReadBytes(generated));
+    assert(!fs::exists(data));
+    spec.legacyToc = cache / "bundled/Example.utoc";
+    spec.diskRecipe.clear();
+    spec.bundledRecipe = {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    spec.bundledProfile = "{}";
+    Trace bundle(Log, L"Example", spec.source);
+    Path profile;
+    const auto bundled = PrepareStockPack(spec, L"Example", bundle, fresh, &profile);
+    assert(profile.parent_path() == bundled.tocPath.parent_path() && fs::file_size(profile) == 2);
+    fs::remove(profile);
+    PrepareStockPack(spec, L"Example", bundle, fresh, &profile);
+    assert(fs::file_size(profile) == 2 && bundle.cache == std::string("rebuilt"));
+}
+
+static void CheckDiscovery(const Path& folder) {
+    const auto source = folder / "Native.utoc";
+    Fixture(source);
+    const auto data = Path(source).replace_extension(".ucas");
+    const auto root = folder / ".retrocache";
+    mode = Mode::Native;
+    auto read = [&](Target t) {
+        Trace trace(Log, L"Native", source);
+        assert(PrepareInstalledPack(root, source, L"Native", trace, t).tocPath == source);
+    };
+    const int before = inspections;
+    read(Target::Rebirth105);
+    Trace recipe(Log, L"Native", source);
+    recipe.required = true; // already remapped by a loose recipe
+    assert(PrepareInstalledPack(root, source, L"Native", recipe, Target::Rebirth105).tocPath == source);
+    read(Target::Rebirth105);
+    assert(inspections == before + 1);
+    read(Target::Rebirth104);
+    assert(inspections == before + 2);
+    const auto first = startup::DataHash(root, data);
+    assert(first == startup::DataHash(root, data));
+    const auto time = fs::last_write_time(data);
+    Write(data, Bytes(16, 43));
+    fs::last_write_time(data, time);
+    auto updated = startup::DataHash(root, data);
+    assert(updated != first && updated == mod_containers::Sha256(data));
+    read(Target::Rebirth105);
+    assert(inspections == before + 3);
+    assert(startup::PortraitRoot("/RetroFITSGenerated_ac2/Portraits/A.A") == "RetroFITSGenerated_ac2");
+    assert(startup::PortraitRoot("/RetroFITSCapture_abc/P.A") == "RetroFITSCapture_abc");
+    assert(startup::PortraitRoot("/RetroFITSPortraits_X/A.A") == "RetroFITSPortraits_X");
+    for (auto invalid : {"", "/Game/X", "/RetroFITSGenerated_../X", "/RetroFITSGenerated_abc\\dir/X",
+                         "/RetroFITSGenerated_X", "/RetroFITSGenerated_/Missing"})
+        assert(startup::PortraitRoot(invalid).empty());
+}
+
+static void CheckTemporaryLock(const Path& root) {
+    Trace trace(Log, L"Temporary", root / "Temporary.utoc");
+    Entry entry(root / "published/Temporary.utoc", trace);
+    assert(!entry.Lookup());
+    const auto output = entry.Stage() / "output";
+    Fixture(output / entry.toc.filename());
+    HANDLE lock = CreateFileW(output.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    assert(lock != INVALID_HANDLE_VALUE);
+    std::thread unlock([lock] { Sleep(20); CloseHandle(lock); });
+    try {
+        entry.Publish(output);
+    } catch (...) {
+        unlock.join();
+        throw;
+    }
+    unlock.join();
+    assert(trace.cache == std::string("created"));
+    mod_containers::ValidateCache(entry.toc);
 }
 
 static void CheckWarnings(const Path& folder) {
@@ -217,6 +408,10 @@ int wmain(int argc, wchar_t** argv) {
     assert(fs::create_directory(folder));
     CheckCache(folder / "104", Target::Rebirth104);
     CheckCache(folder / "105", Target::Rebirth105);
+    CheckPrefixReuse(folder / "prefix");
+    CheckStock(folder / "stock");
+    CheckDiscovery(folder / "discovery");
+    CheckTemporaryLock(folder / "temporary");
     CheckWarnings(folder / "duplicates");
     fs::remove_all(folder);
     std::cout << "Outfit cache tests passed\n";

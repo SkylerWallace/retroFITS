@@ -4,6 +4,8 @@
 #include <bcrypt.h>
 
 #include "ModContainers.h"
+#include "Startup.h"
+#include <optional>
 #include "WeaponAppearances.h"
 #include "PlayerRoster.h"
 #include "MeshCompatibility.h"
@@ -14,6 +16,8 @@
 #include <charconv>
 #include <cstring>
 #include <fstream>
+#include <future>
+#include <thread>
 #include <limits>
 #include <map>
 #include <sstream>
@@ -135,7 +139,7 @@ struct Container {
             }
         }
         auto dataPath = path;
-        dataPath.replace_extension(L".ucas");
+        dataPath.replace_extension(path.extension() == L".rfutoc" ? L".rfucas" : L".ucas");
         data.open(dataPath, std::ios::binary);
         Require(static_cast<bool>(data), "Missing IoStore UCAS");
         dataSize = std::filesystem::file_size(dataPath);
@@ -173,15 +177,26 @@ struct Container {
         }
     }
 
+    // Export inspection asks for a short prefix, then the table and sometimes
+    // the full asset. Keep one decoded prefix block local to this container.
+    std::size_t prefixIndex = SIZE_MAX;
+    Bytes prefix;
+
     Bytes ReadChunk(Chunk chunk, Decompress decode, std::size_t limit) {
         const auto wanted = static_cast<std::size_t>(std::min<std::uint64_t>(chunk.length, limit));
         std::size_t index = static_cast<std::size_t>(chunk.offset / blockSize);
         Bytes result;
         result.reserve(wanted);
         while (result.size() < wanted) {
-            const auto block = GetBlock(index++);
+            const auto current = index++;
+            const auto block = GetBlock(current);
             Require(block.rawSize >= std::min(blockSize, wanted - result.size()),
                     "Incomplete IoStore chunk block");
+            if (current == prefixIndex) {
+                const auto count = std::min(prefix.size(), wanted - result.size());
+                result.insert(result.end(), prefix.begin(), prefix.begin() + count);
+                continue;
+            }
             auto raw = ReadAt(data, block.offset, block.compressedSize);
             if (block.method) {
                 Bytes decoded(block.rawSize);
@@ -191,6 +206,10 @@ struct Container {
             }
             const auto count = std::min(raw.size(), wanted - result.size());
             result.insert(result.end(), raw.begin(), raw.begin() + count);
+            if (count == wanted && count < raw.size()) {
+                prefixIndex = current;
+                prefix = std::move(raw);
+            }
         }
         return result;
     }
@@ -254,13 +273,35 @@ void WriteCopy(Container& source, const Path& input, const Path& output,
             std::copy(headerAndIds->begin(), headerAndIds->end(), index.begin());
         }
         Bytes meta(source.toc.begin() + source.metaTable, source.toc.end());
-        BCRYPT_ALG_HANDLE sha{};
-        Require(BCryptOpenAlgorithmProvider(&sha, BCRYPT_SHA1_ALGORITHM, nullptr, 0) >= 0,
-                "Unable to initialize IoStore chunk hashing");
-        struct CloseHash {
-            BCRYPT_ALG_HANDLE handle;
-            ~CloseHash() { BCryptCloseAlgorithmProvider(handle, 0); }
-        } release{sha};
+        // The game thread still owns decoding, archive order and publication.
+        // Hash immutable replacements alongside the writes. Futures are
+        // destroyed before meta, including on a short write or an exception.
+        std::array<std::future<void>, 2> pending;
+        const bool parallel = std::thread::hardware_concurrency() >= 4;
+        auto hashChunk = [&](std::size_t i, const Bytes& bytes) {
+            const auto hash = meta.data() + i * kChunkMeta;
+            const auto run = [&bytes, hash] {
+                Require(bytes.size() <= std::numeric_limits<ULONG>::max() &&
+                        BCryptHash(BCRYPT_SHA1_ALG_HANDLE, nullptr, 0, const_cast<std::uint8_t*>(bytes.data()),
+                                   static_cast<ULONG>(bytes.size()), hash, 20) >= 0,
+                        "Unable to hash a converted mod chunk");
+            };
+            if (parallel && bytes.size() >= 256 * 1024) {
+                for (auto& job : pending) {
+                    if (job.valid()) {
+                        if (job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
+                        job.get();
+                    }
+                    try {
+                        job = std::async(std::launch::async, run);
+                        return;
+                    } catch (const std::system_error&) {
+                        break; // Fall back if a worker cannot be started.
+                    }
+                }
+            }
+            run();
+        };
         std::uint64_t physical = 0;
         std::size_t blocks = 0;
         auto addBlock = [&](const Bytes& bytes, std::size_t offset, std::size_t count,
@@ -295,18 +336,15 @@ void WriteCopy(Container& source, const Path& input, const Path& output,
                 }
                 continue;
             }
-            auto& bytes = replacement->second;
+            const auto& bytes = replacement->second;
+            hashChunk(i, bytes);
             Write(index, span + 5, 5, bytes.size(), true);
             for (std::size_t j = 0; j < bytes.size(); j += source.blockSize) {
                 const auto size = std::min(source.blockSize, bytes.size() - j);
                 addBlock(bytes, j, size, size, 0);
             }
-            const auto hash = meta.data() + i * kChunkMeta;
-            Require(bytes.size() <= std::numeric_limits<ULONG>::max() &&
-                    BCryptHash(sha, nullptr, 0, const_cast<std::uint8_t*>(bytes.data()),
-                               static_cast<ULONG>(bytes.size()), hash, 20) >= 0,
-                    "Unable to hash a converted mod chunk");
         }
+        for (auto& job : pending) if (job.valid()) job.get();
         Require(blocks <= std::numeric_limits<std::uint32_t>::max(), "Too many IoStore blocks");
         Write(index, 28, 4, blocks);
         std::ofstream toc(output / input.filename(), std::ios::binary);
@@ -816,6 +854,110 @@ void RemapStockStore(Bytes& store, const std::map<std::uint64_t, StockPackage>& 
     Write(store, 0, 8, containerId);
 }
 
+Report ConvertPackages(Container& source, Decompress decode, mesh_compatibility::Target target,
+                       std::string_view rigRecipe, const ConversionOutput& beginConversion,
+                       std::map<std::size_t, Bytes>& modified, const Bytes* recipeHeader,
+                       std::optional<startup::Timer>& phase) {
+    const auto repairs = ReadRigRepairs(rigRecipe);
+    Report report;
+    std::map<std::uint64_t, std::int64_t> changes;
+    std::size_t headerIndex = source.chunkCount;
+    constexpr std::size_t maxAsset = 256 * 1024 * 1024;
+    for (std::size_t i = 0; i < source.chunkCount; ++i) {
+        auto chunk = source.GetChunk(i);
+        // Physical offsets still refer to the source. Recipes replace package
+        // IDs and can change lengths before mesh conversion sees the export.
+        Bytes* edited = nullptr;
+        if (recipeHeader) {
+            const auto id = kTocHeader + i * kChunkId;
+            chunk.id = Read(*recipeHeader, id, 8);
+            chunk.type = (*recipeHeader)[id + 11];
+            const auto it = modified.find(i);
+            if (it != modified.end()) {
+                edited = &it->second;
+                chunk.length = edited->size();
+            }
+        }
+        if (chunk.type == kContainerHeader) {
+            headerIndex = i;
+        }
+        if (chunk.type != kExportBundle || chunk.length < 64) {
+            continue;
+        }
+        auto prefix = [&](std::size_t size) {
+            if (!edited) return source.ReadChunk(chunk, decode, size);
+            return Bytes(edited->begin(), edited->begin() + size);
+        };
+        auto inspection = prefix(64);
+        const auto start = Read(inspection, 44, 4);
+        const auto end = Read(inspection, 48, 4);
+        Require(start >= 64 && end >= start && end <= chunk.length &&
+                end <= 8 * 1024 * 1024 && (end - start) % 72 == 0, "Invalid Zen package exports");
+        if (end > inspection.size()) inspection = prefix(static_cast<std::size_t>(end));
+        const bool mesh = HasExportClass(inspection, kSkeletalMesh);
+        const bool registration = HasExportClass(inspection, kCharacterRegistration);
+        const auto hasName = [&](std::string_view name) {
+            return std::search(inspection.begin(), inspection.end(), name.begin(), name.end()) != inspection.end();
+        };
+        const bool wardrobe = chunk.length <= 2 * 1024 * 1024 &&
+            (hasName("ModConfiguration") || hasName("SlotToggles") || hasName("ColorMaterials"));
+        if (!mesh && !registration && !wardrobe) continue;
+        Require(chunk.length <= maxAsset, "Mod asset exceeds the supported size");
+        Bytes storage;
+        if (!edited) {
+            storage = inspection.size() == chunk.length ? std::move(inspection)
+                                                       : source.ReadChunk(chunk, decode, maxAsset);
+        }
+        auto& data = edited ? *edited : storage;
+        if (wardrobe) {
+            if (!mesh && !registration) {
+                if (edited) report.wardrobePackages.push_back(data);
+                else report.wardrobePackages.push_back(std::move(storage));
+                continue;
+            }
+            report.wardrobePackages.push_back(data);
+        }
+        // Warm scans already read these assets in full. Check rewritten mesh
+        // chunks here without another read of the large texture payloads.
+        if (!beginConversion && mesh && !source.GetBlock(chunk.offset / source.blockSize).method) {
+            source.CheckChunkHash(i, data);
+        }
+        if (registration) {
+            if (edited) report.characterRegistrations.push_back(data);
+            else report.characterRegistrations.push_back(std::move(storage));
+            continue;
+        }
+        const auto originalSize = data.size();
+        const bool repaired = std::any_of(repairs.begin(), repairs.end(), [&](const RigRepair& repair) {
+            return repair.package == chunk.id && ApplyRigRepair(repair, data);
+        });
+        Bytes converted;
+        const auto result = mesh_compatibility::ConvertPackage(data, converted, target);
+        Require(result != mesh_compatibility::Result::Unsupported, "Unsupported skeletal mesh layout");
+        if (result == mesh_compatibility::Result::Converted || repaired) {
+            if (!report.convertedMeshes) {
+                Require(static_cast<bool>(beginConversion), "Cached mesh still needs conversion");
+                if (!recipeHeader) phase.emplace(startup::Phase::Convert);
+                report.outputDirectory = beginConversion();
+            }
+            if (result == mesh_compatibility::Result::Unchanged) converted = std::move(data);
+            changes.emplace(chunk.id, static_cast<std::int64_t>(converted.size()) -
+                                      static_cast<std::int64_t>(originalSize));
+            modified.insert_or_assign(i, std::move(converted));
+            ++report.convertedMeshes;
+        }
+    }
+    if (report.convertedMeshes) {
+        Require(headerIndex < source.chunkCount, "Mod container has no package header");
+        auto it = modified.find(headerIndex);
+        if (it == modified.end()) {
+            it = modified.emplace(headerIndex, source.ReadChunk(source.GetChunk(headerIndex), decode, maxAsset)).first;
+        }
+        UpdatePackageLengths(it->second, changes);
+    }
+    return report;
+}
+
 } // namespace
 
 void ValidateCache(const Path& tocPath) {
@@ -866,20 +1008,25 @@ Sha256Digest Sha256(const Path& path) {
     return HashFile(path);
 }
 
-void PrepareStockFit(const Path& tocPath, const Path& recipe, const Path& output, Decompress decode) {
+Report PrepareStockFit(const Path& tocPath, const Path& recipe, const Path& output, Decompress decode,
+                       std::string_view rigRecipe, const startup::FreshHash& fresh) {
+    std::optional<startup::Timer> phase(std::in_place, startup::Phase::Convert);
     const auto size = std::filesystem::file_size(recipe);
     Require(size >= 72 && size <= 16 * 1024 * 1024, "Invalid stock FIT recipe size");
     std::ifstream stream(recipe, std::ios::binary);
     const auto bytes = ReadAt(stream, 0, static_cast<std::size_t>(size));
     Require(!std::memcmp(bytes.data(), "RFSTOCK1", 8), "Unknown stock FIT recipe");
     auto casPath = tocPath;
-    casPath.replace_extension(L".ucas");
-    const auto tocHash = HashFile(tocPath);
-    const auto casHash = HashFile(casPath);
+    casPath.replace_extension(tocPath.extension() == L".rfutoc" ? L".rfucas" : L".ucas");
+    Container source(tocPath);
+    Digest tocHash{};
+    Require(BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, source.toc.data(),
+                       static_cast<ULONG>(source.toc.size()), tocHash.data(), static_cast<ULONG>(tocHash.size())) >= 0,
+            "Could not verify stock FIT index");
+    const auto casHash = fresh.Verify(casPath);
     Require(std::equal(tocHash.begin(), tocHash.end(), bytes.begin() + 8) &&
             std::equal(casHash.begin(), casHash.end(), bytes.begin() + 40),
             "Stock FIT source does not match the version pinned by the Collection");
-    Container source(tocPath);
     std::size_t pos = 72;
     auto integer = [&] {
         const auto value = static_cast<std::size_t>(Read(bytes, pos, 4));
@@ -924,11 +1071,15 @@ void PrepareStockFit(const Path& tocPath, const Path& recipe, const Path& output
         modified.emplace(index, std::move(replacement));
     }
     Require(pos == bytes.size(), "Unexpected trailing stock FIT data");
-    WriteCopy(source, tocPath, output, modified, &header, &directory, &pak);
+    auto report = ConvertPackages(source, decode, mesh_compatibility::Target::Rebirth105,
+                                  rigRecipe, [&] { return output; }, modified, &header, phase);
+    WriteCopy(source, Path(tocPath).replace_extension(L".utoc"), output, modified, &header, &directory, &pak);
+    return report;
 }
 
 std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Path& output,
     std::wstring_view plugin, Decompress decode, bool& recognized) {
+    std::optional<startup::Timer> phase(std::in_place, startup::Phase::Inspect);
     recognized = false;
     if (!HasEmptyLoosePak(tocPath)) return {};
     Container source(tocPath);
@@ -979,6 +1130,7 @@ std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Pat
     }
     if (!recognized && (!weaponAssetsOnly || weapons.empty())) return {};
     recognized = true;
+    phase.emplace(startup::Phase::Convert);
     // Build both ID maps before editing any package so imports between
     // this container's packages move together.
     for (std::size_t i = 0; i < source.chunkCount; ++i) {
@@ -1131,76 +1283,11 @@ std::vector<StockOutfit> PrepareAutomaticStockFit(const Path& tocPath, const Pat
 
 Report Prepare(const Path& tocPath, const ConversionOutput& beginConversion, Decompress decode,
                mesh_compatibility::Target target, std::string_view rigRecipe) {
+    std::optional<startup::Timer> phase(std::in_place, startup::Phase::Inspect);
     Container source(tocPath);
-    const auto repairs = ReadRigRepairs(rigRecipe);
-    Report report;
     std::map<std::size_t, Bytes> modified;
-    std::map<std::uint64_t, std::int64_t> changes;
-    std::size_t headerIndex = source.chunkCount;
-    constexpr std::size_t maxAsset = 256 * 1024 * 1024;
-    for (std::size_t i = 0; i < source.chunkCount; ++i) {
-        const auto chunk = source.GetChunk(i);
-        if (chunk.type == kContainerHeader) {
-            headerIndex = i;
-        }
-        if (chunk.type != kExportBundle || chunk.length < 64) {
-            continue;
-        }
-        auto inspection = source.ReadChunk(chunk, decode, 64);
-        const auto start = Read(inspection, 44, 4);
-        const auto end = Read(inspection, 48, 4);
-        Require(start >= 64 && end >= start && end <= chunk.length &&
-                end <= 8 * 1024 * 1024 && (end - start) % 72 == 0, "Invalid Zen package exports");
-        inspection = source.ReadChunk(chunk, decode, static_cast<std::size_t>(end));
-        const bool mesh = HasExportClass(inspection, kSkeletalMesh);
-        const bool registration = HasExportClass(inspection, kCharacterRegistration);
-        const auto hasName = [&](std::string_view name) {
-            return std::search(inspection.begin(), inspection.end(), name.begin(), name.end()) != inspection.end();
-        };
-        if (chunk.length <= 2 * 1024 * 1024 &&
-            (hasName("ModConfiguration") || hasName("SlotToggles") || hasName("ColorMaterials"))) {
-            report.wardrobePackages.push_back(source.ReadChunk(chunk, decode, 2 * 1024 * 1024));
-        }
-        if (!mesh && !registration) {
-            continue;
-        }
-        Require(chunk.length <= maxAsset, "Mod asset exceeds the supported size");
-        auto data = source.ReadChunk(chunk, decode, maxAsset);
-        // Warm scans already read these assets in full. Check rewritten mesh
-        // chunks here without another read of the large texture payloads.
-        if (!beginConversion && mesh && !source.GetBlock(chunk.offset / source.blockSize).method) {
-            source.CheckChunkHash(i, data);
-        }
-        if (registration) {
-            report.characterRegistrations.push_back(std::move(data));
-            continue;
-        }
-        const auto originalSize = data.size();
-        const bool repaired = std::any_of(repairs.begin(), repairs.end(), [&](const RigRepair& repair) {
-            return repair.package == chunk.id && ApplyRigRepair(repair, data);
-        });
-        Bytes converted;
-        const auto result = mesh_compatibility::ConvertPackage(data, converted, target);
-        Require(result != mesh_compatibility::Result::Unsupported, "Unsupported skeletal mesh layout");
-        if (result == mesh_compatibility::Result::Converted || repaired) {
-            if (modified.empty()) {
-                Require(static_cast<bool>(beginConversion), "Cached mesh still needs conversion");
-                report.outputDirectory = beginConversion();
-            }
-            if (result == mesh_compatibility::Result::Unchanged) converted = std::move(data);
-            changes.emplace(chunk.id, static_cast<std::int64_t>(converted.size()) -
-                                      static_cast<std::int64_t>(originalSize));
-            modified.emplace(i, std::move(converted));
-            ++report.convertedMeshes;
-        }
-    }
-    if (!modified.empty()) {
-        Require(headerIndex < source.chunkCount, "Mod container has no package header");
-        auto header = source.ReadChunk(source.GetChunk(headerIndex), decode, maxAsset);
-        UpdatePackageLengths(header, changes);
-        modified.emplace(headerIndex, std::move(header));
-        WriteCopy(source, tocPath, report.outputDirectory, modified);
-    }
+    auto report = ConvertPackages(source, decode, target, rigRecipe, beginConversion, modified, nullptr, phase);
+    if (report.convertedMeshes) WriteCopy(source, tocPath, report.outputDirectory, modified);
     return report;
 }
 

@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+namespace startup { class FreshHash; }
+
 namespace mod_containers {
 
 using Bytes = std::vector<std::uint8_t>;
@@ -47,9 +49,12 @@ Sha256Digest Sha256(const std::filesystem::path& path);
 
 // Apply a version-pinned metadata rewrite. Asset payloads come from the
 // original local stock replacement and are never part of the recipe.
-void PrepareStockFit(const std::filesystem::path& tocPath,
-                     const std::filesystem::path& recipe,
-                     const std::filesystem::path& outputDirectory, Decompress decode);
+// Convert meshes against the rewritten package metadata before writing the
+// single final archive. The input may retain its private .rfutoc extension.
+Report PrepareStockFit(const std::filesystem::path& tocPath,
+                       const std::filesystem::path& recipe,
+                       const std::filesystem::path& outputDirectory, Decompress decode,
+                       std::string_view rigRecipe, const startup::FreshHash& fresh);
 
 // Relocate loose body and weapon replacements for 1.005. Unrelated packs pass through.
 std::vector<StockOutfit> PrepareAutomaticStockFit(const std::filesystem::path& tocPath,

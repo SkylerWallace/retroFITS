@@ -9,9 +9,17 @@
 - [x] Verify that a second source with the same plugin name or container ID logs both paths once. Repeated scans of a single path produce no warnings.
 - [x] Run private candidate 1 once on Steam 1.005 (build 23447986) with existing caches. All 91 mount requests succeeded, including 38 cached mounts. The game registered 279 playable outfit entries. No duplicate warnings or cache rebuilds occurred.
 - [x] Check normal plugins and loose replacements in that session. The candidate included separate preview changes. Cait Sith changed outfits but his Moogle did not. Track that issue separately from pack loading.
-- [ ] Verify the release build on Steam 1.004 and 1.005. Launch twice with a populated shader cache and compare pack logs. Confirm converted outfits load on the second launch.
-- [ ] Check a wrapped pack and a duplicate plugin in game. Confirm the same appearance is selected as before.
-- [ ] Confirm the reported startup crash on an affected installation before claiming a fix for it.
+- [x] Build private candidate 3 without the separate preview changes. Check the ZIP, DLL version, imports under nine filenames, both conversion targets, 189 cached containers, roster, save state, weapon profile fixtures and six portrait tests. Exercise discovery index damage, source rewrites with the same size and write time, and reuse of a decoded archive block.
+- [x] Check early mounting on Steam 1.004 and 1.005 with `D3DCompiler_43.dll`. On repeat launches, discovery hits preceded the native mount calls. Repeat requests reused previously prepared packs. Duplicate plugin and container warnings on 1.004 did not block mounting.
+- [x] Measure process start to outfit registration in isolated copies with populated shader and conversion caches. Compare candidate 3 with commit `6233205`. On Steam 1.005 (build 23447986), three alternating pairs retained 91 accepted pack requests and 279 playable entries. Median repeat time fell from 14.259 s to 9.247 s. Building the index took 13.870 s through registration.
+- [x] On Steam 1.004, two controls and two indexed launches retained 107 playable entries. Median repeat time fell from 10.544 s to 7.147 s. The first index launch took 10.217 s. The game sometimes submitted a second pass of mount requests with either build.
+- [x] Compare candidate 4 with candidate 3 on Steam 1.005. With 279 entries, three fresh-cache pairs reduced median startup through registration from 22.815 s to 18.851 s. Repeat registration took 9.517 s and 9.480 s respectively. All 117 final archive files matched byte for byte. Candidate 4 avoided writing 21 intermediate archives, saving 1.49 GB for this collection.
+- [x] Reproduce the reported stack overflow signature on Steam 1.004 with Shader Injector 2.2.1 and a local D3D12 wrapper. Candidates 3 and 4 both failed during repeated pipeline-library calls. The local wrapper differed from the reporter’s binary. Removing it in a test copy allowed registration to complete. The conflict remains unresolved.
+- [x] Check candidate 5’s temporary lock retry, persistent lock handling and rollback. Pass the full suite, including 62 inventory record checks on in-memory copies, six portrait tests and nine import tests. Verify fresh and repeat startup on Steam 1.005 and on Steam 1.004 with Shader Injector and the system D3D12 runtime. Candidate 5 retained 279 and 107 entries respectively. All 117 and 72 final files matched candidate 3.
+- [x] Recheck Steam 1.004 after a slower launch. Following one warmup, candidate 4 and candidate 5 each ran twice on the same populated cache. Both registered all 107 outfits. Median registration took 10.841 s and 13.133 s respectively. The longer startup occurred with both builds.
+- [ ] Check candidate 5 in gameplay on both versions. Verify the selected appearances for a wrapped pack, a converted outfit and a duplicate plugin. Check generated portraits in FITS, including a newly generated portrait and its variants.
+- [ ] Check game startup under the eight alternate DLL filenames for this candidate on both versions.
+- [ ] Verify a resolution on an affected installation before claiming a fix for the third-party startup crash.
 
 ---
 

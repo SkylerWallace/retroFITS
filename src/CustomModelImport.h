@@ -21,12 +21,13 @@ struct ImportedContainer {
 // Call after Rebirth has initialized, outside of DllMain. This prepares a
 // container for the game loader and leaves the input files untouched.
 // The target must be the running Steam build. Mounting is a separate step.
-ImportedContainer Prepare(const std::filesystem::path& tocPath,
-                          const mod_containers::ConversionOutput& beginConversion,
-                          mesh_compatibility::Target target, std::string_view rigRecipe = {});
-void PrepareStockFitRebirth105(const std::filesystem::path& tocPath,
-                              const std::filesystem::path& recipe,
-                              const std::filesystem::path& outputDirectory);
+mod_containers::Report Inspect(const std::filesystem::path& tocPath,
+                               const mod_containers::ConversionOutput& beginConversion,
+                               mesh_compatibility::Target target, std::string_view rigRecipe = {});
+ImportedContainer ReadCatalog(const std::filesystem::path& tocPath, const mod_containers::Report& report);
+mod_containers::Report PrepareStockFitRebirth105(
+    const std::filesystem::path& tocPath, const std::filesystem::path& recipe,
+    const std::filesystem::path& outputDirectory, std::string_view rigRecipe, const startup::FreshHash& fresh);
 std::vector<mod_containers::StockOutfit> PrepareAutomaticStockFitRebirth105(
     const std::filesystem::path& tocPath, const std::filesystem::path& outputDirectory,
     std::wstring_view plugin, bool& recognized);

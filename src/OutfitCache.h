@@ -45,6 +45,7 @@ public:
     ~Entry();
     const Path toc;
     bool Lookup();
+    bool IsRepairing() const { return repairing; }
     void Invalid(const std::string& reason);
     Path Stage();
     void Publish(const Path& output);
@@ -57,5 +58,15 @@ private:
 custom_model_import::ImportedContainer PrepareInstalledPack(
     const Path& cacheRoot, const Path& toc, const std::wstring& plugin, Trace& trace,
     mesh_compatibility::Target target = mesh_compatibility::Target::Rebirth105);
+
+struct StockRecipe {
+    Path source, diskRecipe, legacyToc;
+    std::string_view bundledRecipe, bundledProfile;
+};
+
+// The optional profile path is returned for bundled replacements only.
+custom_model_import::ImportedContainer PrepareStockPack(
+    const StockRecipe& stock, const std::wstring& plugin, Trace& trace,
+    const startup::FreshHash& fresh, Path* profile = nullptr);
 
 } // namespace outfit_cache
