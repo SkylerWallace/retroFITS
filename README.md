@@ -70,6 +70,8 @@ During the Nibelheim flashback, Cloud's clean **SOLDIER: First Class** uniform i
 
 Choose **FITS → Outfit Appearance** to wear an unlocked outfit or variant while keeping the equipped FIT's stats, Materia, passives and AP. Select the current outfit by name to keep that look through later equipment changes. **Match Equipped Outfit** follows whatever you equip next.
 
+Long names in **FITS** and **Outfit Appearance** end in `...`. Highlight a row with your keyboard or controller for half a second to scroll the full name from right to left. Moving the highlight restores the shortened name.
+
 In **FITS** and **Outfit Appearance**, use **Sort by Name** or **Sort by Rarity** in the bottom button guide. The default outfit stays first. Rarity order runs from Common to Legendary, then unrated outfits, with names in alphabetical order within each group. Your choice is saved in `retroFITS.ini`.
 
 Highlight an outfit or variant group and use **Favorite** to pin it just below the default outfit. Starred outfits follow the selected sort order. Use **Unfavorite** to unpin one. Favorites are shared between both lists and saved across sessions.

@@ -1,5 +1,11 @@
 # retroFITS 1.2.0 release checks
 
+## Outfit lists
+
+- [ ] On Steam 1.004 and 1.005, compare short, exact-fit and long names in FITS, Outfit Appearance and variant lists. Check a favorite, a localized name and an imported name longer than 63 characters. Verify normal text size and three literal periods on overflowing names.
+- [ ] Highlight a long name with the keyboard and controller. After half a second, only the highlighted name should scroll. Check both ends of the scroll, move the highlight and verify the previous name resets immediately. Mouse hover alone should have no effect.
+- [ ] Sort, favorite, scroll through recycled rows and change characters while a name scrolls. Check clipping at different resolutions and verify stock equipment labels after closing FITS.
+
 ## Changing rooms
 
 - [ ] Compare a high-resolution Dresscode texture and a sprite portrait with FITS Info. Scroll away and back, reorder the grid, switch characters and exit. Check shared textures and single-level PNGs.
@@ -10,6 +16,8 @@
 
 ## Build and compatibility
 
+- [x] Verified private candidate 4's version, ZIP contents and checksums. Roster checks covered rapid highlight changes, losing focus and restarting the ticker. All nine import names, save-state checks and six portrait tests passed.
+- [x] Verified private candidate 3's DLL version, ZIP contents and checksums. All nine import names, roster checks including name fitting and hover timing, save-state checks and six portrait tests passed.
 - [x] Verified private candidate 2's version, ZIP contents and all nine import names. Roster checks covered shared portrait textures, tile reuse, scrolling and reordering. Save-state checks and six portrait tests passed.
 - [x] Built private candidate 1 from the staged 1.2.0 files without the separate Cait Sith preview edits. Verified the DLL version and all three ZIP entries. All nine import names, cache, roster, save state, weapon fixtures and six portrait tests passed. Weapon inventory checks used fixtures only.
 - [x] Verified a unique changing-room input handler and callback slot and the native button guide lookup in both Steam executables by static inspection.

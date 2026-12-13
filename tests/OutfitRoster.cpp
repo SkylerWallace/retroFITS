@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "../src/ChangingRoom.h"
 #include "../src/OutfitEffects.h"
+#include "../src/OutfitTicker.h"
 #include "../src/PlayerRoster.h"
 #include <cassert>
 #include <cstring>
@@ -304,8 +305,71 @@ static void CheckChangingRoom() {
     assert(seen == 32);
 }
 
+void CheckOutfitTicker() {
+    using namespace outfit_ticker;
+    const auto width = [](const std::wstring& value) {
+        float total = 0;
+        for (const auto ch : value) total += ch == L'W' ? 3.f : 1.f;
+        return total;
+    };
+    const auto fit = [&](const std::wstring& name, float available) {
+        return Shorten(name, width(name), available, width);
+    };
+    assert(fit(L"", 6).empty());
+    assert(fit(L"WW", 6) == L"WW");
+    assert(fit(L"iiiiii", 6) == L"iiiiii");
+    assert(fit(L"WWiiii", 6) == L"W...");
+    assert(fit(L"Red Velvet Tifa", 7) == L"Red...");
+    assert(fit(L"\u2605 Red Velvet Tifa", 8) == L"\u2605 Red...");
+    assert(fit(L"AB\U0001F451 Velvet Tifa", 6) == L"AB...");
+    assert(fit(L"ABe\u0301 Velvet Tifa", 6) == L"AB...");
+    assert(fit(L"ABe\u0301 Velvet Tifa", 7) == L"ABe\u0301...");
+    const std::wstring huge = std::wstring(256, L'W') + L" (Midnight)";
+    int probes = 0;
+    assert(Shorten(huge, width(huge), 33, [&](const auto& name) {
+        ++probes;
+        return width(name);
+    }) == std::wstring(10, L'W') + L"...");
+    assert(probes <= 11 && huge.substr(256) == L" (Midnight)");
+
+    Motion scroll;
+    assert(!scroll.Offset(true, 0, 0));
+    assert(!scroll.Offset(false, 150, 10));
+    assert(!scroll.Offset(true, 150, 500));
+    assert(!scroll.Offset(true, 150, 999));
+    assert(scroll.Offset(true, 150, 1000) == 0);
+    assert(scroll.Offset(true, 150, 2000) == 75);
+    assert(scroll.Offset(true, 150, 3000) == 150);
+    assert(scroll.Offset(true, 150, 4199) == 150);
+    assert(scroll.Offset(true, 150, 4200) == 0);
+    assert(!scroll.Offset(false, 150, 4800));
+    assert(!scroll.Offset(true, 150, 4900));
+    assert(scroll.Offset(true, 150, 5400) == 0);
+    assert(!scroll.Offset(true, 0, 5500));
+    assert(!scroll.Offset(true, 150, 5600));
+
+    // Only the highlighted row advances. Moving back starts a fresh delay,
+    // even if the former row was already scrolling.
+    Motion first, second;
+    const auto navigate = [&](int selected, std::uint64_t now) {
+        const auto a = first.Offset(selected == 0, 150, now);
+        const auto b = second.Offset(selected == 1, 150, now);
+        assert(!(a && b));
+        return a ? a : b;
+    };
+    assert(!navigate(0, 0));
+    assert(!navigate(1, 100));
+    assert(!navigate(1, 599));
+    assert(navigate(1, 1600) == 75);
+    assert(!navigate(0, 1601));
+    assert(navigate(0, 2101) == 0);
+    assert(!navigate(-1, 2200));
+    assert(!navigate(0, 3000));
+}
+
 int main() {
     namespace fs = std::filesystem;
+    CheckOutfitTicker();
     CheckChangingRoom();
     CheckBoothPortraits();
     CheckMenuOrder();

@@ -1,5 +1,9 @@
 # retroFITS 1.2.0
 
+## Outfit lists
+
+Names that exceed the width of a **FITS** or **Outfit Appearance** row now end in `...`. Highlight a row with your keyboard or controller for half a second to scroll the full name from right to left. Moving the highlight immediately restores the shortened name.
+
 ## Changing rooms
 
 Confirm a portrait in an ordinary changing room to choose a variant, equip a FIT or change just your appearance. **Use as Appearance** keeps your equipped FIT's stats, Materia, passives and AP. **Match Equipped Outfit** clears the override.

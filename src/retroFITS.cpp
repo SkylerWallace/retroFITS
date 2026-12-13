@@ -14,6 +14,7 @@
 #include "Startup.h"
 #include <unordered_set>
 #include "OutfitAppearance.h"
+#include "OutfitTicker.h"
 #include "ChangingRoom.h"
 #include "PlayerRoster.h"
 #include "MateriaCatalog.h"
@@ -5120,8 +5121,21 @@ struct PortraitStreaming {
     void Request(void* artwork);
 };
 
+struct PickerName {
+    std::uint64_t row{}, label{};
+    int index{};
+    std::wstring full;
+    float available{}, width{};
+    outfit_ticker::Motion motion;
+    std::uint64_t clip{}, moving{};
+    float opacity{};
+
+    void Stop();
+};
+
 struct OutfitList : FitInfoScroll {
     PickerHighlight highlight;
+    std::vector<PickerName> names;
     std::uint64_t footer{};
     int footerTextOffset{};
     std::wstring originalHints;
@@ -6947,9 +6961,12 @@ std::wstring FormatCustomLabel(const dresscode_catalog::Outfit& outfit) {
             text += " (" + qualifier + ")";
         }
     }
-    wchar_t output[128]{};
-    const int length = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, output, ARRAYSIZE(output));
-    return length ? std::wstring(output) : L"Custom Outfit";
+    const auto count = static_cast<int>(text.size());
+    const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), count, nullptr, 0);
+    if (!length) return L"Custom Outfit";
+    std::wstring output(length, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), count, output.data(), length);
+    return output;
 }
 
 std::wstring CustomLabel(const dresscode_catalog::Outfit& outfit) {
@@ -7827,9 +7844,12 @@ void UpdateOutfitListModifierPrompt(void* window);
 void UpdateOutfitHints();
 void TickOutfitInfoScroll(FitInfoScroll& info);
 void DeletePanelChild(void* widget);
+void TickPickerNames(void* window);
+void ClearPickerNames();
 
 void KeepOutfitPanelVisible() {
     auto* window = ResolveResolveWeakObject()(&outfitList.window);
+    if (!outfitList.names.empty()) TickPickerNames(window);
     if (!window) outfitList.streaming.Release();
     if (window && outfitList.highlighted >= 0) {
         TickOutfitInfoScroll(outfitList);
@@ -7961,10 +7981,11 @@ void SetOutfitListOptions(void* window, OutfitDialog options) {
     for (auto& group : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates)) {
         const auto index = group.variants.front();
         OutfitChoice choice{0, 0, index + 1, {}};
-        lstrcpynW(choice.label, CustomLabel(importedOutfits[index]).c_str(), ARRAYSIZE(choice.label));
+        const auto name = CustomLabel(importedOutfits[index]);
+        lstrcpynW(choice.label, name.c_str(), ARRAYSIZE(choice.label));
         // Modular outfits need a submenu even when only one base is available.
         if (group.family.empty() && (modular_outfit::IsChoice(choice) || modular_outfit::CanDiscover(choice)) &&
-            modular_outfit::Available()) group.family = choice.label;
+            modular_outfit::Available()) group.family = name;
         rows.push_back({choice, std::move(group)});
     }
     SortOutfitRows(rows, [title = Field<void*>(window, 0x520)](const Row& row) {
@@ -8070,6 +8091,7 @@ void RefreshOutfitList(void* window, void* list, int selected = -1) {
     const int setting = outfitList.modularChoiceRow;
     const int rows = setting >= 0 ? modular_outfit::ChoiceCount(setting) : count + settingsCount;
     outfitList.refreshing = true;
+    ClearPickerNames();
     outfitList.highlight.Clear();
     ResolveNamedCall<void(*)(void*, int), kNamedSetItemCount>()(list, rows);
     ResolveNamedCall<void(*)(void*), kNamedRefreshItems>()(list);
@@ -8128,7 +8150,7 @@ std::wstring_view FooterText(void* label, int offset) {
     return {text.data, static_cast<std::size_t>(text.count - 1)};
 }
 
-void SetFooterText(void* label, const std::wstring& text) {
+void SetLabelText(void* label, const std::wstring& text) {
     const auto size = static_cast<int>(text.size() + 1);
     SetText(label, {text.c_str(), size, size});
 }
@@ -8175,7 +8197,7 @@ void UpdateOutfitHints() {
     hints.append(outfitList.originalHints, outfitList.originalHints.find(L"<button=L2>"));
     if (hints == current) return;
     outfitList.displayedHints = std::move(hints);
-    SetFooterText(label, outfitList.displayedHints);
+    SetLabelText(label, outfitList.displayedHints);
 }
 
 void SwitchOutfitListMode(void* window, bool appearance) {
@@ -8224,11 +8246,12 @@ void CloseOutfitList(void* window) {
     }
 
     outfitList.streaming.Release();
+    ClearPickerNames();
     outfitList.highlight.Clear();
     if (auto* label = outfitList.footer ? TrackedWeakObject(outfitList.footer) : nullptr) {
         if (!outfitList.originalHints.empty() &&
             FooterText(label, outfitList.footerTextOffset) == outfitList.displayedHints)
-            SetFooterText(label, outfitList.originalHints);
+            SetLabelText(label, outfitList.originalHints);
     }
     modular_outfit::CancelChoice();
     modular_outfit::EndPreview();
@@ -8688,6 +8711,35 @@ bool PressRow(void* window, int index) {
 
 }
 
+// The saved choice has a fixed-size label. Resolve the original catalog
+// name for display so the ticker can reach the end of long variant names.
+std::wstring PickerChoiceName(const OutfitChoice& choice, void* label) {
+    if (choice.custom && choice.custom <= importedOutfits.size() &&
+        lstrlenW(choice.label) == ARRAYSIZE(choice.label) - 1) {
+        return CustomLabel(importedOutfits[choice.custom - 1]);
+    }
+    return ResolveGameText(choice.label, label);
+}
+
+void BindPickerName(void* row, int index, void* label, std::wstring text) {
+    if (!label) return;
+    auto& names = outfitList.names;
+    auto it = std::find_if(names.begin(), names.end(), [row](auto& item) {
+        return TrackedWeakObject(item.row) == row;
+    });
+    if (it == names.end()) {
+        it = names.emplace(names.end());
+    } else {
+        it->Stop();
+        *it = {};
+    }
+    SetTrackedWeakObject(it->row, row);
+    SetTrackedWeakObject(it->label, label);
+    it->index = index;
+    it->full = std::move(text);
+    SetLabelText(label, it->full);
+}
+
 void SetupEquipmentPickerRow(void* window, void* row, int index) {
     if (weapon_appearance::SetupRow(window, row, index)) return;
     if (!IsOutfitList(window)) {
@@ -8710,7 +8762,7 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
             : modular_outfit::MenuOptions()[setting].label + L": " +
                 modular_outfit::ValueLabel(setting, modular_outfit::MenuValue(setting)) +
                 (modular_outfit::MenuOptions()[setting].materials.empty() ? L"" : L"  \u203A");
-        SetText(label, {text.c_str(), static_cast<int>(text.size() + 1), static_cast<int>(text.size() + 1)});
+        BindPickerName(row, index, label, text);
         if (setting >= 0) {
             SetPickerItemIcon(outfitList.visibility, icon, kSettingsIconLayer, kSettingsIcon);
         } else {
@@ -8719,19 +8771,18 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
     } else if (!outfitList.appearance && !outfitList.options.choices[index].Selected()) {
         const auto& look = wardrobe.looks[outfitList.options.player];
         std::wstring text = std::wstring(kOutfitAppearance) + L"  \u203A  ";
-        text += look.Selected() ? ResolveGameText(look.custom ? look.label : EquippedOutfitText(look).data, label) : kMatchOutfit;
-        const auto length = static_cast<int>(text.size()+1);
-        SetText(label, {text.c_str(), length, length});
+        if (!look.Selected()) text += kMatchOutfit;
+        else if (look.custom) text += PickerChoiceName(look, label);
+        else text += ResolveGameText(EquippedOutfitText(look).data, label);
+        BindPickerName(row, index, label, std::move(text));
         SetPickerItemIcon(outfitList.visibility, icon, kSettingsIconLayer, kSettingsIcon);
     } else {
-        const auto name = PickerOutfitText(index);
-        if (outfitList.openFamily < 0 && OutfitFavorite(FavoriteKey(outfitList.options.choices[index]))) {
-            const auto text = L"\u2605 " + ResolveGameText(name.data, label);
-            const auto length = static_cast<int>(text.size() + 1);
-            SetText(label, {text.c_str(), length, length});
-        } else {
-            SetText(label, name);
-        }
+        const auto& choice = outfitList.options.choices[index];
+        const auto* family = PickerFamily(index);
+        auto text = family ? ResolveGameText(family->family.c_str(), label) : PickerChoiceName(choice, label);
+        if (text.empty()) text = PickerOutfitText(index).data;
+        else if (outfitList.openFamily < 0 && OutfitFavorite(FavoriteKey(choice))) text.insert(0, L"\u2605 ");
+        BindPickerName(row, index, label, std::move(text));
         SetCostumeIcon(icon);
         SetOutfitVisibility(icon ? FindWidget(icon, kSettingsIconLayer) : nullptr, kCollapsed);
     }
@@ -9195,6 +9246,16 @@ void SetShopBillboardPath(void* billboard, std::uint64_t asset) {
     ResolveNamedCall<void(*)(void*, const SoftObjectPath*, bool, bool), kNamedSetBillboardSoftImage>()(billboard, &image, true, true);
 }
 
+// FSlateColor with explicitly specified RGBA and no linked color.
+struct SlateColor {
+    float rgba[4];
+    std::uint8_t colorRule;
+    std::byte padding[7];
+    std::uintptr_t linkedColor[2];
+};
+static_assert(sizeof(SlateColor) == 40);
+constexpr SlateColor kSlateWhite{{1.0f, 1.0f, 1.0f, 1.0f}, 0, {}, {}};
+
 // Use the billboard's existing brush and Slate invalidation routines.
 bool SetBillboardTexture(void* billboard, void* asset, Size dimensions, bool useWhiteTint = false) {
     if (!asset) {
@@ -9218,15 +9279,7 @@ bool SetBillboardTexture(void* billboard, void* asset, Size dimensions, bool use
     } else {
         std::memcpy(brush + 0x08, widget + 0x120, sizeof(dimensions));
     }
-    // FSlateColor with explicitly specified RGBA and no linked color.
-    struct SlateColor {
-        float rgba[4];
-        std::uint8_t colorRule;
-        std::byte padding[7];
-        std::uintptr_t linkedColor[2];
-    };
-    constexpr SlateColor white{{1.0f, 1.0f, 1.0f, 1.0f}, 0, {}, {}};
-    const void* tint = useWhiteTint ? static_cast<const void*>(&white) : widget + 0x128;
+    const void* tint = useWhiteTint ? static_cast<const void*>(&kSlateWhite) : widget + 0x128;
     ResolveNamedCall<void(*)(void*, const void*), kNamedSetSlateBrushTint>()(brush + 0x20, tint);
     if (auto* slate = Field<void*>(billboard, 0x188)) {
         const auto refresh = Field<std::uint8_t>(billboard, 0x1FC)
@@ -9375,6 +9428,232 @@ void* CreateEquipmentWidget(void* window, void* model) {
     }
     return world ? ResolveNamedCall<void*(*)(void*, void*, std::uint64_t), kNamedCreateWidgetInWorld>()(
         world, Field<void*>(model, 0x10), 0) : nullptr;
+}
+
+// UE4.26 FGeometry. Tick-space render transforms include the desktop origin,
+// menu scale and row movement. The equipment list and titles are axis aligned.
+struct PickerGeometry {
+    Size size;
+    float layoutScale;
+    Size absolute, position;
+    float scaleX, skewX, skewY, scaleY;
+    float x, y;
+    std::uint32_t flags;
+
+    bool Ready() const {
+        return size.width > 0 && size.height > 0 && scaleX > 0 && scaleY > 0;
+    }
+};
+static_assert(sizeof(PickerGeometry) == 56);
+
+struct PickerLayout {
+    void* geometry;
+    void* prepass;
+    void* desired;
+    void* clipping;
+    void* setPivot;
+    void* translate;
+    void* setShrink;
+    void* setWrap;
+    void* setMinimum;
+    void* setColor;
+    void* setBottomColor;
+    int shrink, wrap, minimum;
+
+    explicit PickerLayout(void* label)
+        : geometry(modular_outfit::FindNativeFunction(label, "GetTickSpaceGeometry", sizeof(PickerGeometry))),
+          prepass(modular_outfit::FindNativeFunction(label, "ForceLayoutPrepass", 0)),
+          desired(modular_outfit::FindNativeFunction(label, "GetDesiredSize", sizeof(Size))),
+          clipping(modular_outfit::FindNativeFunction(label, "SetClipping", 1)),
+          setPivot(modular_outfit::FindNativeFunction(label, "SetRenderTransformPivot", sizeof(Size))),
+          translate(modular_outfit::FindNativeFunction(label, "SetRenderTranslation", sizeof(Size))),
+          setShrink(modular_outfit::FindNativeFunction(label, "SetAutoShrinkText", 1)),
+          setWrap(modular_outfit::FindNativeFunction(label, "SetAutoWrapText", 1)),
+          setMinimum(modular_outfit::FindNativeFunction(label, "SetMinDesiredWidth", sizeof(float))),
+          setColor(modular_outfit::FindNativeFunction(label, "SetColorAndOpacity", sizeof(SlateColor))),
+          setBottomColor(modular_outfit::FindNativeFunction(label, "SetBottomColorAndOpacity", sizeof(SlateColor))) {
+        auto* type = Field<void*>(label, 0x10);
+        shrink = unreal::Offset(unreal::Property(type, "AutoShrinkText", true), 1);
+        wrap = unreal::Offset(unreal::Property(type, "AutoWrapText", true), 1);
+        minimum = unreal::Offset(unreal::Property(type, "MinDesiredWidth", true), sizeof(float));
+    }
+
+    bool Ready() const {
+        return geometry && prepass && desired && clipping && setPivot && translate && setShrink && setWrap && setMinimum &&
+               shrink >= 0 && wrap >= 0 && minimum >= 0;
+    }
+
+    PickerGeometry Bounds(void* widget) const {
+        PickerGeometry result{};
+        modular_outfit::ProcessEvent(widget, geometry, &result);
+        return result;
+    }
+
+    void SetLimits(void* label, std::uint8_t autoShrink, std::uint8_t autoWrap, float minWidth) const {
+        if (Field<std::uint8_t>(label, shrink) != autoShrink)
+            modular_outfit::ProcessEvent(label, setShrink, &autoShrink);
+        if (Field<std::uint8_t>(label, wrap) != autoWrap)
+            modular_outfit::ProcessEvent(label, setWrap, &autoWrap);
+        if (Field<float>(label, minimum) != minWidth)
+            modular_outfit::ProcessEvent(label, setMinimum, &minWidth);
+    }
+
+    void Fit(PickerName& name, void* label, float available) const {
+        // EndTextBlock clamps its desired size when AutoShrinkText is on.
+        // Restore all three settings before the cell can be painted or reused.
+        const auto autoShrink = Field<std::uint8_t>(label, shrink);
+        const auto autoWrap = Field<std::uint8_t>(label, wrap);
+        const auto minWidth = Field<float>(label, minimum);
+        SetLimits(label, 0, 0, 0);
+        const auto measure = [&](const std::wstring& text) {
+            SetLabelText(label, text);
+            modular_outfit::ProcessEvent(label, prepass, nullptr);
+            Size result{};
+            modular_outfit::ProcessEvent(label, desired, &result);
+            return result.width;
+        };
+        name.width = measure(name.full);
+        const auto idle = outfit_ticker::Shorten(name.full, name.width, available, measure);
+        SetLimits(label, autoShrink, autoWrap, minWidth);
+        SetLabelText(label, idle);
+        name.available = name.width > 0 ? available : 0;
+    }
+};
+
+void PickerName::Stop() {
+    motion = {};
+    if (!clip) return;
+    if (auto* text = TrackedWeakObject(label))
+        ResolveNamedCall<void(*)(void*, float), kNamedSetRenderOpacity>()(text, opacity);
+    if (auto* panel = TrackedWeakObject(clip)) DeletePanelChild(panel);
+    clip = moving = 0;
+}
+
+void ClearPickerNames() {
+    for (auto& name : outfitList.names) name.Stop();
+    outfitList.names.clear();
+}
+
+// Keep the original title in place for layout. Only the full-width copy
+// moves, inside a non-interactive clip on the same cell.
+bool StartPickerTicker(void* window, PickerName& name, void* label, const PickerGeometry& box,
+                       const PickerLayout& layout) {
+    auto* row = TrackedWeakObject(name.row);
+    void* canvas = nullptr;
+    auto* widget = label;
+    for (int depth = 0; widget && depth < 8; ++depth) {
+        auto* slot = Field<void*>(widget, 0x28);
+        widget = slot ? Field<void*>(slot, 0x28) : nullptr;
+        if (IsCanvasSlot(slot)) {
+            canvas = widget;
+            break;
+        }
+    }
+    if (!canvas || !row) return false;
+    const auto parent = layout.Bounds(canvas);
+    if (!parent.Ready()) return false;
+    auto* copy = CreateEquipmentWidget(window, row);
+    auto* title = copy ? FindWidget(copy, "Txt_Title") : nullptr;
+    if (!title) return false;
+    auto* clip = ResolveNamedCall<void*(*)(void*, void*, std::uint64_t, unsigned), kNamedCreateWidgetObject>()(
+        canvas, Field<void*>(canvas, 0x10), 0, 0x01000000);
+    if (!clip) return false;
+    // New CanvasPanel slots default to top-left anchors and zero alignment.
+    const auto attach = [](void* panel, void* child, CanvasOffsets bounds) {
+        auto* slot = AddPanelChild(panel, child);
+        if (!IsCanvasSlot(slot)) {
+            if (slot) DeletePanelChild(child);
+            return false;
+        }
+        ResolveNamedCall<void(*)(void*, const CanvasOffsets*), kNamedSetCanvasOffsets>()(slot, &bounds);
+        return true;
+    };
+    if (!attach(canvas, clip, {(box.x - parent.x) / parent.scaleX, (box.y - parent.y) / parent.scaleY,
+                               name.available, box.size.height})) return false;
+    Size origin{};
+    modular_outfit::ProcessEvent(clip, layout.setPivot, &origin);
+    SetWidgetScale(clip, {box.scaleY / parent.scaleX, box.scaleY / parent.scaleY});
+    std::uint8_t clipToBounds = 1;
+    modular_outfit::ProcessEvent(clip, layout.clipping, &clipToBounds);
+    SetVisibility(clip, kHitTestInvisible);
+    DeletePanelChild(title);
+    if (!attach(clip, title, {0, 0, name.width + 1, box.size.height})) {
+        DeletePanelChild(clip);
+        return false;
+    }
+    layout.SetLimits(title, 0, 0, 0);
+    SetWidgetScale(title, {1, 1});
+    SetLabelText(title, name.full);
+    // The detached title misses the row's selection animation. Match the
+    // white highlight on both ends of the text gradient, only on this copy.
+    auto white = kSlateWhite;
+    modular_outfit::ProcessEvent(title, layout.setColor, &white);
+    if (layout.setBottomColor) modular_outfit::ProcessEvent(title, layout.setBottomColor, &white);
+    SetVisibility(title, kHitTestInvisible);
+    SetTrackedWeakObject(name.clip, clip);
+    SetTrackedWeakObject(name.moving, title);
+    name.opacity = Field<float>(label, 0xC4);
+    ResolveNamedCall<void(*)(void*, float), kNamedSetRenderOpacity>()(label, 0.0f);
+    return true;
+}
+
+void TickPickerNames(void* window) {
+    if (!window) {
+        ClearPickerNames();
+        return;
+    }
+    auto* list = EquipmentPickerList(window);
+    if (!list || Field<std::uint8_t>(window, 0x590) != 0x23 || outfitList.refreshing) {
+        for (auto& name : outfitList.names) name.Stop();
+        return;
+    }
+    if (!modular_outfit::Available()) return;
+    DWORD process{};
+    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    // Follow the same native selection as the blue highlight, including
+    // settings and palette rows that leave the FITS Info selection unchanged.
+    const int selected = process == GetCurrentProcessId() ? outfitList.highlight.selected : -1;
+    const auto now = GetTickCount64();
+    for (auto& name : outfitList.names) {
+        auto* label = TrackedWeakObject(name.label);
+        if (!label) {
+            name.Stop();
+            continue;
+        }
+        static const PickerLayout layout(label);
+        if (!layout.Ready()) return;
+        const auto box = layout.Bounds(label);
+        if (!box.Ready()) {
+            name.Stop();
+            continue;
+        }
+        float available = box.size.width * box.scaleX / box.scaleY;
+        const float limit = Field<float>(label, layout.minimum);
+        if (Field<std::uint8_t>(label, layout.shrink) && limit > 0)
+            available = std::min(available, limit);
+        if (std::abs(name.available - available) > 0.5f) {
+            name.Stop();
+            layout.Fit(name, label, available);
+        }
+        if (name.width <= name.available) continue;
+        // A recycled cell can retain its old index until the next setup callback.
+        auto* row = name.index == selected ? TrackedWeakObject(name.row) : nullptr;
+        const bool highlighted = row && layout.setColor &&
+            row == ResolveNamedCall<void*(*)(void*, int), kNamedGetListRow>()(list, selected);
+        const auto offset = name.motion.Offset(highlighted, name.width - name.available, now);
+        if (!offset) {
+            if (name.clip) name.Stop();
+            continue;
+        }
+        if (!name.clip && !StartPickerTicker(window, name, label, box, layout)) {
+            name.Stop();
+            continue;
+        }
+        if (auto* title = TrackedWeakObject(name.moving)) {
+            Size translation{-*offset, 0};
+            modular_outfit::ProcessEvent(title, layout.translate, &translation);
+        } else name.Stop();
+    }
 }
 
 void UpdateOutfitOrbit(void* window) {
@@ -10357,6 +10636,7 @@ bool OpenOutfitList(void* window, const OutfitDialog& options) {
     }
 
     outfitList.streaming.Release();
+    ClearPickerNames();
     outfitList = {};
     SetOutfitListOptions(window, options);
     EnterOutfitList(window);
@@ -10695,7 +10975,7 @@ void UpdateBoothGuide(void* menu) {
     if (!row) {
         if (label && !room.displayedGuide.empty() &&
             FooterText(label, room.guideTextOffset) == room.displayedGuide)
-            SetFooterText(label, room.originalGuide);
+            SetLabelText(label, room.originalGuide);
         room.guideIndex = -1;
         room.displayedGuide.clear();
         return;
@@ -10718,7 +10998,7 @@ void UpdateBoothGuide(void* menu) {
     if (stock.empty()) return;
     room.guideIndex = index;
     room.displayedGuide = OutfitShortcutHints(row->choice) + stock;
-    if (room.displayedGuide != current) SetFooterText(label, room.displayedGuide);
+    if (room.displayedGuide != current) SetLabelText(label, room.displayedGuide);
 }
 
 std::uint64_t NativeChangingRoomSpec(void* menu, std::uint64_t item) {
