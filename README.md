@@ -101,7 +101,16 @@ On both Steam versions, retroFITS generates missing portraits for supported outf
 
 Some FITS unlock through chests, shops, or quests. Outfit mods without acquisition requirements are available immediately. The LOVELESS outfits unlock after the play. retroFITS includes portraits for Cloud, Barret, Tifa, Aerith and Yuffie. Red XIII and Cait Sith use their in-game artwork.
 
-Unlocked, equippable modded outfits also appear in vanilla changing rooms with **FITS Info**. During the Costa del Sol story, outfits configured for Beachwear can participate in the game's matching-outfit affinity check.
+### Changing rooms
+
+Confirm a portrait in the changing room to open its actions. For a group, choose a variant first. The grid includes unlocked appearance-only outfits alongside equippable FITS.
+
+- **Equip FIT** changes the equipped outfit and its effects. **Use as Appearance** changes the look while keeping the equipped FIT's stats, Materia, passives and AP. **Match Equipped Outfit** clears the override. A pinned appearance stays in place when you change equipment.
+- **Customize** opens supported visibility and material settings. Confirm a part to show or hide it, or choose a color from its palette.
+- The bottom-right guide shows the same shortcuts as the main menu. Sort with **R / Y / Triangle** and toggle favorites with **X / RB / R1**. A gold star appears at the top right of a favorite portrait. These preferences are shared across both menus.
+- **Enable Modifiers** and **Disable Modifiers** affect the selected character.
+
+During the Costa del Sol story, the booth keeps the game's Beachwear restrictions. Only equippable modded outfits with a matching Beachwear group join the stock choices for the affinity check. Appearance overrides are unavailable during this sequence.
 
 <img src="docs/screenshots/beachwear-exchange.png" alt="Beachwear Exchange in Costa del Sol" width="560">
 

@@ -11,7 +11,7 @@ retroFITS applies the bundled profile first, then the matching file in
 
 ## Appearance or equipment
 
-Modded outfits appear in **FITS → Outfit Appearance** by default. Set `"equippable": true` on an outfit entry beside `match` or `registration` to include it in the FITS equipment list and changing rooms. Set the flag on each variant you want available as equipment. The appearance menu keeps all unlocked, visible variants. Vanilla outfits are unchanged.
+Modded outfits appear in **FITS → Outfit Appearance** and ordinary changing rooms by default. Set `"equippable": true` beside `match` or `registration` to include the outfit in the FITS equipment list and enable **Equip FIT** in changing rooms. Set the flag on each variant you want available as equipment. The appearance menu keeps all unlocked, visible variants. Vanilla outfits are unchanged.
 
 An omitted flag inherits the previous layer, or defaults to false. An external profile can set `false` to disable the author's opt-in. Portraits, stats and acquisition rules alone leave a mod cosmetic. Existing unlocks still apply. When a previously equipped mod becomes cosmetic, its appearance is retained if available and there is no separate override. The current equipment supplies all gameplay effects.
 
@@ -482,10 +482,11 @@ upgrades to live effects is pending.
 
 ## Changing rooms and Beachwear
 
-Unlocked, visible modded outfits with `"equippable": true` appear in the vanilla
-changing room. Highlight a modded outfit to see its name and FITS Info.
-The Beachwear list during the Costa del Sol story shows modded outfits
-with a matching group for Cloud, Tifa, or Aerith.
+Ordinary changing rooms show unlocked, visible outfits. Confirm a portrait
+to choose a variant, use it as an appearance, or customize its modular parts.
+Only variants with `"equippable": true` can be equipped as FITS.
+During the Costa del Sol story the Beachwear list requires both
+`"equippable": true` and a matching group for Cloud, Tifa, or Aerith.
 
 Set `"beachwear": 1` or `"beachwear": 2` on a `match` or
 `registration` entry to give the outfit a Costa del Sol matching group.

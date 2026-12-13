@@ -96,6 +96,7 @@ struct FunctionSlot {
 };
 
 constexpr FunctionSlot kSlots105[] = {
+    {Binding::changingRoomKeyDownSlot, Binding::changingRoomKeyDown, nullptr},
     {Binding::equipmentKeyDownSlot, Binding::equipmentKeyDown, nullptr},
     {Binding::shopSetQuantitySlot, Binding::setShopPurchaseQuantity, nullptr},
     {Binding::shopCheckAffordabilitySlot, Binding::shopCheckAffordability, nullptr},

@@ -1,4 +1,15 @@
-# retroFITS 1.1.1
+# retroFITS 1.2.0
+
+## Changing rooms
+
+Confirm a portrait in an ordinary changing room to choose a variant, equip a FIT or change just your appearance. **Use as Appearance** keeps your equipped FIT's stats, Materia, passives and AP. **Match Equipped Outfit** clears the override.
+
+- Open **Customize** to toggle parts or choose colors and materials on supported outfits. You can also enable or disable modifiers for the selected character.
+- Changing rooms now request full texture detail for nearby outfit portraits, including Dresscode artwork that could appear blurry in the booth.
+- Use the bottom-right shortcuts to sort by name or rarity (**R / Y / Triangle**) and toggle favorites (**X / RB / R1**). A star marks favorite portraits. Changing rooms share these preferences with the main menu.
+- The Costa del Sol story booth keeps its Beachwear requirements and matching groups.
+
+## Cache and startup
 
 - Rebirth 1.005 now builds new stock recipe packs and converts their meshes in one pass. Existing working caches stay usable. On systems with four or more logical processors, up to two workers check large chunks while the archive is written.
 - On NTFS, 1.005 upgrades can reclaim space by moving eligible finished stock conversions into the new cache format. Both game versions remove unchanged tracked copies after a replacement is ready or the source is missing for two consecutive startups. Profiles and portraits stay in place. The startup log reports the bytes reclaimed.
@@ -14,7 +25,7 @@
 
 Close Rebirth and replace your existing retroFITS DLL using the same filename. For a new install, place `D3DCompiler_43.dll` beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Keep only one copy of retroFITS. You can leave the cache and profiles in place.
 
-[Installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.1.1/docs/Install.txt) · [Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.1.1/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.1.1/MeshCompatibility.LICENSE)
+[Installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/Install.txt) · [Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/MeshCompatibility.LICENSE)
 
 ---
 
@@ -49,10 +60,10 @@ While exploring as Zack, press **Menu** and select **Materia & Equipment**. If M
 
 Close Rebirth. Download **D3DCompiler_43.dll** below and place it in `End\Binaries\Win64` beside `ff7rebirth_.exe`. To update, replace your existing retroFITS DLL and keep your packs and saves.
 
-**If another mod uses that filename**, leave it in place. Rename the downloaded retroFITS DLL to `d3d9.dll` if available, or choose an unused name from the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/Install.txt). Keep only one copy of retroFITS.
+**If another mod uses that filename**, leave it in place. Rename the downloaded retroFITS DLL to `d3d9.dll` if available, or choose an unused name from the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/Install.txt). Keep only one copy of retroFITS.
 
 Tested on Steam for Windows 1.004 and 1.005 (build 23447986). Epic 1.005 and Steam Deck are unverified for this release. Outfit and weapon packs are separate downloads.
 
-[Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.1.0/MeshCompatibility.LICENSE)
+[Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/MeshCompatibility.LICENSE)
 
 DLL SHA-256 `994FFD07BA49059B1D39035673B5FFCA2D46687093F4E9CC9F18CD769A97CD63`

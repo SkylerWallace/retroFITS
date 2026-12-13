@@ -1,6 +1,25 @@
-# retroFITS 1.1.1 release checks
+# retroFITS 1.2.0 release checks
 
-## Cache and startup
+## Changing rooms
+
+- [ ] Compare a high-resolution Dresscode texture and a sprite portrait with FITS Info. Scroll away and back, reorder the grid, switch characters and exit. Check shared textures and single-level PNGs.
+- [ ] On Steam 1.004 and 1.005, confirm an appearance-only outfit, change the equipped FIT, save and reload, then choose Match Equipped Outfit. Verify stats, Materia and AP stay with the equipped FIT.
+- [ ] Check mixed variant groups, helmet choices, modular toggles, multi-page palettes, Cancel and character changes. Confirm that modifier settings apply only to the selected character.
+- [ ] Verify the bottom-right guide on keyboard, Xbox and PlayStation inputs. Sort and toggle favorites, including a portrait that stays in place. Check star placement, scrolling, focus, equipped markers and persistence in the main menu.
+- [ ] Verify Costa del Sol story restrictions, matching groups and the field model after leaving the booth.
+
+## Build and compatibility
+
+- [x] Verified private candidate 2's version, ZIP contents and all nine import names. Roster checks covered shared portrait textures, tile reuse, scrolling and reordering. Save-state checks and six portrait tests passed.
+- [x] Built private candidate 1 from the staged 1.2.0 files without the separate Cait Sith preview edits. Verified the DLL version and all three ZIP entries. All nine import names, cache, roster, save state, weapon fixtures and six portrait tests passed. Weapon inventory checks used fixtures only.
+- [x] Verified a unique changing-room input handler and callback slot and the native button guide lookup in both Steam executables by static inspection.
+- [ ] Check gameplay on both versions with a wrapped pack, a converted outfit and a duplicate plugin. Verify generated portraits and variants in FITS.
+- [ ] Check game startup under the eight alternate DLL filenames on both versions.
+- [ ] Verify a resolution on an affected installation before claiming a fix for the third-party startup crash.
+
+## Cache and startup results from earlier private builds
+
+These results cover the 1.1.1 candidates built before the changing-room changes. Candidate numbers below refer to those builds.
 
 - [x] Run `tests\OutfitCache.cmd` for the 1.004 and 1.005 conversion targets. Verify cache hits, partial entries, damaged index and header data, a blocked cache directory, locked publication, rollback, wrapped packs and unrelated files. The test uses a substitute for game decoding and mesh conversion.
 - [x] Validate the archive structure of 189 existing cached containers across two installations in read-only mode. Independently verify 490 uncompressed skeletal mesh hashes against their IoStore tables.
@@ -21,9 +40,6 @@
 - [x] Candidate 7 passed simulated upgrades, interrupted cleanup safeguards, sharing violations, changes to tracked files, unknown neighbors, hard links, damaged records, mod updates, removal and return, and game-version isolation. All nine import names, roster, save state, weapon fixtures, 62 in-memory save records and six portrait tests passed.
 - [x] Upgrade two copies of the candidate 3 cache on Steam 1.005, one with the index and one without. Each migrated 22 packs, retired 21 redundant archives and reclaimed 1,486,693,676 bytes with zero conversions. Both repeat starts performed no further migration or cleanup. All four launches retained 91 accepted pack requests, 279 playable entries and 31 weapon appearances in 16 groups. Both outputs matched the reference hashes for 117 final archives and preserved 2,405 profile and portrait files byte for byte.
 - [x] On Steam 1.004 with Shader Injector and the system D3D12 runtime, candidate 7 registered 107 outfits on fresh and repeat starts. All 72 archive files matched candidate 5. No 1.005 migrations ran. All six candidate 7 game starts exited cleanly. These checks do not establish a fix for either crash.
-- [ ] Check candidate 7 in gameplay on both versions. Verify the selected appearances for a wrapped pack, a converted outfit and a duplicate plugin. Check generated portraits in FITS, including a newly generated portrait and its variants.
-- [ ] Check game startup under the eight alternate DLL filenames for this candidate on both versions.
-- [ ] Verify a resolution on an affected installation before claiming a fix for the third-party startup crash.
 
 ---
 

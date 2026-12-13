@@ -1,4 +1,4 @@
-retroFITS 1.1.1 for FINAL FANTASY VII REBIRTH
+retroFITS 1.2.0 for FINAL FANTASY VII REBIRTH
 Supports Steam for Windows 1.004 and 1.005 (build 23447986).
 The same DLL includes support for Epic 1.005 on Windows.
 The Epic version has not been verified for this release.
@@ -80,7 +80,15 @@ is saved separately. A matching Zack appearance takes priority.
 To add equipment, set "equippable": true on the outfit or weapon entry
 in retroFITS.json or a matching End\Mods\.retroprofiles profile, then
 restart. Stats and portraits alone do not opt a mod into equipment.
-Changing rooms list vanilla outfits and opted-in FITS.
+
+In a changing room, confirm a portrait and choose a variant if prompted.
+Use as Appearance keeps your equipped FIT and its effects. Equip FIT
+changes equipment. Match Equipped Outfit clears a pinned appearance.
+Use the bottom-right shortcuts to sort (R / Y / Triangle) or favorite
+the highlighted portrait (X / RB / R1). A star marks favorites in the
+top-right corner. Confirm a portrait for modifier controls and Customize
+on outfits with modular parts or colors. The Costa del Sol story booth
+keeps its Beachwear restrictions.
 
 At the title menu, retroFITS automatically generates missing portraits
 for supported outfits. If a progress screen appears, wait for it to close.

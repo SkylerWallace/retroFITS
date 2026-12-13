@@ -1,5 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <windows.h>
+#include "../src/ChangingRoom.h"
 #include "../src/OutfitEffects.h"
 #include "../src/PlayerRoster.h"
 #include <cassert>
@@ -220,8 +222,92 @@ static void CheckMenuOrder() {
     assert(rows[2].name == L"Zulu" && rows.back().name == L"Wild Surf");
 }
 
+static void CheckBoothPortraits() {
+    using namespace changing_room;
+    std::vector<Row> rows(12);
+    std::vector<std::uint64_t> textures;
+    auto collect = [&](int focus, int visible = 4) {
+        CollectPortraits(rows, focus, visible, [](auto widget) { return widget != 99; }, textures);
+    };
+    BindPortrait(rows, 0, 10, 100);
+    BindPortrait(rows, 1, 11, 100); // Multiple sprites share a backing texture.
+    BindPortrait(rows, 2, 99, 200); // Collected widget.
+    BindPortrait(rows, 3, 13, 300);
+    BindPortrait(rows, 4, 14, 400);
+    BindPortrait(rows, 11, 15, 500);
+    collect(0);
+    assert((textures == std::vector<std::uint64_t>{100, 300}));
+    BindPortrait(rows, 8, 10, 600); // Tile reused while the second sprite is visible.
+    collect(0, 0);
+    assert((textures == std::vector<std::uint64_t>{100, 300}));
+    BindPortrait(rows, 1, 11, 0); // Changed to a native or single-level portrait.
+    collect(0);
+    assert((textures == std::vector<std::uint64_t>{300}));
+    collect(11);
+    assert((textures == std::vector<std::uint64_t>{600, 500}));
+    std::swap(rows[3], rows[11]);
+    collect(11, 1);
+    assert((textures == std::vector<std::uint64_t>{300}));
+    collect(-1);
+    assert(textures.empty());
+}
+
+static void CheckChangingRoom() {
+    using namespace changing_room;
+    std::vector<outfit_effects::Effects> effects(4);
+    effects[1].equippable = effects[2].equippable = effects[3].equippable = true;
+    effects[2].hidden = true;
+    assert(IncludeImport(effects[0], true, false, false));
+    assert(!IncludeImport(effects[0], false, false, false));
+    assert(!IncludeImport(effects[0], true, true, true));
+    assert(!IncludeImport(effects[1], true, true, false));
+    assert(IncludeImport(effects[1], false, true, true));
+    assert(!IncludeImport(effects[2], true, false, false));
+
+    // A mixed family may start with a cosmetic variant. An unrelated
+    // equippable variant must not slip into the same native item slot.
+    const Row mixed{42, {0, 0, 1}, {L"Family", {0, 1, 2}}, false, true};
+    assert(!mixed.CanEquip(mixed.choice, effects));
+    assert(mixed.CanEquip({0, 0, 2}, effects));
+    assert(!mixed.CanEquip({0, 0, 3}, effects));
+    assert(!mixed.CanEquip({0, 0, 4}, effects));
+    assert(!mixed.CanEquip({0, 0, 5}, effects));
+    const Row extra{42, {123, -1}, {}, false, false, true};
+    assert(!extra.CanEquip(extra.choice, effects));
+
+    std::vector<Row> rows{mixed, {91, {10}}, {42, {20}, {}, true}};
+    std::uint64_t items[3]{};
+    int equipped = -1;
+    assert(PublishOrder(rows, items, equipped) == 0 && equipped == 2 && items[1] == 91);
+    std::rotate(rows.begin(), rows.begin() + 1, rows.end());
+    assert(PublishOrder(rows, items, equipped) == 2 && equipped == 1 && items[0] == 91);
+    rows[1].equipped = false;
+    assert(PublishOrder(rows, items, equipped) == 2 && equipped == -1);
+
+    std::vector<Button> palette;
+    for (int i = 0; i < 32; ++i) palette.push_back({L"Color", {Action::SetValue, mixed.choice, 3, i}});
+    Command current{Action::Palette, mixed.choice, 3};
+    int seen = 0;
+    for (int page = 0; page < 5; ++page) {
+        auto buttons = Page(palette, current);
+        assert(buttons.size() <= 9);
+        for (const auto& button : buttons) {
+            const auto& next = button.command;
+            assert(next.setting == 3 && next.choice.Same(mixed.choice));
+            if (next.action == Action::SetValue) {
+                assert(next.value == seen);
+                ++seen;
+            } else if (next.page > page) current = next;
+            else assert(next.page == page - 1);
+        }
+    }
+    assert(seen == 32);
+}
+
 int main() {
     namespace fs = std::filesystem;
+    CheckChangingRoom();
+    CheckBoothPortraits();
     CheckMenuOrder();
     CheckWardrobe();
     auto entries = dresscode_catalog::Read(Registration(false));
