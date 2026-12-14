@@ -1,5 +1,23 @@
 # retroFITS 1.2.0 release checks
 
+## Release files and startup tests
+
+The standalone GitHub DLL and the Nexus ZIP match candidate 6 byte for byte. The ZIP contains the same DLL, the installation guide and the mesh converter license.
+
+| File | SHA-256 |
+| --- | --- |
+| D3DCompiler_43.dll | `64646BBB2928BCCCC75D1E68F8905BA9F2FB14982F84FA632C65B6FAD14E3CE9` |
+| retroFITS-1.2.0.zip | `EC90BFF11EE41A92DBC8B90791EBC6D4ECDB6FA7AB92470ABA4FFE22915DB8CE` |
+
+All 34 isolated Steam startups verified the runtime bindings and installed the portrait hooks. Each test stopped after the portrait input guard installed. For the paired tests, a second test DLL occupied the default filename and recorded its own startup.
+
+| Steam version | Each filename alone | Alternate filenames with a second DLL | Runtime bindings per run |
+| --- | --- | --- | --- |
+| 1.004 | 9/9 | 8/8 | 212/212 |
+| 1.005 (build 23447986) | 9/9 | 8/8 | 234/234 |
+
+The release passed all nine import tests, the cache, roster, save state and weapon tests, and all six portrait tests. The inventory tests used fixtures. Gameplay checks still pending are listed below.
+
 ## Outfit lists
 
 - [ ] On Steam 1.004 and 1.005, compare short, exact-fit and long names in FITS, Outfit Appearance and variant lists. Check a favorite, a localized name and an imported name longer than 63 characters. Verify normal text size and three literal periods on overflowing names.
@@ -27,7 +45,7 @@
 - [x] Built private candidate 1 from the staged 1.2.0 files without the separate Cait Sith preview edits. Verified the DLL version and all three ZIP entries. All nine import names, cache, roster, save state, weapon fixtures and six portrait tests passed. Weapon inventory checks used fixtures only.
 - [x] Verified a unique changing-room input handler and callback slot and the native button guide lookup in both Steam executables by static inspection.
 - [ ] Check gameplay on both versions with a wrapped pack, a converted outfit and a duplicate plugin. Verify generated portraits and variants in FITS.
-- [ ] Check game startup under the eight alternate DLL filenames on both versions.
+- [x] Check game startup under the eight alternate DLL filenames on both versions.
 - [ ] Verify a resolution on an affected installation before claiming a fix for the third-party startup crash.
 
 ## Cache and startup results from earlier private builds

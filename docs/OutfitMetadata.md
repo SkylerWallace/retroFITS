@@ -80,8 +80,8 @@ Add `moogleMesh` beside `match` or `registration` to pair an outfit with a cooke
   "schemaVersion": 1,
   "outfits": [
     {
-      "match": { "character": "caitSith", "name": "Marching Jacket" },
-      "moogleMesh": "/ECMoogle/Model/SK_Mog002.SK_Mog002"
+      "match": { "character": "caitSith", "name": "Example Jacket" },
+      "moogleMesh": "/ExampleJacket/Model/SK_Moogle.SK_Moogle"
     }
   ]
 }

@@ -13,6 +13,12 @@ Confirm a portrait in an ordinary changing room to choose a variant, equip a FIT
 - Use the bottom-right shortcuts to sort by name or rarity (**R / Y / Triangle**) and toggle favorites (**X / RB / R1**). A star marks favorite portraits. Changing rooms share these preferences with the main menu.
 - The Costa del Sol story booth keeps its Beachwear requirements and matching groups.
 
+## Cait Sith and his moogle
+
+Outfit packs can now pair Cait Sith's outfit with a matching moogle. Select the outfit once to change both models. If the pack has no pairing or the model is incompatible, the original moogle returns.
+
+Mod authors can add [`moogleMesh` to an outfit profile](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/OutfitMetadata.md#cait-sith-and-his-moogle). Outfit packs and companion models are separate downloads.
+
 ## Cache and startup
 
 - Rebirth 1.005 now builds new stock recipe packs and converts their meshes in one pass. Existing working caches stay usable. On systems with four or more logical processors, up to two workers check large chunks while the archive is written.
@@ -29,7 +35,11 @@ Confirm a portrait in an ordinary changing room to choose a variant, equip a FIT
 
 Close Rebirth and replace your existing retroFITS DLL using the same filename. For a new install, place `D3DCompiler_43.dll` beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Keep only one copy of retroFITS. You can leave the cache and profiles in place.
 
+Startup passed with all nine supported DLL filenames on Steam for Windows 1.004 and 1.005 (build 23447986). Gameplay checks for the new menus and moogle pairings are pending. Epic 1.005 and Steam Deck remain unverified.
+
 [Installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/Install.txt) · [Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/MeshCompatibility.LICENSE)
+
+DLL SHA-256 `64646BBB2928BCCCC75D1E68F8905BA9F2FB14982F84FA632C65B6FAD14E3CE9`
 
 ---
 
