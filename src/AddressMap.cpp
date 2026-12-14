@@ -49,6 +49,7 @@ struct CallSite {
 };
 
 constexpr CallSite kCallSites105[] = {
+    {Binding::spawnCompanionActorSite, Binding::spawnPartyActor, "E8 ?? ?? ?? ?? 48 8B F8 48 85 C0 0F 84 ?? ?? ?? ?? 48 8D 98 78 01 00 00"},
     {Binding::pressChangingRoomOutfitSite, Binding::pressChangingRoomOutfit, "E8 ?? ?? ?? ?? 48 8B 5C 24 40"},
     {Binding::highlightChangingRoomOutfitSite, Binding::highlightChangingRoomRow, "E8 ?? ?? ?? ?? 48 8B 5C 24 40"},
     {Binding::setupChangingRoomOutfitSite, Binding::setupChangingRoomRow, "E8 ?? ?? ?? ?? 48 8B 5C 24 50"},

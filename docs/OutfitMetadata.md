@@ -71,6 +71,24 @@ name for one character, add `"asset"` with the exact registered mesh or
 Blueprint asset path. The matcher uses the original registration for both
 legacy and current packs.
 
+## Cait Sith and his moogle
+
+Add `moogleMesh` beside `match` or `registration` to pair an outfit with a cooked skeletal mesh using Rebirth's `PC0008_00_Skeleton`. Use Cait's own mesh or actor for the outfit itself. The moogle follows the visible outfit, including temporary previews and **Match Equipped Outfit**. It has no separate picker entry or save key.
+
+```json
+{
+  "schemaVersion": 1,
+  "outfits": [
+    {
+      "match": { "character": "caitSith", "name": "Marching Jacket" },
+      "moogleMesh": "/ECMoogle/Model/SK_Mog002.SK_Mog002"
+    }
+  ]
+}
+```
+
+Omit the field to inherit an existing pairing. Set it to `null` to clear one. A missing or incompatible companion mesh falls back to the native moogle.
+
 ## Complete outfit sidecar example
 
 Save this as `retroFITS.json` beside `ExampleJacket.uplugin`. It registers

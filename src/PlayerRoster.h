@@ -6,7 +6,7 @@
 namespace player_roster {
 
 // Indexed by Rebirth's EPlayerType, which differs from the PC model numbers.
-inline constexpr std::uint8_t zack = 7, sephiroth = 8;
+inline constexpr std::uint8_t caitSith = 6, zack = 7, sephiroth = 8;
 // Guest weapons support appearance changes but have no regular inventory slots.
 inline constexpr int weaponEquipmentCount = 7;
 inline constexpr int outfitCount = 9;

@@ -3841,7 +3841,8 @@ const char* ZackBodySpec(void* type) {
     return nullptr;
 }
 
-bool RefreshZackBody(void* actor, bool menu);
+bool RefreshLiveBody(void* actor, std::uint8_t player, bool menu);
+void RefreshMoogle(bool menu, void* world = nullptr);
 
 void BeginPreviewRemoval(PreviewReload& reload) {
     auto* actor = FindReloadActor(reload);
@@ -3890,7 +3891,7 @@ void AdvanceMenuPreview(void* manager) {
             if (PreviewAssetsReady(reload)) {
                 BeginPreviewRemoval(reload);
             } else {
-                if (reload.player != player_roster::zack || !RefreshZackBody(FindReloadActor(reload), true))
+                if (reload.player != player_roster::zack || !RefreshLiveBody(FindReloadActor(reload), reload.player, true))
                     Log("Outfit preview assets could not be resolved\r\n");
                 reload = {};
             }
@@ -3948,6 +3949,18 @@ void AdvanceMenuPreview(void* manager) {
         char name[100];
         const auto character = player_roster::characters[costume.player].menu;
         std::snprintf(name, sizeof(name), "%s_MainMenu", character);
+        if (costume.player == player_roster::caitSith) {
+            // Keep Cait and his Moogle in the native menu scene. Rebuilding
+            // just Cait can leave him invisible after the first frame.
+            auto* actor = FindTrackedMenuActor(costume.player, world);
+            if (!actor) actor = FindPreviewActor(CostumeSpec(name), world);
+            if (!actor) Log("Cait Sith menu preview: no actor in this scene\r\n");
+            else if (RefreshLiveBody(actor, costume.player, true)) {
+                RefreshMoogle(true, world);
+                Log("Cait Sith menu preview: updated in place\r\n");
+            } else Log("Cait Sith menu preview: unable to apply mesh, skipped rebuild\r\n");
+            continue;
+        }
         reload.alias = CostumeSpec(name);
         std::snprintf(name, sizeof(name), "%s_Weapon_MainMenu", character);
         reload.weapon = CostumeSpec(name);
@@ -4195,28 +4208,83 @@ void ApplyOutfitMaterials(void* actor, std::uint8_t player, bool menu, const Out
     }
 }
 
-// Guest-only field scenes can omit the costume rebuild job entirely. Keep
-// the live actor and restore its own class default on Match Equipped Outfit.
-bool RefreshZackBody(void* actor, bool menu) {
-    constexpr auto player = player_roster::zack;
-    auto* type = actor ? Field<void*>(actor, 0x10) : nullptr;
-    if (!ZackBodySpec(type)) return false;
+void* DefaultBodyMesh(void* type) {
     auto* defaults = Field<void*>(type, 0x118);
     auto* base = defaults ? Field<void*>(defaults, 0x288) : nullptr;
+    return base ? Field<void*>(base, legacyRuntime ? 0x518 : 0x508) : nullptr;
+}
+
+bool CompatibleBodyMesh(void* original, void* mesh) {
+    return original && mesh && Field<void*>(original, 0x88) &&
+           Field<void*>(mesh, 0x88) == Field<void*>(original, 0x88);
+}
+
+// Preserve the live actor's pose and animation Blueprint on mesh changes.
+bool SetLiveBodyMesh(void* actor, void* mesh) {
     auto* component = Field<void*>(actor, 0x288);
     const auto offset = legacyRuntime ? 0x518 : 0x508;
-    auto* original = base ? Field<void*>(base, offset) : nullptr;
     auto* current = component ? Field<void*>(component, offset) : nullptr;
+    if (!current || !mesh) return false;
+    if (current == mesh) return true;
     const auto slot = SkeletalMeshSetterSlot();
-    if (!original || !current || !slot || !Field<void*>(original, 0x88)) return false;
+    if (!slot) return false;
+    using Setter = void(*)(void*, void*, bool);
+    Field<Setter>(Field<void*>(component, 0), slot)(component, mesh, false);
+    return Field<void*>(component, offset) == mesh;
+}
+
+// Cait and his moogle are separate EndPlayerCharacter instances. Only
+// Cait owns the wardrobe, equipment, modular settings and save identity.
+std::array<TrackedFitActor, 2> moogleActors{};
+
+bool IsMoogleClass(void* type) {
+    static const auto moogle = CostumeSpec("PC0008_00_Debumoogle_Standard_C");
+    return type && Field<std::uint64_t>(type, 0x18) == moogle;
+}
+
+void RefreshMoogle(bool menu, void* world) {
+    auto& tracked = moogleActors[menu ? 1 : 0];
+    auto* actor = TrackedWeakObject(tracked.actor);
+    auto* type = actor ? Field<void*>(actor, 0x10) : nullptr;
+    if (!IsMoogleClass(type)) return;
+    auto* level = Field<void*>(actor, 0x20);
+    if (world && (!level || Field<void*>(level, 0x20) != world)) return;
+
+    const auto* choice = ModelOverride(player_roster::caitSith, menu);
+    const auto custom = choice ? choice->custom : 0;
+    const auto* outfit = custom && custom <= importedOutfits.size() ? &importedOutfits[custom - 1] : nullptr;
+    const bool paired = outfit && outfit->player == player_roster::caitSith && !outfit->moogleMeshPath.empty();
+    if (!paired && !tracked.custom) return;
+
+    auto* original = DefaultBodyMesh(type);
+    auto* mesh = original;
+    if (paired) {
+        const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104
+                                          : mesh_compatibility::Target::Rebirth105;
+        mesh = custom == tracked.custom ? TrackedWeakObject(tracked.mesh) : nullptr;
+        if (!mesh) mesh = custom_model_import::LoadMesh(outfit->moogleMeshPath, target);
+        if (!CompatibleBodyMesh(original, mesh)) {
+            Log(("Missing or incompatible moogle mesh: " + outfit->moogleMeshPath + "\r\n").c_str());
+            mesh = original;
+        }
+    }
+    if (!SetLiveBodyMesh(actor, mesh)) {
+        Log("Could not update Cait Sith's moogle mesh\r\n");
+        return;
+    }
+    tracked.custom = mesh == original ? 0 : custom;
+    SetTrackedWeakObject(tracked.mesh, tracked.custom ? mesh : nullptr);
+}
+
+// Keep the existing actor and pose for Cait's menu previews and for Zack
+// in scenes without a costume rebuild job.
+bool RefreshLiveBody(void* actor, std::uint8_t player, bool menu) {
+    auto* type = actor ? Field<void*>(actor, 0x10) : nullptr;
+    if (player >= kPlayerCount || OutfitPlayerForClass(type) != player) return false;
+    auto* original = DefaultBodyMesh(type);
     const auto* custom = ModelOverride(player, menu);
     const auto appearance = custom ? LoadOutfitAppearance(*custom) : custom_model_import::Appearance{original};
-    if (!appearance.mesh || Field<void*>(appearance.mesh, 0x88) != Field<void*>(original, 0x88)) return false;
-    if (current != appearance.mesh) {
-        using Setter = void(*)(void*, void*, bool);
-        Field<Setter>(Field<void*>(component, 0), slot)(component, appearance.mesh, false);
-        if (Field<void*>(component, offset) != appearance.mesh) return false;
-    }
+    if (!CompatibleBodyMesh(original, appearance.mesh) || !SetLiveBodyMesh(actor, appearance.mesh)) return false;
     auto& tracked = fitActors[player][menu ? 1 : 0];
     tracked.mesh = tracked.custom = 0;
     if (custom) ApplyOutfitMaterials(actor, player, menu, *custom, appearance);
@@ -4234,14 +4302,27 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
     if (worldName != CostumeSpec("MenuRenderingWorld") && worldName != CostumeSpec("EndGame")) {
         return stock();
     }
-    const auto player = OutfitPlayerForClass(type);
     const bool menu = worldName == CostumeSpec("MenuRenderingWorld");
+    if (IsMoogleClass(type)) {
+        auto* actor = stock();
+        if (actor) {
+            auto& tracked = moogleActors[menu ? 1 : 0];
+            tracked = {};
+            SetTrackedWeakObject(tracked.actor, actor);
+            RefreshMoogle(menu, world);
+        }
+        return actor;
+    }
+    const auto player = OutfitPlayerForClass(type);
     const bool legacy = legacyRuntime;
     const auto recordActor = [&](void* actor) {
         if (player < kPlayerCount) {
             auto& tracked = fitActors[player][menu ? 1 : 0];
             tracked = {};
             SetTrackedWeakObject(tracked.actor, actor);
+            if (menu && player == player_roster::caitSith)
+                Log(actor ? "Cait Sith menu preview: native actor spawned\r\n"
+                          : "Cait Sith menu preview: native spawn failed\r\n");
         }
         return actor;
     };
@@ -4259,8 +4340,7 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
     auto* component = defaults ? Field<void*>(defaults, 0x288) : nullptr;
     const auto meshOffset = legacy ? 0x518 : 0x508;
     auto* original = component ? Field<void*>(component, meshOffset) : nullptr;
-    if (!appearance.mesh || !original || !Field<void*>(original, 0x88) ||
-        Field<void*>(original, 0x88) != Field<void*>(appearance.mesh, 0x88)) {
+    if (!CompatibleBodyMesh(original, appearance.mesh)) {
         Log("Dresscode outfit is incompatible with the current character skeleton\r\n");
         return recordActor(stock());
     }
@@ -4398,7 +4478,8 @@ bool fitsEquip104Installed{};
 
 void RefreshOutfitModel(std::uint8_t player) {
     QueueMenuPreview(player, EquippedSpec(player));
-    if (player == player_roster::zack && RefreshZackBody(TrackedWeakObject(fitActors[player][0].actor), false)) {
+    if (player == player_roster::caitSith) RefreshMoogle(false);
+    if (player == player_roster::zack && RefreshLiveBody(TrackedWeakObject(fitActors[player][0].actor), player, false)) {
         fieldOutfitRebuildPending[player] = false;
         return;
     }
@@ -4432,6 +4513,7 @@ void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& se
             const auto variant = spec == equipped ? ResolveNamedCall<int(*)(std::uint8_t), kNamedGetCostumeVariant>()(player)
                 : ResolveNamedCall<int(*)(std::uint8_t, std::uint64_t), kNamedFindCostumeVariant>()(player, spec);
             QueueMenuPreview(player, spec);
+            if (player == player_roster::caitSith) RefreshMoogle(false);
             fieldOutfitRebuildPending[player] = spec == equipped;
             ResolveNamedCall<void(*)(std::uint8_t, int), kNamedSetCostumeVariant>()(player, variant);
             ResolveNamedCall<void(*)(std::uint8_t), kNamedRequestFieldUpdate>()(0);
@@ -4455,6 +4537,7 @@ void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& se
     pendingOutfits[player] = selected;
     ResolveNamedCall<void(*)(std::uint8_t), kNamedRequestFieldUpdate>()(0);
     QueueMenuPreview(player, selected.spec);
+    if (player == player_roster::caitSith) RefreshMoogle(false);
     Log("Outfit change queued through Rebirth's field update\r\n");
 }
 
@@ -11374,6 +11457,7 @@ void CommitChangingRoomVariant(std::uint8_t player, int variant) {
         }
         if (press.changedAppearance) {
             boothOutfitRebuildPending[player] = true;
+            if (player == player_roster::caitSith) RefreshMoogle(false);
         }
         press.committed = true;
     }
@@ -12398,6 +12482,7 @@ bool InstallFitsEquip104() {
         EquipmentPatch({Binding::classifyFieldChangeSite, Binding::classifyFieldOutfitChange}, reinterpret_cast<const void*>(ClassifyFieldOutfitChange)),
         EquipmentPatch({Binding::fieldPlayerComparisonSite, Binding::getFieldPlayer}, reinterpret_cast<const void*>(FieldOutfitRebuildComparison)),
         EquipmentPatch({Binding::partyActorSpawnSite, Binding::spawnPartyActor}, reinterpret_cast<const void*>(SpawnPartyActor)),
+        EquipmentPatch({Binding::spawnCompanionActorSite, Binding::spawnPartyActor}, reinterpret_cast<const void*>(SpawnPartyActor)),
         EquipmentPatch({Binding::readSaveSite, Binding::readSave}, reinterpret_cast<const void*>(LoadWithShopOwnership)),
         EquipmentPatch({Binding::writeSaveSite, Binding::writeSave}, reinterpret_cast<const void*>(SaveWithShopOwnership)),
         EquipmentPatch({Binding::newGameOptionsSite, Binding::openNewGameOptions}, reinterpret_cast<const void*>(OpenNewGameOptions)),
@@ -13162,6 +13247,7 @@ bool InstallRebirth105() {
         EquipmentPatch({Binding::switchOutfitMemberSite2, Binding::switchToNextPickerMember}, reinterpret_cast<const void*>(SwitchOutfitMember<kNamedSwitchToNextPickerMember>)),
         EquipmentPatch({Binding::tickMenuPreviewSite, Binding::tickMenuPreview}, reinterpret_cast<const void*>(TickMenuPreview)),
         EquipmentPatch({Binding::spawnPartyActorSite, Binding::spawnPartyActor}, reinterpret_cast<const void*>(SpawnPartyActor)),
+        EquipmentPatch({Binding::spawnCompanionActorSite, Binding::spawnPartyActor}, reinterpret_cast<const void*>(SpawnPartyActor)),
         EquipmentPatch({Binding::tickFieldOutfitJobSite, Binding::tickFieldOutfitJob}, reinterpret_cast<const void*>(TickFieldOutfitJob)),
         EquipmentPatch({Binding::tickFieldOutfitJobSite2, Binding::tickFieldOutfitJob}, reinterpret_cast<const void*>(TickFieldOutfitJob)),
         EquipmentPatch({Binding::classifyFieldOutfitChangeSite, Binding::classifyFieldOutfitChange}, reinterpret_cast<const void*>(ClassifyFieldOutfitChange)),

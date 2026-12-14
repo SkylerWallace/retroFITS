@@ -389,6 +389,32 @@ int main() {
     for (std::size_t i = 0; i < outfits.size(); ++i) assert(weapons.weapons[i].player == outfits[i].player);
 
     const auto file = fs::path("build") / ("outfit-roster-" + std::to_string(GetCurrentProcessId()) + ".json");
+    const auto log = [](const char* line) { std::cout << line; };
+    const auto caitAsset = outfits[2].AppearanceAsset();
+    assert(outfits[2].player == player_roster::caitSith);
+    std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
+        {"match":{"character":"caitSith","name":"Fit"},"moogleMesh":"/Test/Mog.Mog"}
+    ]})";
+    outfit_effects::Load({}, file, outfits, log);
+    assert(outfits[2].moogleMeshPath == "/Test/Mog.Mog" && outfits[2].AppearanceAsset() == caitAsset);
+    std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
+        {"match":{"character":"caitSith","name":"Fit"},"moogleMesh":null}
+    ]})";
+    outfit_effects::Load({}, file, outfits, log);
+    assert(outfits[2].moogleMeshPath.empty());
+    std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
+        {"registration":{"character":"caitSith","name":"Jacket","mesh":"/Test/Cait.Cait"},
+         "moogleMesh":"/Test/Mog.Mog"}
+    ]})";
+    outfits.clear();
+    outfit_effects::Load(file, {}, outfits, log);
+    assert(outfits.size() == 1 && outfits.front().moogleMeshPath == "/Test/Mog.Mog");
+    std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
+        {"registration":{"character":"zack","name":"Guest","mesh":"/Test/Z.Z"},
+         "moogleMesh":"/Test/Mog.Mog"}
+    ]})";
+    outfit_effects::Load(file, {}, outfits, log);
+    assert(outfits.size() == 1);
     std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
         {"registration":{"character":"zack","name":"Guest","actor":"/Test/Z.Z"}},
         {"registration":{"character":"sephiroth","name":"Guest","actor":"/Test/S.S"},"equippable":true},
@@ -396,7 +422,6 @@ int main() {
         {"registration":{"character":"cid","name":"Portrait","mesh":"/Test/C.C"}}
     ]})";
     outfits.clear();
-    const auto log = [](const char* line) { std::cout << line; };
     const auto effects = outfit_effects::Load(file, {}, outfits, log);
     assert(outfits.size() == 4 && effects.size() == 4);
     assert(outfits[0].player == 7 && !effects[0].equippable);

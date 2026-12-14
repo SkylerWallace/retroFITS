@@ -6,6 +6,11 @@
 - [ ] Highlight a long name with the keyboard and controller. After half a second, only the highlighted name should scroll. Check both ends of the scroll, move the highlight and verify the previous name resets immediately. Mouse hover alone should have no effect.
 - [ ] Sort, favorite, scroll through recycled rows and change characters while a name scrolls. Check clipping at different resolutions and verify stock equipment labels after closing FITS.
 
+## Cait Sith and his moogle
+
+- [x] Verify the separate companion spawn call on both Steam layouts. Check the seven Ever Crisis pairings against the installed catalogs and compare the cooked meshes with the 215-bone moogle skeleton.
+- [ ] Preview two paired outfits, cancel, then confirm one in FITS and another in a changing room. Check mounted movement, battle summons, save reload, and return to an unpaired outfit. Both models should follow the visible outfit without changing the equipped FIT's effects.
+
 ## Changing rooms
 
 - [ ] Compare a high-resolution Dresscode texture and a sprite portrait with FITS Info. Scroll away and back, reorder the grid, switch characters and exit. Check shared textures and single-level PNGs.

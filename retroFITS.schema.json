@@ -41,7 +41,18 @@
             ]
           }
         ],
+        "if": { "required": ["moogleMesh"] },
+        "then": {
+          "properties": {
+            "match": { "properties": { "character": { "const": "caitSith" } } },
+            "registration": { "properties": { "character": { "const": "caitSith" } } }
+          }
+        },
         "properties": {
+          "moogleMesh": {
+            "description": "Cait Sith's companion mesh on the PC0008_00 skeleton. Omit to inherit or use null to restore the native moogle.",
+            "oneOf": [{"$ref": "#/$defs/assetPath"}, {"type": "null"}]
+          },
           "match": {
             "type": "object",
             "additionalProperties": false,

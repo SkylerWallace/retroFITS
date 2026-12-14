@@ -198,6 +198,7 @@ RF104_RELATED(placeMenuActor, "PE8 ?? ?? ?? ?? 48 8B 9C 24 60 01 00 00 41 88 45 
 
 // Call sites matched by both their instruction sequence and their independently resolved callee.
 #ifdef RF104_CALL
+RF104_CALL(spawnCompanionActorSite, spawnPartyActor, "E8 ?? ?? ?? ?? 48 8B F8 48 85 C0 0F 84 ?? ?? ?? ?? 48 8D 98 78 01 00 00")
 RF104_CALL(roomBuildSite, buildChangingRoom, "E8 ?? ?? ?? ?? 48 8B 5C 24 40")
 RF104_CALL(roomSetupSite, setupChangingRoomRow, "E8 ?? ?? ?? ?? 48 8B 5C 24 50")
 RF104_CALL(roomHighlightSite, highlightChangingRoomRow, "E8 ?? ?? ?? ?? 48 8B 5C 24 40")

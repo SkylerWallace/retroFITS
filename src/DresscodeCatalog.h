@@ -47,6 +47,7 @@ struct Outfit {
     std::wstring portraitProfile;
     std::string generatedPortraitPath;
     bool portraitInherited = false;
+    std::string moogleMeshPath;
 
     const std::string& AppearanceAsset() const {
         return actorPath.empty() ? meshPath : actorPath;

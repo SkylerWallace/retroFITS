@@ -272,7 +272,12 @@ ModularOutfit ReadModular(const JsonObject& data, const dresscode_catalog::Outfi
 void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& result) {
     CheckKeys(entry, L"match", L"registration", L"portrait", L"portraitPose", L"shopPortrait", L"description", L"stats", L"materia",
               L"acquisition", L"rarity", L"displayName", L"hidden", L"beachwear", L"progression", L"family",
-              L"passives", L"familyDefault", L"modular", L"generatedPortrait", L"equippable");
+              L"passives", L"familyDefault", L"modular", L"generatedPortrait", L"equippable", L"moogleMesh");
+    if (entry.HasKey(L"moogleMesh")) {
+        Require(outfit.player == player_roster::caitSith, "moogleMesh requires Cait Sith");
+        outfit.moogleMeshPath = entry.GetNamedValue(L"moogleMesh").ValueType() == JsonValueType::Null
+            ? std::string{} : AssetPath(entry, L"moogleMesh");
+    }
     if (entry.HasKey(L"equippable")) result.equippable = entry.GetNamedBoolean(L"equippable");
     if (entry.HasKey(L"modular")) {
         const auto modular = entry.GetNamedValue(L"modular");
