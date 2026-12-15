@@ -116,6 +116,23 @@ int main() {
         using namespace outfit_appearance;
         Wardrobe<player_roster::outfitCount> wardrobe;
         const Choice base{0,0,2}, variant{0,0,3}, helmet{104,-1}, bare{105,1};
+        // The title screen has no story flags. A save made before this
+        // member is spawned must still remember their equipped selection.
+        RestoredFit restoredFit{helmet};
+        Choice activeFit{};
+        assert(!activeFit.Selected() && restoredFit.ForSave(activeFit).Same(helmet));
+        int checks = 0;
+        assert(restoredFit.Resolve(activeFit, [&](const Choice& c) { ++checks; return c.Same(helmet); }));
+        assert(activeFit.Same(helmet) && activeFit.variant == -1 && checks == 1);
+        activeFit = bare;
+        assert(restoredFit.Resolve(activeFit, [&](const Choice&) { ++checks; return true; }));
+        assert(checks == 1 && restoredFit.ForSave(activeFit).Same(bare));
+        restoredFit.pending = variant;
+        assert(!restoredFit.Resolve(activeFit, [](const Choice&) { return false; }));
+        assert(activeFit.Same(bare) && !restoredFit.pending.Selected());
+        restoredFit.pending = variant;
+        restoredFit = {};
+        assert(restoredFit.ForSave(activeFit).Same(bare));
         assert(wardrobe.Visible(0,base,true).Same(base));
         // Pinning today's equipped FIT survives a later change of equipment.
         wardrobe.Confirm(0,base);

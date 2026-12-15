@@ -4,6 +4,14 @@
 #include "third_party/rebirth_addr/rebirth_addr.h"
 #include <windows.h>
 #include <Xinput.h>
+#ifdef RETROFITS_FRAMEWORK
+#include "ArchiveCore.hpp"
+#include "RetroFitsPair.h"
+#include <functional>
+#include <memory>
+extern "C" __declspec(dllimport) void RF_BeginRetroFITS();
+extern "C" __declspec(dllimport) int RF_InstallArchiveRoutes();
+#endif
 #include "CustomModelImport.h"
 #include "ModContainers.h"
 #include "ModularNativeBindings.h"
@@ -63,6 +71,16 @@ constexpr wchar_t kDefaultOutfit[] = L"Default Outfit";
 std::byte* game;
 
 bool legacyRuntime = false;
+
+// The legacy install path has no shared equipment handshake. Standalone
+// builds and that path keep their own layouts.
+bool FrameworkOwnsLayout() {
+#ifdef RETROFITS_FRAMEWORK
+    return !legacyRuntime;
+#else
+    return false;
+#endif
+}
 
 // UE4 FString and TArray are borrowed for calls that copy their input.
 template<class T>
@@ -2561,6 +2579,7 @@ using OutfitChoice = outfit_appearance::Choice;
 std::uint64_t pendingOutfitWindow{};
 OutfitChoice pendingOutfits[kPlayerCount]{};
 OutfitChoice customOutfits[kPlayerCount]{};
+std::array<outfit_appearance::RestoredFit, kPlayerCount> restoredFits{};
 outfit_appearance::Wardrobe<kPlayerCount> wardrobe;
 std::array<bool, kPlayerCount> validateLoadedLook{};
 constexpr wchar_t kOutfitAppearance[] = L"Outfit Appearance";
@@ -2571,6 +2590,15 @@ const OutfitChoice& VisibleOutfit(std::uint8_t player, bool menu = false) {
 }
 
 bool CanWearLook(std::uint8_t player, const OutfitChoice& choice);
+
+void ResolveRestoredFit(std::uint8_t player) {
+    if (player >= kPlayerCount || !restoredFits[player].pending.Selected()) return;
+    const bool applied = restoredFits[player].Resolve(customOutfits[player],
+        [player](const OutfitChoice& choice) { return CanWearLook(player, choice); });
+    Log((std::string(applied ? "Restored saved FIT for player " : "Saved FIT locked for player ") +
+         std::to_string(player) + "\r\n").c_str());
+}
+
 std::uint64_t fitMateriaLoadGeneration{};
 std::array<bool, kPlayerCount> fieldOutfitRebuildPending{};
 std::array<bool, kPlayerCount> boothOutfitRebuildPending{};
@@ -2726,7 +2754,7 @@ std::vector<mod_containers::StockOutfit> ReadAutomaticStockOutfits(const std::fi
 std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
     const std::filesystem::path& mods, const std::wstring& plugin,
     std::vector<dresscode_catalog::Outfit>& outfits, std::vector<dresscode_catalog::Weapon>& weapons,
-    bool& recognized, outfit_cache::Trace& trace) {
+    bool& recognized, outfit_cache::Trace& trace, const wchar_t* originalName = nullptr) {
     namespace fs = std::filesystem;
     auto data = toc;
     data.replace_extension(L".ucas");
@@ -2767,7 +2795,7 @@ std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
         return {};
     }
     recognized = true;
-    auto label = toc.stem().u8string();
+    auto label = originalName ? fs::path(originalName).stem().u8string() : toc.stem().u8string();
     if (label.size() > 2 && label.compare(label.size() - 2, 2, "_P") == 0) label.resize(label.size() - 2);
     std::replace(label.begin(), label.end(), '_', ' ');
     for (auto& registration : registrations) {
@@ -2786,11 +2814,32 @@ std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
     return slot / (plugin + L".pak");
 }
 
+#ifdef RETROFITS_FRAMEWORK
+// The framework owns the mount. Keep the proposed path alive and defer
+// appearance registration until the native loader accepts it.
+struct PendingOutfit {
+    std::wstring replacement;
+    outfit_cache::Trace trace{Log};
+    std::function<void()> accepted;
+};
+
+int PrepareLooseArchive(const RF_Request& request, PendingOutfit& pending) {
+    namespace fs = std::filesystem;
+    const auto pak = request.source;
+    const bool useIoStore = request.ioStore != 0;
+    const auto originalName = request.originalName;
+    const bool managed = request.origin == RF_MANAGED_ARCHIVE;
+    constexpr int duplicate = RF_SKIP;
+#else
 bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority,
                            const wchar_t* mountPoint, bool useIoStore) {
     namespace fs = std::filesystem;
     const auto mount = custom_model_import::MountPakRebirth105;
     if (!pak) return mount(platform, pak, priority, mountPoint, useIoStore);
+    const wchar_t* originalName = nullptr;
+    constexpr bool managed = false;
+    constexpr bool duplicate = true;
+#endif
 
     std::wstring plugin;
     fs::path author;
@@ -2807,7 +2856,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
         std::replace(name.begin(), name.end(), L'\\', L'/');
         auto folded = name;
         CharLowerBuffW(folded.data(), static_cast<DWORD>(folded.size()));
-        constexpr std::wstring_view marker = L"/end/content/paks/~mods/";
+        const std::wstring_view marker = managed ? L"/end/content/paks/~reframework/" : L"/end/content/paks/~mods/";
         const auto markerAt = folded.find(marker);
         if (markerAt != std::wstring::npos) {
             const auto relative = fs::path(name.substr(markerAt + marker.size())).lexically_normal();
@@ -2816,7 +2865,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
             if (length && length < MAX_PATH && !relative.empty() && !relative.has_root_path() &&
                 *relative.begin() != L"..") {
                 const auto end = fs::path(executable).parent_path().parent_path().parent_path();
-                auto toc = end / L"Content/Paks/~mods" / relative;
+                auto toc = managed ? fs::path(pak) : end / L"Content/Paks/~mods" / relative;
                 toc.replace_extension(L".utoc");
                 const auto data = fs::path(toc).replace_extension(L".ucas");
                 if (fs::is_regular_file(toc) && fs::is_regular_file(data)) {
@@ -2862,7 +2911,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                     if (id) plugin = L"RetroFITS_" + std::to_wstring(id);
                     if (!plugin.empty()) {
                         if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
-                                        [&](const auto& appearance) { return appearance.plugin == plugin; })) return true;
+                                        [&](const auto& appearance) { return appearance.plugin == plugin; })) return duplicate;
                         trace = outfit_cache::Trace(Log, plugin, toc);
                         trace.required = true;
                         const auto cache = mods / L".retrocache";
@@ -2890,11 +2939,23 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                     } else if (useIoStore) {
                         plugin = L"RetroFITS_Loose_" + digest.substr(0, 24);
                         if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
-                                        [&](const auto& appearance) { return appearance.plugin == plugin; })) return true;
+                                        [&](const auto& appearance) { return appearance.plugin == plugin; })) return duplicate;
                         trace = outfit_cache::Trace(Log, plugin, toc);
                         const auto prepared = PrepareLooseStockOutfits(toc, mods, plugin, automaticOutfits,
-                                                                      automaticWeapons, automaticStockReplacement, trace);
+                                                                      automaticWeapons, automaticStockReplacement, trace, originalName);
                         preparedPak = prepared.generic_wstring();
+#ifdef RETROFITS_FRAMEWORK
+                        // A managed model pack can need the compatibility pass
+                        // even when it contains no stock appearance registrations.
+                        if (managed && !automaticStockReplacement && preparedPak.empty()) {
+                            auto imported = outfit_cache::PrepareInstalledPack(mods / L".retrocache", toc, plugin, trace);
+                            if (imported.tocPath != toc) {
+                                pending.replacement = imported.tocPath.replace_extension(L".pak").generic_wstring();
+                                pending.trace = trace;
+                                return RF_REPLACE;
+                            }
+                        }
+#endif
                     }
                 }
             }
@@ -2902,7 +2963,23 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     } catch (const std::exception& failure) {
         if (trace.source.empty()) trace = outfit_cache::Trace(Log, {}, fs::path(pak));
         trace.Record(std::string("loose preparation failed: ") + failure.what());
+#ifdef RETROFITS_FRAMEWORK
+        if (managed || trace.required || localStockReplacement || automaticStockReplacement || weaponReplacement)
+            return RF_ERROR;
+#endif
     }
+#ifdef RETROFITS_FRAMEWORK
+    pending.trace = trace;
+    if (preparedPak.empty())
+        return trace.required || localStockReplacement || automaticStockReplacement || weaponReplacement
+            ? RF_SKIP : RF_OBSERVE;
+    pending.replacement = std::move(preparedPak);
+    pending.accepted = [plugin = std::move(plugin), author = std::move(author),
+                        outfits = std::move(automaticOutfits), weapons = std::move(automaticWeapons)]() mutable {
+        looseStockAppearances.push_back({std::move(plugin), std::move(author), std::move(outfits), std::move(weapons)});
+    };
+    return RF_REPLACE;
+#else
     startup::Timer mountTime(startup::Phase::Mount);
     if (!preparedPak.empty()) trace.Record("mount=prepared begin");
     if (!preparedPak.empty() && mount(platform, preparedPak.c_str(), priority, mountPoint, useIoStore)) {
@@ -2935,6 +3012,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
     const bool mounted = mount(platform, pak, priority, mountPoint, useIoStore);
     if (!trace.source.empty()) trace.Record(mounted ? "mount=original accepted" : "mount=original rejected");
     return mounted;
+#endif
 }
 
 std::wstring NativeOutfitKey(const std::filesystem::path& path) {
@@ -2974,6 +3052,10 @@ void ApplyOutfitFamilyEffects(const std::vector<dresscode_catalog::Outfit>& outf
 }
 
 template<mesh_compatibility::Target target>
+#ifdef RETROFITS_FRAMEWORK
+int PreparePluginArchive(const NativePakPath* filename, PendingOutfit& pending) {
+    namespace fs = std::filesystem;
+#else
 void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsigned priority) {
     namespace fs = std::filesystem;
     using NativeMount = void*(*)(void*, const NativePakPath*, unsigned);
@@ -2981,6 +3063,7 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
     if (!filename || !filename->data || filename->length <= 1) {
         return mount(platform, filename, priority);
     }
+#endif
 
     std::wstring key;
     std::wstring preparedPath;
@@ -3077,8 +3160,23 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
         const bool skip = trace.SkipOnFailure(explicitFitProfile);
         trace.Record(std::string(skip ? "mount=skipped " : "preparation failed, native pass-through: ") +
                      failure.what());
+#ifdef RETROFITS_FRAMEWORK
+        if (skip) return RF_SKIP;
+#else
         if (skip) return nullptr;
+#endif
     }
+#ifdef RETROFITS_FRAMEWORK
+    pending.trace = trace;
+    if (preparedPath.empty()) return trace.required ? RF_SKIP : RF_OBSERVE;
+    pending.replacement = std::move(preparedPath);
+    pending.accepted = [key] {
+        const std::lock_guard lock(nativeOutfitMountMutex);
+        const auto entry = nativeOutfitMounts.find(key);
+        if (entry != nativeOutfitMounts.end()) entry->second.mounted = true;
+    };
+    return RF_REPLACE;
+#else
     const bool prepared = !preparedPath.empty();
     const auto size = static_cast<int>(preparedPath.size() + 1);
     const NativePakPath replacement{preparedPath.c_str(), size, size};
@@ -3104,7 +3202,12 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
                     : "Rebirth 1.004 rejected a prepared outfit mount\r\n");
     }
     return mounted;
+#endif
 }
+
+#ifdef RETROFITS_FRAMEWORK
+#include "FrameworkArchives.inl"
+#endif
 
 std::string OutfitSaveKey(const dresscode_catalog::Outfit& outfit) {
     auto identity = std::to_string(outfit.player) + '\n' + outfit.actorPath + '\n' + outfit.meshPath;
@@ -3724,6 +3827,7 @@ void SetOutfitName(void* window, void* label) {
         return;
     }
 
+    ResolveRestoredFit(player);
     if (UsesModelOverride(customOutfits[player])) {
         SetText(label, EquippedOutfitText(customOutfits[player]));
         return;
@@ -4105,6 +4209,7 @@ std::uint8_t OutfitPlayerForClass(void* type, bool* stageActor = nullptr) {
 
 const OutfitChoice* ModelOverride(std::uint8_t player, bool menu) {
     if (player >= kPlayerCount) return nullptr;
+    ResolveRestoredFit(player);
     // Wait for the new world's inventory and story flags before checking a
     // restored appearance. The save reader still sees the previous world.
     if (validateLoadedLook[player]) {
@@ -4402,6 +4507,7 @@ bool StageChangingRoomOutfit(std::uint8_t player, const OutfitChoice* choice) {
     if (player >= kPlayerCount) {
         return false;
     }
+    ResolveRestoredFit(player);
     auto& active = customOutfits[player];
     if (!choice) {
         active = {};
@@ -4536,6 +4642,7 @@ void RefreshOutfitModel(std::uint8_t player) {
 void QueueOutfitChange(void* window, std::uint8_t player, const OutfitChoice& selected) {
     if (!window || player >= kPlayerCount) return;
     if (legacyRuntime && !fitsEquip104Installed) return;
+    ResolveRestoredFit(player);
     auto& custom = customOutfits[player];
     if (IsMainMenuFitChangeLocked()) {
         return;
@@ -4715,6 +4822,10 @@ bool showingFitComparison{};
 bool IsEquipmentStatus(void* status) {
     if (!status) return false;
     const auto resolve = ResolveResolveWeakObject();
+    if (FrameworkOwnsLayout()) {
+        auto* window = resolve(&equipmentWindow);
+        return window && Field<void*>(window, 0x4F0) == status;
+    }
     return std::any_of(compactEquipmentStatuses.begin(), compactEquipmentStatuses.end(),
         [&](auto& handle) { return resolve(&handle) == status; });
 }
@@ -4786,7 +4897,7 @@ void SetupStatusRow(void* status, void* row, int index) {
     const bool equipment = row && IsEquipmentStatus(status);
     const bool legacy = legacyRuntime;
     const auto stock = ResolveNamedCall<void(*)(void*, void*, int), kNamedSetupStatusRow>();
-    if (!equipment || index < 0 || index >= 2 * kStatsPerColumn) {
+    if ((FrameworkOwnsLayout() && !showingFitComparison) || !equipment || index < 0 || index >= 2 * kStatsPerColumn) {
         stock(status, row, index);
         return;
     }
@@ -4813,6 +4924,8 @@ void SetupStatusRow(void* status, void* row, int index) {
     } else {
         stock(status, row, index);
     }
+    // The forecast is content. All transforms belong to the shared panel.
+    if (FrameworkOwnsLayout()) return;
     const float columnX = (index % 2) * kStatColumnWidth;
     const float rowY = (index / 2 - index) * kStatRowHeight;
     SetRowTransform(row, {columnX, rowY});
@@ -5033,7 +5146,8 @@ void SetupCategory(void* window, void* row, int index) {
         return;
     }
 
-    ConfigureEquipmentLayout(window);
+    if (FrameworkOwnsLayout()) ResolveSetWeakObject()(&equipmentWindow, window);
+    else ConfigureEquipmentLayout(window);
     ResolveSetWeakObject()(&equipmentOrbitWindow, window);
 
     const auto player = SelectedPlayer(window);
@@ -7778,6 +7892,7 @@ void RestoreOutfitLooks(const fits_shop::OutfitSkins& keys) {
 
 void ResetLoadedOutfits() {
     wardrobe = {};
+    restoredFits = {};
     validateLoadedLook.fill(false);
     ++fitMateriaLoadGeneration;
     std::fill(std::begin(customOutfits), std::end(customOutfits), OutfitChoice{});
@@ -7798,7 +7913,8 @@ void SaveWithShopOwnership(void* work) {
         const auto data = Field<GameArray<std::byte>>(work, 0x80);
         try {
             // The native writer passes the string at +0x140 to the save service.
-            for (const auto& outfit : customOutfits) {
+            for (std::size_t player = 0; player < restoredFits.size(); ++player) {
+                const auto& outfit = restoredFits[player].ForSave(customOutfits[player]);
                 if (outfit.custom && outfit.custom <= outfitPurchaseKeys.size()) {
                     equipped.insert(outfitPurchaseKeys[outfit.custom - 1]);
                 } else if (outfit.variant < 0) {
@@ -7853,13 +7969,13 @@ void LoadWithShopOwnership(void* work) {
                 }
             }
             const auto& outfit = importedOutfits[restored];
-            if (outfit.player < kPlayerCount && !importedEffects[restored].hidden && IsCustomOutfitUnlocked(restored)) {
+            if (outfit.player < kPlayerCount && !importedEffects[restored].hidden) {
                 const bool gear = importedEffects[restored].equippable;
                 if (!gear && wardrobe.looks[outfit.player].Selected()) {
                     ++restoredCount;
                     continue;
                 }
-                auto& choice = gear ? customOutfits[outfit.player] : wardrobe.looks[outfit.player];
+                auto& choice = gear ? restoredFits[outfit.player].pending : wardrobe.looks[outfit.player];
                 if (!gear) validateLoadedLook[outfit.player] = true;
                 choice = {0, 0, restored + 1, {}};
                 ++restoredCount;
@@ -7870,8 +7986,8 @@ void LoadWithShopOwnership(void* work) {
             if (!equipped.count(InfantryHelmetSaveKey(infantry))) continue;
             const auto spec = CostumeSpec(infantry.helmet);
             const auto* costume = FindCostume(spec);
-            if (!costume || !IsVanillaOutfitUnlocked(*costume)) continue;
-            auto& choice = customOutfits[infantry.player];
+            if (!costume || costume->player != infantry.player) continue;
+            auto& choice = restoredFits[infantry.player].pending;
             choice = {spec, -1, 0, {}};
             ++restoredCount;
             lstrcpynW(choice.label, costume->text.data, ARRAYSIZE(choice.label));
@@ -7977,6 +8093,10 @@ SortMode& OutfitSortMode() {
     return mode;
 }
 
+#ifdef RETROFITS_FRAMEWORK
+#include "FrameworkPreferences.inl"
+#endif
+
 // Share the same durable character and family identity as progression, but
 // keep menu preferences independent of equipment and save-slot data.
 std::string OutfitProgressionKey(const OutfitChoice& choice);
@@ -8024,6 +8144,10 @@ void SortOutfitRows(std::vector<Row>& rows, Order order) {
     std::vector<Entry> entries;
     entries.reserve(rows.size());
     for (auto& row : rows) entries.push_back({order(row), std::move(row)});
+#ifdef RETROFITS_FRAMEWORK
+    // The star is still shown and editable when favorites no longer sort first.
+    if (!FavoritesFirst()) for (auto& entry : entries) entry.key.favorite = false;
+#endif
     std::stable_sort(entries.begin(), entries.end(),
         [mode = OutfitSortMode()](const auto& a, const auto& b) { return a.key.Before(b.key, mode); });
     rows.clear();
@@ -8092,7 +8216,8 @@ bool IsEquippedOutfit(void* window, std::uint8_t player, const OutfitChoice& cho
 bool UpdateOutfitEffectsPanel(void* window, int index);
 void UpdateOutfitListModifierPrompt(void* window);
 void UpdateOutfitHints();
-void TickOutfitInfoScroll(FitInfoScroll& info);
+enum class InfoPanel { Equipment, ChangingBooth };
+void TickOutfitInfoScroll(FitInfoScroll& info, InfoPanel panel);
 void DeletePanelChild(void* widget);
 void TickPickerNames(void* window);
 void ClearPickerNames();
@@ -8102,7 +8227,7 @@ void KeepOutfitPanelVisible() {
     if (!outfitList.names.empty()) TickPickerNames(window);
     if (!window) outfitList.streaming.Release();
     if (window && outfitList.highlighted >= 0) {
-        TickOutfitInfoScroll(outfitList);
+        TickOutfitInfoScroll(outfitList, InfoPanel::Equipment);
         if (Field<std::uint8_t>(window, 0x590) != 0x23) return;
         UpdateOutfitListModifierPrompt(window);
         UpdateOutfitHints();
@@ -8372,6 +8497,12 @@ void ReorderOutfits(void* window) {
 }
 
 void ToggleOutfitSort() {
+#ifdef RETROFITS_FRAMEWORK
+    RF_FitsOptions before{};
+    if (!ReadFitsPreferences(&before) ||
+        !CommitFitsPreferences(before, {1 - before.byName, before.favoritesFirst}))
+        Log("Could not save outfit sort preference\r\n");
+#else
     auto& mode = OutfitSortMode();
     mode = mode == SortMode::Rarity ? SortMode::Name : SortMode::Rarity;
     const auto path = modular_outfit::SettingsPath();
@@ -8379,6 +8510,7 @@ void ToggleOutfitSort() {
             mode == SortMode::Name ? L"Name" : L"Rarity", path.c_str())) {
         Log("Could not save outfit sort preference\r\n");
     }
+#endif
 }
 
 bool ToggleOutfitFavorite(const OutfitChoice& choice) {
@@ -10130,7 +10262,7 @@ std::string OutfitPortraitPath(const OutfitChoice& choice) {
     return "/Game/Menu/Billboard/Common/" + sprite + "." + sprite;
 }
 
-void* LoadOutfitPortrait(const OutfitChoice& choice, const std::string& path) {
+void* LoadOutfitPortrait(const OutfitChoice& choice, const std::string& path, void* worldContext = nullptr) {
     // Honor VanillaPortraits.json, even for LOVELESS. A missing override pack
     // can still fall back to the PNG supplied by the DLL.
     if (!IsEmbeddedPortrait(path)) {
@@ -10147,7 +10279,7 @@ void* LoadOutfitPortrait(const OutfitChoice& choice, const std::string& path) {
         if (auto* texture = TrackedWeakObject(handle)) return texture;
     }
     const auto png = ResourceBytes(FindResourceA(retrofitsModule, costume->portrait, MAKEINTRESOURCEA(10)));
-    auto* texture = native_portrait::LoadEmbeddedTexture(png, modular_outfit::ProcessEvent, Log);
+    auto* texture = native_portrait::LoadEmbeddedTexture(png, modular_outfit::ProcessEvent, Log, worldContext);
     if (texture) SetTrackedWeakObject(handle, texture);
     else Log((std::string("Could not load embedded portrait: ") + costume->portrait + "\r\n").c_str());
     return texture;
@@ -10245,7 +10377,11 @@ auto GamepadStateReader() {
     return getState;
 }
 
-void TickOutfitInfoScroll(FitInfoScroll& info) {
+// Rebirth expands this into I/K keycaps on keyboard and a vertical
+// right-stick glyph on a controller. The booth keeps its own bindings.
+constexpr auto equipmentScrollHint = GameText(L"<button=RS-vert> Scroll");
+
+void TickOutfitInfoScroll(FitInfoScroll& info, InfoPanel panel) {
     auto* scroll = ResolveResolveWeakObject()(&info.infoScroll);
     auto* slate = scroll ? Field<void*>(scroll, 0x870) : nullptr;
     const auto now = GetTickCount64();
@@ -10286,8 +10422,11 @@ void TickOutfitInfoScroll(FitInfoScroll& info) {
     }
     const auto getState = GamepadStateReader();
     bool gamepadPrompt = info.infoScrollUsesGamepad;
-    float direction = (GetAsyncKeyState(VK_NEXT) < 0 ? 1.0f : 0.0f) -
-                      (GetAsyncKeyState(VK_PRIOR) < 0 ? 1.0f : 0.0f);
+    const bool equipment = panel == InfoPanel::Equipment;
+    const int up = equipment ? 'I' : VK_PRIOR;
+    const int down = equipment ? 'K' : VK_NEXT;
+    float direction = (GetAsyncKeyState(down) < 0 ? 1.0f : 0.0f) -
+                      (GetAsyncKeyState(up) < 0 ? 1.0f : 0.0f);
     if (direction != 0.0f) gamepadPrompt = false;
     if (direction == 0.0f && getState) {
         for (DWORD controller = 0; controller < XUSER_MAX_COUNT; ++controller) {
@@ -10320,8 +10459,8 @@ void TickOutfitInfoScroll(FitInfoScroll& info) {
     if (gamepadPrompt != info.infoScrollUsesGamepad) {
         info.infoScrollUsesGamepad = gamepadPrompt;
         if (auto* prompt = ResolveResolveWeakObject()(&info.infoScrollPrompt)) {
-            SetText(prompt, gamepadPrompt ? GameText(L"<button=RS> Scroll")
-                                         : GameText(L"[PgUp] [PgDn] Scroll"));
+            SetText(prompt, equipment ? equipmentScrollHint :
+                gamepadPrompt ? GameText(L"<button=RS> Scroll") : GameText(L"[PgUp] [PgDn] Scroll"));
         }
     }
     if (end > 0.0f && direction != 0.0f) {
@@ -10416,7 +10555,7 @@ void* CreateOutfitInfoScroll(void* window, void* panel, void* body) {
                                          viewport.right, 26.0f};
         if (AttachCanvasChild(canvas, prompt, groupSlot, promptBounds)) {
             ResolveNamedCall<void(*)(void*, int), kNamedSetCanvasLayer>()(Field<void*>(prompt, 0x28), 10);
-            SetText(prompt, GameText(L"[PgUp] [PgDn] Scroll"));
+            SetText(prompt, equipmentScrollHint);
             SetWidgetScale(prompt, {0.78f, 0.78f});
             SetVisibility(prompt, kHitTestInvisible);
             ResolveSetWeakObject()(&outfitList.infoScrollPrompt, prompt);
@@ -11009,6 +11148,7 @@ struct ChangingRoomInfo : FitInfoScroll {
     std::uint64_t menu{};
     std::uint64_t backdropSlot{};
     CanvasOffsets backdropBounds{};
+    CanvasOffsets expandedBounds{};
     std::array<std::byte, 24> backdropAnchors{};
     std::uint64_t panelSlot{};
     int index{-1};
@@ -11076,7 +11216,7 @@ void TickChangingRoomInfo() {
     }
     auto* menu = ResolveResolveWeakObject()(&changingRoomInfo.menu);
     if (menu && changingRoomInfo.expanded && Field<int>(menu, 0x418) == 4) {
-        TickOutfitInfoScroll(changingRoomInfo);
+        TickOutfitInfoScroll(changingRoomInfo, InfoPanel::ChangingBooth);
     }
 }
 
@@ -11092,13 +11232,7 @@ void SetChangingRoomInfoExpanded(bool expanded) {
         std::memcpy(anchors, info.backdropAnchors.data(), info.backdropAnchors.size());
         if (expanded) {
             if (auto* panel = ResolveResolveWeakObject()(&info.panelSlot)) {
-                bounds = Field<CanvasOffsets>(panel, 0x38);
-                const auto alignment = Field<Size>(panel, 0x58);
-                constexpr float height = 432.0f;
-                bounds.left -= 24.0f;
-                bounds.top += (height - bounds.bottom) * alignment.height - 10.0f;
-                bounds.right += 48.0f;
-                bounds.bottom = height;
+                bounds = info.expandedBounds;
                 std::memcpy(anchors, static_cast<const std::byte*>(panel) + 0x48, info.backdropAnchors.size());
             }
         }
@@ -11133,7 +11267,31 @@ void* CreateChangingRoomInfoScroll(void* menu, void* body) {
     if (!canvas || original.right <= 20.0f || original.bottom <= 0.0f) {
         return nullptr;
     }
-    const CanvasOffsets viewport{original.left, original.top, original.right - 14.0f, 340.0f};
+    auto* parentSlot = Field<void*>(canvas, 0x28);
+    const bool hasPanel = IsCanvasSlot(parentSlot);
+    auto panel = hasPanel ? Field<CanvasOffsets>(parentSlot, 0x38) : CanvasOffsets{};
+    const float alignY = hasPanel ? Field<Size>(parentSlot, 0x58).height : 0.f;
+    CanvasOffsets viewport{}, bar{}, footer{};
+#ifdef RETROFITS_FRAMEWORK
+    if (FrameworkOwnsLayout()) {
+        const RF_RoomRect text{original.left, original.top, original.right, original.bottom};
+        const RF_RoomRect frame{panel.left, panel.top, panel.right, panel.bottom};
+        RF_RoomLayout plan{};
+        if (!RF_LayoutRetroFITSRoom(&text, &frame, alignY, &plan)) return nullptr;
+        auto offsets = [](RF_RoomRect r) { return CanvasOffsets{r.x, r.y, r.width, r.height}; };
+        viewport = offsets(plan.viewport);
+        bar = offsets(plan.bar);
+        footer = offsets(plan.footer);
+        info.expandedBounds = offsets(plan.backdrop);
+    } else
+#endif
+    {
+        viewport = {original.left, original.top, original.right - 14.f, 340.f};
+        bar = {viewport.left + viewport.right + 7.f, viewport.top, 5.f, viewport.bottom};
+        footer = {viewport.left, viewport.top + viewport.bottom + 6.f, viewport.right, 28.f};
+        info.expandedBounds = {panel.left - 24.f, panel.top + (432.f - panel.bottom) * alignY - 10.f,
+                               panel.right + 48.f, 432.f};
+    }
     auto* scroll = AttachInfoScroll(canvas, slot, viewport, info);
     if (!scroll) {
         return nullptr;
@@ -11148,7 +11306,6 @@ void* CreateChangingRoomInfoScroll(void* menu, void* body) {
         info.infoScroll = 0;
         return nullptr;
     }
-    const CanvasOffsets bar{viewport.left + viewport.right + 7.0f, viewport.top, 5.0f, viewport.bottom};
     AttachInfoScrollIndicator(canvas, scrollSlot, bar, info);
     auto* summary = ResolveNamedCall<void*(*)(void*, const std::uint64_t*), kNamedFindNamedPanel>()(
         menu, WidgetName("Member_Selected"));
@@ -11157,7 +11314,6 @@ void* CreateChangingRoomInfoScroll(void* menu, void* body) {
         copy, WidgetName("Txt_ClothesName")) : nullptr;
     if (prompt) {
         DeletePanelChild(prompt);
-        const CanvasOffsets footer{viewport.left, viewport.top + viewport.bottom + 6.0f, viewport.right, 28.0f};
         if (AttachCanvasChild(canvas, prompt, scrollSlot, footer)) {
             ResolveNamedCall<void(*)(void*, int), kNamedSetCanvasLayer>()(Field<void*>(prompt, 0x28), 10);
             SetWidgetScale(prompt, {0.78f, 0.78f});
@@ -11167,8 +11323,7 @@ void* CreateChangingRoomInfoScroll(void* menu, void* body) {
         }
     }
 
-    auto* parentSlot = Field<void*>(canvas, 0x28);
-    auto* root = IsCanvasSlot(parentSlot)
+    auto* root = hasPanel
         ? Field<void*>(parentSlot, 0x28) : nullptr;
     if (root) {
         weak(&info.panelSlot, parentSlot);
@@ -11316,6 +11471,7 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
     const auto currentItem = equipped >= 0 && equipped < items.count
         ? items.data[equipped] : (items.count > 0 ? items.data[0] : 0);
     const bool beachwear = IsBeachwearRoom(menu);
+    ResolveRestoredFit(player);
     const auto& active = customOutfits[player];
     changingRoom.player = player;
     changingRoom.allowLooks = !beachwear && !IsMainMenuFitChangeLocked();
@@ -11507,7 +11663,7 @@ void SetupChangingRoomOutfit(void* menu, void* row, int index) {
     UpdateBoothFavoriteStar(menu, row, billboard, entry && OutfitFavorite(FavoriteKey(entry->choice)));
     const auto* choice = entry && UsesModelOverride(entry->choice) ? &entry->choice : nullptr;
     const auto portrait = billboard && choice ? OutfitPortraitPath(*choice) : std::string{};
-    auto* image = portrait.empty() ? nullptr : LoadOutfitPortrait(*choice, portrait);
+    auto* image = portrait.empty() ? nullptr : LoadOutfitPortrait(*choice, portrait, menu);
     if (entry || (billboard && TrackedWeakObject(changingRoom.menu) == menu)) {
         std::uint64_t widget{}, texture{};
         if (billboard) SetTrackedWeakObject(widget, billboard);
@@ -12534,6 +12690,9 @@ std::byte* AllocateNearGame() {
 
 template<mesh_compatibility::Target target>
 bool InstallNativeOutfitMount() {
+#ifdef RETROFITS_FRAMEWORK
+    return false; // Paired builds delegate both routes to the host.
+#else
     constexpr auto site = Binding::nativeOutfitMountSite;
     constexpr std::uint8_t expected[] = {0x48, 0x8B, 0x01, 0xFF, 0x50, 0x48};
     if (std::memcmp(At<const void*>(site), expected, sizeof(expected)) != 0) {
@@ -12562,6 +12721,7 @@ bool InstallNativeOutfitMount() {
         return false;
     }
     return true;
+#endif
 }
 
 void SetPickerText104(void* label, const GameArray<wchar_t>& text) {
@@ -13163,6 +13323,9 @@ bool Install() {
                                               "Rebirth Steam 1.005 detected.\r\n");
     }
 
+#ifdef RETROFITS_FRAMEWORK
+    RF_BeginRetroFITS();
+#endif
     const bool legacy = build == RebirthBuild::Steam104;
     const auto layout = legacy ? RuntimeLayout::Rebirth104 : RuntimeLayout::Rebirth105;
     try {
@@ -13376,7 +13539,9 @@ bool InstallRebirth105() {
     ResolveEquipmentCallbacksBeforePatching();
     ResolveChangingRoomCallbacksBeforePatching();
     Patch patches[] = {
+#ifndef RETROFITS_FRAMEWORK
         EquipmentPatch({Binding::mountLooseStockOutfitSite, Binding::mountLooseStockOutfit}, reinterpret_cast<const void*>(MountLooseStockOutfit)),
+#endif
         EquipmentPatch({Binding::setEquipmentManualTextSite, Binding::setEquipmentManualLabel}, reinterpret_cast<const void*>(SetEquipmentManualText)),
         EquipmentPatch({Binding::identifyPickupArtworkSite, Binding::makeSoftObjectPath}, reinterpret_cast<const void*>(IdentifyPickupArtwork)),
         EquipmentPatch({Binding::setPickupArtworkSite, Binding::setBillboardSoftImage}, reinterpret_cast<const void*>(SetPickupArtwork)),
@@ -13402,15 +13567,21 @@ bool InstallRebirth105() {
         EquipmentPatch({Binding::calculateCharacterStatsWithFitsSite, Binding::calculateCharacterStats}, reinterpret_cast<const void*>(CalculateCharacterStatsWithFits)),
         EquipmentPatch({Binding::mergeFitDerivedStatsSite, Binding::mergeDerivedStats}, reinterpret_cast<const void*>(MergeFitDerivedStats)),
         EquipmentPatch({Binding::openNewGameOptionsSite, Binding::openNewGameOptions}, reinterpret_cast<const void*>(OpenNewGameOptions)),
+#ifndef RETROFITS_FRAMEWORK
         EquipmentPatch({Binding::refreshCharacterSelectorSite, Binding::refreshCharacterSelector},
                         reinterpret_cast<const void*>(RefreshCharacterSelectorAttributes)),
+#endif
         EquipmentPatch(kEquipment.setupCategory, reinterpret_cast<const void*>(SetupCategory)),
         EquipmentPatch(kEquipment.selectCategory, reinterpret_cast<const void*>(SelectCategory)),
         EquipmentPatch(kEquipment.pressCategory, reinterpret_cast<const void*>(PressCategory)),
+#ifndef RETROFITS_FRAMEWORK
         EquipmentPatch(kEquipment.refreshCategories, reinterpret_cast<const void*>(RefreshCategories)),
+#endif
         EquipmentPatch({Binding::closeConfirmedMessageSite, Binding::closeMessagePanel}, reinterpret_cast<const void*>(CloseConfirmedMessage)),
         EquipmentPatch({Binding::setupStatusRowSite, Binding::setupStatusRow}, reinterpret_cast<const void*>(SetupStatusRow)),
+#ifndef RETROFITS_FRAMEWORK
         EquipmentPatch({Binding::setupExpandedStatusRowSite, Binding::setupExpandedStatusRow}, reinterpret_cast<const void*>(SetupExpandedStatusRow)),
+#endif
         EquipmentPatch(kEquipment.setupPicker, reinterpret_cast<const void*>(SetupEquipmentPickerRow)),
         EquipmentPatch(kEquipment.selectPicker, reinterpret_cast<const void*>(SelectEquipmentPickerRow)),
         EquipmentPatch(kEquipment.pressPicker, reinterpret_cast<const void*>(PressEquipmentPickerRow)),
@@ -13438,9 +13609,11 @@ bool InstallRebirth105() {
     const CallbackPatch callbacks[] = {
         {Binding::changingRoomKeyDownSlot, At<void*>(Binding::changingRoomKeyDown),
          reinterpret_cast<const void*>(ChangingRoomKeyDown)},
+#ifndef RETROFITS_FRAMEWORK
         {Binding::equipmentKeyDownSlot, reinterpret_cast<void*>(ResolveNamedCall<void*(*)(void*, void*, void*, void*), kNamedEquipmentKeyDown>()), reinterpret_cast<const void*>(EquipmentKeyDown)},
         {kEquipment.measureCategorySlot, At<void*>(kEquipment.measureCategory),
          reinterpret_cast<const void*>(MeasureCategory)},
+#endif
         {Binding::shopSetQuantitySlot, reinterpret_cast<void*>(ResolveNamedCall<int(*)(void*, int, int, int, bool), kNamedSetShopPurchaseQuantity>()), reinterpret_cast<const void*>(SetShopPurchaseQuantity)},
         {Binding::shopCheckAffordabilitySlot, reinterpret_cast<void*>(ResolveNamedCall<bool(*)(void*, int), kNamedShopCheckAffordability>()), reinterpret_cast<const void*>(ShopCanAffordProduct)},
         {Binding::shopCommitPurchaseSlot, reinterpret_cast<void*>(ResolveNamedCall<void(*)(void*, int, int), kNamedCommitShopPurchase>()), reinterpret_cast<const void*>(CommitShopPurchase)},
@@ -13453,9 +13626,24 @@ bool InstallRebirth105() {
         Log("Could not install verified game hooks. retroFITS is inactive.\r\n");
         return false;
     }
+#ifdef RETROFITS_FRAMEWORK
+    // Register only FITS content and shortcuts. No category sizing callbacks.
+    static const RF_FitsPair pair{
+        sizeof(RF_FitsPair), RF_FitsHostLayout, L"" RETROFITS_VERSION,
+        ReadFitsPreferences, CommitFitsPreferences, nullptr, nullptr,
+        [](void* window, void* reply, const void* geometry, const void* event) {
+            return EquipmentKeyDown(window, reply, const_cast<void*>(geometry), const_cast<void*>(event));
+        }
+    };
+    if (!RF_ConnectRetroFITS(&pair) || !ConnectFramework()) {
+        Log("Archive service unavailable. Paired startup stopped.\r\n");
+        return false;
+    }
+#else
     if (!InstallNativeOutfitMount<mesh_compatibility::Target::Rebirth105>()) {
         Log("Native End/Mods mount hook unavailable; legacy outfits there will be skipped\r\n");
     }
+#endif
     if (!InstallWeaponRegistration()) Log("Native weapon registration unavailable\r\n");
     Log("retroFITS loaded for Rebirth 1.005\r\n");
     return true;
@@ -13466,7 +13654,12 @@ bool InstallRebirth105() {
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         retrofitsModule = module;
+#ifdef RETROFITS_FRAMEWORK
+        // Don't continue startup with unprocessed legacy models on a failed attach.
+        if (!Install()) return FALSE;
+#else
         Install();
+#endif
     }
     return TRUE;
 }

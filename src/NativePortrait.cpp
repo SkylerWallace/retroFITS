@@ -1490,13 +1490,15 @@ void FinishBatch(Logger log) {
 
 template<class Input>
 static void* ImportTexture(const char* function, const char* parameter, const Input& input,
-                           Dispatch dispatch, Logger log) {
+                           Dispatch dispatch, Logger log, void* worldContext = nullptr) {
     try {
         auto* rendering = DefaultObject("KismetRenderingLibrary");
-        auto* world = FindPlayableWorld(DefaultObject("GameplayStatics"), dispatch);
-        if (!world) return nullptr;
+        // The booth can temporarily unpossess the field pawn. The live menu
+        // itself supplies Unreal's world context for this synchronous import.
+        if (!worldContext) worldContext = FindPlayableWorld(DefaultObject("GameplayStatics"), dispatch);
+        if (!worldContext) return nullptr;
         Call import(rendering, function);
-        import.Put("WorldContextObject", world).Put(parameter, input).Invoke(dispatch);
+        import.Put("WorldContextObject", worldContext).Put(parameter, input).Invoke(dispatch);
         return import.Get<void*>("ReturnValue");
     } catch (const std::exception& error) {
         log((std::string("Native portrait import failed: ") + error.what() + "\r\n").c_str());
@@ -1509,12 +1511,12 @@ void* LoadTexture(const wchar_t* filename, std::size_t length, Dispatch dispatch
     return ImportTexture("ImportFileAsTexture2D", "Filename", String{filename, count, count}, dispatch, log);
 }
 
-void* LoadEmbeddedTexture(std::string_view png, Dispatch dispatch, Logger log) {
+void* LoadEmbeddedTexture(std::string_view png, Dispatch dispatch, Logger log, void* worldContext) {
     if (png.empty() || png.size() > INT32_MAX) return nullptr;
     // ImportBufferAsTexture2D reads a const TArray<uint8>& synchronously.
     struct Buffer { const char* data; int length, capacity; };
     const auto count = static_cast<int>(png.size());
-    return ImportTexture("ImportBufferAsTexture2D", "Buffer", Buffer{png.data(), count, count}, dispatch, log);
+    return ImportTexture("ImportBufferAsTexture2D", "Buffer", Buffer{png.data(), count, count}, dispatch, log, worldContext);
 }
 
 }

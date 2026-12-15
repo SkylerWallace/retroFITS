@@ -19,6 +19,26 @@ struct Choice {
     bool Same(const Choice& other) const { return custom == other.custom && spec == other.spec; }
 };
 
+// The save reader runs before the new world's inventory and flags are
+// available. Keep the selection inert until a character or menu needs it.
+struct RestoredFit {
+    Choice pending{};
+
+    const Choice& ForSave(const Choice& active) const {
+        return pending.Selected() ? pending : active;
+    }
+
+    template<class CanWear>
+    bool Resolve(Choice& active, CanWear canWear) {
+        if (!pending.Selected()) return true;
+        const auto saved = pending;
+        pending = {}; // A native unlock query can call back into the menu.
+        if (!canWear(saved)) return false;
+        active = saved;
+        return true;
+    }
+};
+
 template<std::size_t Players>
 struct Wardrobe {
     std::array<Choice, Players> looks{};

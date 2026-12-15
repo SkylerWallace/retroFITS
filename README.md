@@ -103,7 +103,7 @@ If a profile makes a weapon family equippable, all its finishes share one item i
 
 ### FITS Info and unlocks
 
-Highlight a FIT to see its description, AP progression, and any stat changes, Materia, or passives in **FITS Info**. Scroll longer descriptions with the right stick, Page Up and Page Down, or the mouse wheel over the panel. The Attributes panel previews stat changes in the game's comparison colors. Use the **Enable Modifiers** or **Disable Modifiers** prompt while FITS is focused to control outfit effects for that character. Saving the game records each character's setting with that save.
+Highlight a FIT to see its description, AP progression, and any stat changes, Materia, or passives in **FITS Info**. In Materia & Equipment, press **I** to scroll up and **K** to scroll down. You can also use the right stick or the mouse wheel over the panel. The Changing Booth keeps Page Up and Page Down. The Attributes panel previews stat changes in the game's comparison colors. Use the **Enable Modifiers** or **Disable Modifiers** prompt while FITS is focused to control outfit effects for that character. Saving the game records each character's setting with that save.
 
 <img src="docs/screenshots/fits-menu.png" alt="The FITS outfit list and FITS Info panel" width="560">
 
