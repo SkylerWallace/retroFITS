@@ -3303,6 +3303,15 @@ std::filesystem::path generatedPortraitMods;
 std::unordered_set<std::string> mountedPortraitRoots;
 HANDLE generatedPortraitWorker = nullptr;
 bool ignoreIncludedPortraits = false;
+bool ForcePortraits() {
+#ifdef RETROFITS_FRAMEWORK
+    extern int ReadFitsFlags() noexcept;
+    const int flags = ReadFitsFlags();
+    return flags >= 0 && (flags & 2);
+#else
+    return false;
+#endif
+}
 bool capturePortraitVariants = false;
 
 namespace modular_outfit {
@@ -3505,7 +3514,7 @@ void InitializeLegacyNativePortraits() {
         return;
     }
     generatedPortraitMods = root;
-    ignoreIncludedPortraits = fs::is_regular_file(root / L".retrofits-ignore-included-portraits");
+    ignoreIncludedPortraits = ForcePortraits() || fs::is_regular_file(root / L".retrofits-ignore-included-portraits");
     capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants");
     const auto regenerate = fs::is_regular_file(root / L".retrofits-regenerate-portraits");
     QueueStartupPortraits(end, regenerate);
@@ -3580,7 +3589,7 @@ void ReadOutfitPacks() {
     const auto cacheRoot = root / L".retrocache";
     std::error_code error;
     generatedPortraitMods = root;
-    ignoreIncludedPortraits = fs::is_regular_file(root / L".retrofits-ignore-included-portraits", error);
+    ignoreIncludedPortraits = ForcePortraits() || fs::is_regular_file(root / L".retrofits-ignore-included-portraits", error);
     capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants", error);
     const auto profiles = root / L".retroprofiles";
     portraitWatch.Changed(end / L".retrocache" / L"portraits");
@@ -10224,7 +10233,7 @@ void SetFitShopPortrait(void* panel, std::size_t outfitIndex) {
         return;
     }
     const auto& outfit = importedOutfits[outfitIndex];
-    const auto path = NormalizePortraitPath(outfit.shopPortraitPath);
+    const auto path = NormalizePortraitPath(ignoreIncludedPortraits ? outfit.portraitPath : outfit.shopPortraitPath);
     // Shop_ItemInfo uses Billboard_Item for its item artwork.
     auto* billboard = FindWidget(panel, "Billboard_Item");
     if (!billboard) {

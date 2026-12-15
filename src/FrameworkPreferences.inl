@@ -3,12 +3,13 @@ int ReadFitsFlags() noexcept {
     try {
         const auto path = modular_outfit::SettingsPath();
         if (path.empty()) return -1;
-        return GetPrivateProfileIntW(L"OutfitMenu", L"LovelessOverride", 0, path.c_str()) ? 1 : 0;
+        return (GetPrivateProfileIntW(L"OutfitMenu", L"LovelessOverride", 0, path.c_str()) ? 1 : 0) |
+               (GetPrivateProfileIntW(L"OutfitMenu", L"ForcePortraits", 0, path.c_str()) ? 2 : 0);
     } catch (...) { return -1; }
 }
 
 bool& KeepLovelessOverride() {
-    static bool enabled = ReadFitsFlags() == 1;
+    static bool enabled = (ReadFitsFlags() & 1) && ReadFitsFlags() >= 0;
     return enabled;
 }
 
@@ -66,16 +67,22 @@ int CommitFitsPreferences(RF_FitsOptions before, RF_FitsOptions next) noexcept {
 int SaveFitsSettings(RF_FitsOptions before, RF_FitsOptions next, int oldFlags, int flags) noexcept {
     try {
         const auto path = modular_outfit::SettingsPath();
-        if (unsigned(flags) > 1 || oldFlags != ReadFitsFlags() || oldFlags < 0) return 0;
-        const auto write = [&](int value) {
-            return WritePrivateProfileStringW(L"OutfitMenu", L"LovelessOverride", value ? L"1" : L"0", path.c_str());
+        if (unsigned(flags) > 3 || oldFlags != ReadFitsFlags() || oldFlags < 0) return 0;
+        const auto attributes = GetFileAttributesW(path.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES &&
+            (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return 0;
+        const auto write = [&](int bit, int value) {
+            return !((oldFlags ^ flags) & bit) || WritePrivateProfileStringW(L"OutfitMenu",
+                bit == 1 ? L"LovelessOverride" : L"ForcePortraits", value & bit ? L"1" : L"0", path.c_str());
         };
-        if (oldFlags != flags && !write(flags)) return 0;
-        if (!CommitFitsPreferences(before, next)) {
-            if (oldFlags != flags && !write(oldFlags)) Log("FITS settings rollback failed.\r\n");
+        if (!write(1, flags)) return 0;
+        const bool portraitsSaved = write(2, flags);
+        if (!portraitsSaved || !CommitFitsPreferences(before, next)) {
+            if (!write(1, oldFlags) || (portraitsSaved && !write(2, oldFlags)))
+                Log("FITS settings rollback failed.\r\n");
             return 0;
         }
-        KeepLovelessOverride() = flags != 0;
+        KeepLovelessOverride() = (flags & 1) != 0;
         return 1;
     } catch (...) { return 0; }
 }
