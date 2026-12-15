@@ -109,6 +109,14 @@ Highlight a FIT to see its description, AP progression, and any stat changes, Ma
 
 On both Steam versions, retroFITS generates missing portraits for supported outfits at the title menu. It keeps included artwork and reuses cached portraits on later launches.
 
+With the **matched reFramework build**, open **Options → Mods → retroFITS** for these additional settings.
+
+- **Loveless Outfits Override** keeps selected appearances when the play starts. It defaults to Off.
+- **Force In-Game Portraits** replaces included Dresscode portraits with generated screenshots for supported outfits after restarting the game.
+- **Clear In-Game Screenshot Cache** schedules cleanup at the next launch. From the title screen, **Recapture Now** starts a fresh batch immediately. Mounted files stay available until restart. The in-game menu offers **On Restart** only.
+- **Override Cache Location** lets you move the files or leave them in place when changing folders. The switch happens on the next game launch. Choose a writable local folder for the dedicated `retroFITS-Cache` subfolder. **Keep Current** cancels a pending change. The default locations are `End\.retrocache` and `End\Mods\.retrocache`.
+- **Open Cache Folder** opens the active **Converted Outfits** or **Generated Screenshots** folder in File Explorer. Use Properties to check its size. The mod never scans for a size total.
+
 Some FITS unlock through chests, shops, or quests. Outfit mods without acquisition requirements are available immediately. The LOVELESS outfits unlock after the play. retroFITS includes portraits for Cloud, Barret, Tifa, Aerith and Yuffie. Red XIII and Cait Sith use their in-game artwork.
 
 ### Changing rooms

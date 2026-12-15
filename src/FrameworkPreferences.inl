@@ -9,7 +9,10 @@ int ReadFitsFlags() noexcept {
 }
 
 bool& KeepLovelessOverride() {
-    static bool enabled = (ReadFitsFlags() & 1) && ReadFitsFlags() >= 0;
+    static bool enabled = [] {
+        const auto flags = ReadFitsFlags();
+        return flags >= 0 && (flags & 1);
+    }();
     return enabled;
 }
 

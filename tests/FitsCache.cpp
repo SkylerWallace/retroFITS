@@ -31,13 +31,18 @@ int main() {
     fs::create_directories(Pictures(game));
     fs::create_directory(other);
     std::ofstream(Archives(game) / "test") << "data";
-    std::ofstream(Pictures(game) / "picture") << "image";
+    fs::create_directories(Pictures(game) / "portraits/slot");
+    std::ofstream(Pictures(game) / "portraits/slot/picture") << "image";
     Location state{game,game,{},0};
+    assert(BrowseFolder(game,1)==Archives(game) && BrowseFolder(game,2)==Pictures(game));
+    try { BrowseFolder(game,3); assert(false); } catch (const std::runtime_error&) {}
     state.Stage(1,other);
     assert(state.active == game && fs::exists(Archives(game) / "test"));
     state.Start();
     assert(!state.action && state.active != game && !fs::exists(Archives(game) / "test"));
-    assert(fs::exists(Archives(state.active) / "test") && fs::exists(Pictures(state.active) / "picture"));
+    assert(fs::exists(Archives(state.active) / "test") && fs::exists(Pictures(state.active) / "portraits/slot/picture"));
+    assert(!fs::exists(Pictures(game) / "portraits/slot"));
+    assert(BrowseFolder(state.active,1)==Archives(other / "retroFITS-Cache"));
     state.Stage(3);
     std::ofstream(Archives(game) / "test") << "different";
     try { state.Start(); assert(false); } catch (const std::runtime_error&) {}

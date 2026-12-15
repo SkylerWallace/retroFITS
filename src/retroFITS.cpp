@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <Xinput.h>
 #ifdef RETROFITS_FRAMEWORK
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
 #include "ArchiveCore.hpp"
 #include "RetroFitsPair.h"
 #include <functional>
@@ -3304,9 +3306,13 @@ std::filesystem::path generatedPortraitMods;
 std::unordered_set<std::string> mountedPortraitRoots;
 HANDLE generatedPortraitWorker = nullptr;
 bool ignoreIncludedPortraits = false;
+#ifdef RETROFITS_FRAMEWORK
+int ReadFitsFlags() noexcept;
+bool& KeepLovelessOverride();
+#endif
+
 bool ForcePortraits() {
 #ifdef RETROFITS_FRAMEWORK
-    extern int ReadFitsFlags() noexcept;
     const int flags = ReadFitsFlags();
     return flags >= 0 && (flags & 2);
 #else
@@ -3500,6 +3506,16 @@ void QueueStartupPortraits(const std::filesystem::path& end, bool regenerate) {
 }
 
 #ifdef RETROFITS_FRAMEWORK
+int OpenCacheFolder(int choice) noexcept {
+    try {
+        if (generatedPortraitMods.empty()) return 0;
+        const auto& state = fits_cache::Current(generatedPortraitMods.parent_path());
+        const auto folder = fits_cache::BrowseFolder(state.active, choice);
+        return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", folder.c_str(),
+                                                       nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+    } catch (...) { Log("Could not open cache folder.\r\n"); return 0; }
+}
+
 int CacheLocation(int action, const wchar_t* folder, wchar_t* display, unsigned capacity) noexcept {
     try {
         if (generatedPortraitMods.empty()) return -1;
@@ -4497,7 +4513,6 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
     bool stageActor{};
     const auto player = OutfitPlayerForClass(type, &stageActor);
 #ifdef RETROFITS_FRAMEWORK
-    extern bool& KeepLovelessOverride();
     const bool keepOverride = stageActor && KeepLovelessOverride();
 #else
     constexpr bool keepOverride = false;
@@ -13679,7 +13694,7 @@ bool InstallRebirth105() {
         [](void* window, void* reply, const void* geometry, const void* event) {
             return EquipmentKeyDown(window, reply, const_cast<void*>(geometry), const_cast<void*>(event));
         }
-    }, ReadFitsFlags, SaveFitsSettings, ScreenshotAction, CacheLocation};
+    }, ReadFitsFlags, SaveFitsSettings, ScreenshotAction, CacheLocation, OpenCacheFolder};
     if (!RF_ConnectRetroFITS(&pair.base) || !ConnectFramework()) {
         Log("Archive service unavailable. Paired startup stopped.\r\n");
         return false;

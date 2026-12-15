@@ -7,6 +7,19 @@ namespace fits_cache {
 inline fs::path Archives(const fs::path& base) { return base / L"Mods" / L".retrocache"; }
 inline fs::path Pictures(const fs::path& base) { return base / L".retrocache"; }
 
+inline fs::path BrowseFolder(const fs::path& base, int choice) {
+    if (choice != 1 && choice != 2) throw std::runtime_error("Invalid cache folder");
+    const auto path = choice == 1 ? Archives(base) : Pictures(base);
+    if (!Plain(base, true)) throw std::runtime_error("Cache unavailable");
+    if (choice == 1) {
+        fs::create_directory(path.parent_path());
+        if (!Plain(path.parent_path(), true)) throw std::runtime_error("Invalid Mods folder");
+    }
+    fs::create_directory(path);
+    if (!Plain(path, true)) throw std::runtime_error("Invalid cache folder");
+    return path;
+}
+
 // One atomic record per installation. The old base remains authoritative
 // until both trees have been verified at the destination.
 struct Location {
@@ -104,13 +117,14 @@ struct Location {
                 if (fs::exists(dir) && !Plain(dir, true)) throw std::runtime_error("Unsafe cache root");
         }
         ClearBeforeMount(Pictures(active));
-        std::vector<fs::path> originals;
+        std::vector<fs::path> originals, directories;
         if (action % 2) for (const auto& source : {Pictures(active), Archives(active)}) {
             if (!fs::exists(source)) continue;
             for (const auto& entry : fs::recursive_directory_iterator(source)) {
                 const auto& from = entry.path();
                 const auto to = pending / from.lexically_relative(active);
                 if (Plain(from, true)) {
+                    directories.push_back(from);
                     if (fs::exists(to) && !Plain(to, true)) throw std::runtime_error("Unsafe cache destination");
                     continue;
                 }
@@ -126,6 +140,9 @@ struct Location {
         next.Save();
         *this = std::move(next);
         for (const auto& file : originals) fs::remove(file);
+        // The portrait publisher expects an absent slot when rebuilding.
+        for (auto dir = directories.rbegin(); dir != directories.rend(); ++dir)
+            if (Plain(*dir, true) && fs::is_empty(*dir)) fs::remove(*dir);
     }
 };
 
