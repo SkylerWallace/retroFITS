@@ -141,6 +141,9 @@ The player confirmed the following on RC1, Steam build 23447986, after upgrading
 
 ## LOVELESS
 
+- [ ] Before the Chapter 12 date, confirm distinct Outfit Appearance overrides for the cast. Check them in the field and in the menu. During the play, check Alphreid and the scripted mask change, Rosa, Varvados, the other cast members and the song. Look for `LOVELESS using scripted costume` in the log. After the play, verify that the original appearances and modular settings return without reselecting them.
+- [ ] During a non-interactive shot, tap Pause once on keyboard and once on controller in separate trials. Verify the pause screen stays open until dismissed. Repeat outside LOVELESS.
+
 - [x] On Steam 1.005, the diagnostic build loaded the embedded Cloud portrait in FITS Info. It reproduced the missing back attachment in both the equipment menu and the field.
 - [x] RC5 replaced the visibility workaround with an upper-spine attachment. RC6 has identical executable code and removes Blender metadata from the five portraits. Their compressed pixels and color information match the approved renders. Red XIII and Cait Sith keep the native portraits.
 - [x] A local simulation exercised the RC6 attachment logic with the 1.004 and 1.005 layouts for both menu and field actors. The test covered retries, a missing spine, a working back bone, a different parent, a different outfit, 180 attached frames and a draw and return to the back.

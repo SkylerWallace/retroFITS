@@ -256,6 +256,14 @@ static void CheckBoothPortraits() {
 
 static void CheckLoveless() {
     using namespace loveless;
+    for (int step = 12120; step < 12130; ++step) {
+        assert(UseScriptedCostume(false, true, step));
+        assert(!UseScriptedCostume(true, true, step));
+        assert(!UseScriptedCostume(false, false, step));
+    }
+    assert(!UseScriptedCostume(false, true, 12119));
+    assert(!UseScriptedCostume(false, true, 12130));
+    assert(!UseScriptedCostume(false, true, 0));
     std::vector<std::wstring> keys;
     for (const auto& fit : outfits) {
         const auto& options = fit.profile.options;

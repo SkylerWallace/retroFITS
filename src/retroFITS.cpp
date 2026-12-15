@@ -4085,7 +4085,8 @@ custom_model_import::Appearance LoadOutfitAppearance(const OutfitChoice& choice,
     return {};
 }
 
-std::uint8_t OutfitPlayerForClass(void* type) {
+std::uint8_t OutfitPlayerForClass(void* type, bool* stageActor = nullptr) {
+    if (stageActor) *stageActor = false;
     if (!type) {
         return kPlayerCount;
     }
@@ -4095,6 +4096,7 @@ std::uint8_t OutfitPlayerForClass(void* type) {
         char name[96];
         std::snprintf(name, sizeof(name), "%s_C", costume.spec);
         if (body == CostumeSpec(name)) {
+            if (stageActor) *stageActor = costume.unlock == OutfitRequirement::Loveless;
             return costume.player;
         }
     }
@@ -4322,6 +4324,8 @@ bool RefreshLiveBody(void* actor, std::uint8_t player, bool menu) {
     return true;
 }
 
+int ChapterProgress();
+
 void* SpawnPartyActor(void* world, void* type, const void* position, const void* rotation,
                       const void* parameters) {
     const auto spawn = ResolveSpawnPartyActor();
@@ -4344,7 +4348,14 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
         }
         return actor;
     }
-    const auto player = OutfitPlayerForClass(type);
+    bool stageActor{};
+    const auto player = OutfitPlayerForClass(type, &stageActor);
+    // Leave stage doubles entirely to the director. Keep the field actor,
+    // saved look and modular settings intact for the return from the play.
+    if (stageActor && loveless::UseScriptedCostume(menu, stageActor, ChapterProgress())) {
+        Log(("LOVELESS using scripted costume for player " + std::to_string(player) + "\r\n").c_str());
+        return stock();
+    }
     const bool legacy = legacyRuntime;
     const auto recordActor = [&](void* actor) {
         if (player < kPlayerCount) {

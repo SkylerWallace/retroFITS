@@ -4,6 +4,12 @@
 
 namespace loveless {
 
+// Chapt_0012_121..125 and the pre-play checkpoints share the date
+// interval. 12130 starts the return to the colosseum.
+constexpr bool UseScriptedCostume(bool menu, bool stageActor, int progress) {
+    return !menu && stageActor && progress >= 12120 && progress < 12130;
+}
+
 struct Outfit {
     const char* spec;
     std::uint8_t player;
