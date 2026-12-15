@@ -20,6 +20,7 @@ extern "C" __declspec(dllimport) int RF_InstallArchiveRoutes();
 #include "Loveless.h"
 #include "OutfitCache.h"
 #include "CacheMaintenance.h"
+#include "FitsCache.h"
 #include "Startup.h"
 #include <unordered_set>
 #include "OutfitAppearance.h"
@@ -3496,6 +3497,20 @@ void QueueStartupPortraits(const std::filesystem::path& end, bool regenerate) {
     if (haveJobs) StartPortraitWorker(end);
 }
 
+#ifdef RETROFITS_FRAMEWORK
+int ScreenshotAction(int action) noexcept {
+    try {
+        if (generatedPortraitMods.empty()) return 0;
+        const auto end = generatedPortraitMods.parent_path();
+        const auto cache = end / L".retrocache";
+        if (!action) return fits_cache::Plain(fits_cache::ClearMarker(cache), false);
+        if (generatedPortraitWorker || (action != 1 && action != 2) || !fits_cache::RequestClear(cache)) return 0;
+        if (action == 2) QueueStartupPortraits(end, true);
+        return 1;
+    } catch (...) { Log("Screenshot request failed.\r\n"); return 0; }
+}
+#endif
+
 void InitializeLegacyNativePortraits() {
     namespace fs = std::filesystem;
     static bool initialized = false;
@@ -3514,6 +3529,8 @@ void InitializeLegacyNativePortraits() {
         return;
     }
     generatedPortraitMods = root;
+    try { fits_cache::ClearBeforeMount(end / L".retrocache"); }
+    catch (...) { Log("Could not finish screenshot cleanup. Will retry next launch.\r\n"); }
     ignoreIncludedPortraits = ForcePortraits() || fs::is_regular_file(root / L".retrofits-ignore-included-portraits");
     capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants");
     const auto regenerate = fs::is_regular_file(root / L".retrofits-regenerate-portraits");
@@ -3589,6 +3606,8 @@ void ReadOutfitPacks() {
     const auto cacheRoot = root / L".retrocache";
     std::error_code error;
     generatedPortraitMods = root;
+    try { fits_cache::ClearBeforeMount(end / L".retrocache"); }
+    catch (...) { Log("Could not finish screenshot cleanup. Will retry next launch.\r\n"); }
     ignoreIncludedPortraits = ForcePortraits() || fs::is_regular_file(root / L".retrofits-ignore-included-portraits", error);
     capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants", error);
     const auto profiles = root / L".retroprofiles";
@@ -13647,7 +13666,7 @@ bool InstallRebirth105() {
         [](void* window, void* reply, const void* geometry, const void* event) {
             return EquipmentKeyDown(window, reply, const_cast<void*>(geometry), const_cast<void*>(event));
         }
-    }, ReadFitsFlags, SaveFitsSettings};
+    }, ReadFitsFlags, SaveFitsSettings, ScreenshotAction};
     if (!RF_ConnectRetroFITS(&pair.base) || !ConnectFramework()) {
         Log("Archive service unavailable. Paired startup stopped.\r\n");
         return false;

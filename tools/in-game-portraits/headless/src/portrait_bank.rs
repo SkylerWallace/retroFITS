@@ -250,6 +250,9 @@ pub fn publish_png(game: &Path, job: &Value, image: &image::RgbaImage) -> Result
         image.write_to(file.as_file_mut(), image::ImageFormat::Png)?;
         file.persist_noclobber(&png)?;
     }
+    if cache.parent().unwrap().join(".clear-screenshots").is_file() {
+        fs::OpenOptions::new().write(true).open(&png)?.set_modified(std::time::SystemTime::now())?;
+    }
     let path = format!("/RetroFITSNative/{digest}.{digest}");
     publish_profile(&profiles, job, &path)?;
     Ok(path)
@@ -281,6 +284,9 @@ pub fn bake(game: &Path, job: &Value, image: image::RgbaImage) -> Result<String>
                 return Err(error.into());
             }
         }
+    }
+    if cache.parent().unwrap().join(".clear-screenshots").is_file() {
+        fs::write(destination.join("ready"), [])?;
     }
     publish_profile(&profiles, job, &path)?;
     Ok(path)
