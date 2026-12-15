@@ -4,7 +4,7 @@ Run `tests\OutfitCache.cmd`, `tests\OutfitRoster.cmd`, `tests\SaveState.cmd`, `t
 
 Run `tests\RebirthImports.cmd` against the freshly built DLL. It tests each supported filename separately with the game's named and numbered imports. Check startup on Steam 1.004 and 1.005 with each filename and confirm the address map and portrait hooks in `%TEMP%\retroFITS.log`.
 
-Use the [release checklist](ReleaseChecks.md) and update the [Nexus description](Nexus.bbcode) with actual compatibility results. Promote the verified candidate without recompiling. Use its candidate number and recorded DLL checksum in `tools\PackageRelease.ps1 -Candidate <number> -Final -TestedHash <hash>`. Check the final ZIP and standalone DLL against `build/releases/1.2.0/SHA256SUMS.txt`.
+Use the [release checklist](ReleaseChecks.md) and update the [Nexus description](Nexus.bbcode) with actual compatibility results. Promote the verified candidate without recompiling. Use its candidate number and recorded DLL checksum in `tools\PackageRelease.ps1 -Candidate <number> -Final -TestedHash <hash>`. Check the final ZIP and standalone DLL against `build/releases/1.3.0/SHA256SUMS.txt`.
 
 After publication approval, upload only the final ZIP to Nexus and the standalone DLL to GitHub. Use the section of the [release notes](ReleaseNotes.md) that matches the GitHub tag. Keep the candidates private.
 

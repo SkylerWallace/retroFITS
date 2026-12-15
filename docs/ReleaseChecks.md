@@ -1,3 +1,23 @@
+# retroFITS 1.3.0 release checks
+
+Candidate 1 was built from `fb853e4` with the 1.3.0 version and packaging updates. The final package uses the tested DLL without recompilation. All three ZIP entries matched their source files.
+
+| File | SHA-256 |
+| --- | --- |
+| D3DCompiler_43.dll | `314F88C602BFB3CF8F957BCDD7D521B1A2046CA6D3DEBB56E72B90C6FDD068F8` |
+| retroFITS-1.3.0.zip | `0FD281A03AF2F101EFC2FECA9CC404E308EBB5C386F1111416FDDCB3C22E757B` |
+
+All nine import checks passed. All 34 isolated Windows startups reached the portrait input guard with both screenshot hooks installed. Each Steam version passed nine standalone launches and eight with a second test DLL using the default filename. Steam 1.004 verified 212 of 212 runtime bindings and Steam 1.005 (build 23447986) verified 234 of 234.
+
+Cache, roster, save state, weapon profiles, weapon registration, inventory fixtures and six portrait tests passed. The startup runs ended before gameplay. Epic and Steam Deck remain unverified.
+
+## Pending gameplay checks for 1.3.0
+
+- [ ] Check all four mask and cape combinations on Cloud and all four helmet and cape combinations on Barret. Verify each Songstress's tiara at different camera distances and confirm the remaining jewelry stays visible. Check both lists, changing rooms and saved choices after restart.
+- [ ] Verify scripted costumes during the Chapter 12 play and restored appearances afterward. Test Pause on keyboard and controller during and outside the play. See the [LOVELESS checklist](#loveless).
+
+The earlier Shader Injector and local D3D12 wrapper conflict remains unresolved.
+
 # retroFITS 1.2.0 release checks
 
 ## Release files and startup tests

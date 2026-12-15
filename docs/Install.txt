@@ -1,4 +1,4 @@
-retroFITS 1.2.0 for FINAL FANTASY VII REBIRTH
+retroFITS 1.3.0 for FINAL FANTASY VII REBIRTH
 Supports Steam for Windows 1.004 and 1.005 (build 23447986).
 The same DLL includes support for Epic 1.005 on Windows.
 The Epic version has not been verified for this release.
@@ -96,6 +96,10 @@ Cached portraits are reused on subsequent launches.
 
 The LOVELESS outfits unlock after the play. Their portraits are included
 with retroFITS or supplied by the game. No extra portrait pack is needed.
+Use FITS, Outfit Appearance or Customize in a changing room to toggle
+Cloud's cape and mask, Barret's helmet and cape, or the tiara for Tifa,
+Aerith and Yuffie. Each character's settings are saved in retroFITS.ini.
+The Chapter 12 play uses its scripted costumes.
 
 Load a save and open Materia & Equipment.
 Select a party member, move below Accessories to the FITS row, and confirm.

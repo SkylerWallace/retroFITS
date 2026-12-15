@@ -1,3 +1,29 @@
+# retroFITS 1.3.0
+
+## Customize LOVELESS outfits
+
+After the play, select a LOVELESS outfit in **FITS** or **Outfit Appearance**, or choose **Customize** in a changing room. Confirm a part to switch between **Shown** and **Hidden**.
+
+- **Cloud · Alphreid** — Toggle the mask and cape independently.
+- **Barret · Dragon King Varvados** — Toggle the helmet and cape independently.
+- **Tifa, Aerith and Yuffie · Loveless Songstress** — Hide or show each character's tiara separately while keeping the other jewelry visible.
+
+All parts start visible. retroFITS saves your choices per character in `retroFITS.ini`.
+
+## Chapter 12
+
+During the LOVELESS performance, retroFITS now leaves stage costumes and scripted changes to the game. Your selected appearances and accessory settings stay saved for the return to the field.
+
+## Installing or updating
+
+Close Rebirth and replace your existing retroFITS DLL using the same filename. For a new install, place `D3DCompiler_43.dll` beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Keep only one copy of retroFITS. You can leave your profiles and cache in place.
+
+All nine supported DLL filenames passed startup checks on Steam for Windows 1.004 and 1.005 (build 23447986). In-game verification of the new LOVELESS controls and Chapter 12 behavior is pending. Epic 1.005 and Steam Deck remain unverified.
+
+**Known startup conflict** — Shader Injector combined with a game-local D3D12 wrapper can cause a fatal error. If affected, try disabling the wrapper through your mod manager. Leave Windows system files alone.
+
+[Installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.3.0/docs/Install.txt) · [Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.3.0/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.3.0/MeshCompatibility.LICENSE)
+
 # retroFITS 1.2.0
 
 ## Outfit lists
