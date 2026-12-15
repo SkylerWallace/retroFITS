@@ -129,12 +129,13 @@ struct Section {
 struct MeshLayout {
     std::uint32_t lodCount{};
     std::vector<Section> sections;
+    std::size_t positions{}, uvEnd{};
     std::size_t tangentHeader{}, tangentEnd{};
     std::uint32_t tangentStride{}, vertexCount{};
 };
 
 bool FindLod(View mesh, std::size_t boundsOffset, std::size_t& offset,
-             std::uint32_t& lodCount, std::uint32_t& sectionCount) {
+             std::uint32_t& lodCount, std::uint32_t& sectionCount, std::uint32_t* boneCount = nullptr) {
     constexpr std::size_t boundSize = 30;
     if (!mesh.Has(boundsOffset, boundSize) || mesh.data[boundsOffset] != 1 ||
         mesh.data[boundsOffset + 1] != 0) {
@@ -161,6 +162,7 @@ bool FindLod(View mesh, std::size_t boundsOffset, std::size_t& offset,
         return false;
     }
     lodCount = mesh.Read<std::uint32_t>(offset + 4);
+    if (boneCount) *boneCount = bones;
     offset += 18;
     if (!lodCount || lodCount > 32 || !mesh.SkipArray(offset, 2) || !mesh.Has(offset, 4)) {
         return false;
@@ -217,6 +219,7 @@ bool FindVertexBuffers(View mesh, std::size_t offset, MeshLayout& layout) {
     }
     const auto positionStride = mesh.Read<std::uint32_t>(offset + 8);
     offset += 12;
+    layout.positions = offset + 4;
     if (positionStride != 12 || !mesh.SkipArray(offset, positionStride) ||
         !mesh.Has(offset, 26)) {
         return false;
@@ -248,6 +251,7 @@ bool FindVertexBuffers(View mesh, std::size_t offset, MeshLayout& layout) {
     if (!mesh.SkipArray(offset, uvStride)) {
         return false;
     }
+    layout.uvEnd = offset;
     layout.tangentHeader = tangentHeader;
     layout.tangentEnd = tangentEnd;
     layout.tangentStride = tangentStride;
@@ -367,6 +371,98 @@ Result ConvertMesh(View mesh, Bytes& output, Target target) {
 }
 
 } // namespace
+
+SkinWeights WithoutTiara(const Bytes& package, const Bytes& bulk, int accessorySection, float tiaraHeight) {
+    const View mesh{package.data(), package.size()};
+    MeshLayout layout;
+    std::size_t offset{};
+    std::uint32_t count{}, skeletonBones{};
+    const auto limit = std::min<std::size_t>(mesh.size, 128 * 1024);
+    std::size_t start = 0;
+    while (start < limit && !FindLod(mesh, start, offset, layout.lodCount, count, &skeletonBones)) ++start;
+    if (start == limit || (layout.lodCount != 5 && layout.lodCount != 6) ||
+        accessorySection < 0 || !std::isfinite(tiaraHeight)) return {};
+
+    SkinWeights result;
+    for (std::uint32_t lod = 0; lod < layout.lodCount; ++lod) {
+        // LOD0 uses the original material order. Both Steam cooks move Acc
+        // to the first section in every reduced LOD.
+        const auto acc = lod ? 0u : static_cast<unsigned>(accessorySection);
+        if (count > 32 || acc >= count || !FindSections(mesh, offset, count, layout.sections)) return {};
+        std::size_t vertices = 0;
+        for (const auto& section : layout.sections) vertices += section.vertices;
+        if (!vertices || vertices > 250000) return {};
+
+        View data = mesh;
+        std::size_t positions{}, weights{}, stride{};
+        if (lod + 1 < layout.lodCount) {
+            // Streamed LODs keep the position and weight buffer spans in
+            // the export and their contents in the mesh's bulk chunk.
+            constexpr std::size_t streamHeader = 185;
+            if (!mesh.SkipArray(offset, 2) || !mesh.Has(offset, streamHeader) ||
+                mesh.Read<std::uint32_t>(offset + 49) != vertices) return {};
+            const View stream{bulk.data(), bulk.size()};
+            const auto base = mesh.Read<std::uint64_t>(offset + 16);
+            const auto size = mesh.Read<std::uint32_t>(offset + 12);
+            if (!stream.Has(base, size)) return {};
+            data = {stream.data + base, size};
+            positions = mesh.Read<std::uint32_t>(offset + 89);
+            weights = mesh.Read<std::uint32_t>(offset + 121);
+            stride = 2ull * mesh.Read<std::uint32_t>(offset + 65);
+            if (mesh.Read<std::uint32_t>(offset + 93) != vertices * 12 ||
+                mesh.Read<std::uint32_t>(offset + 125) != vertices * stride) return {};
+            offset += streamHeader;
+        } else {
+            // Only the lowest detail level stores the buffers inline.
+            if (!FindVertexBuffers(mesh, offset, layout) || layout.vertexCount != vertices ||
+                !mesh.Has(layout.uvEnd, 30)) return {};
+            positions = layout.positions;
+            weights = layout.uvEnd + 30;
+            stride = 2ull * mesh.Read<std::uint32_t>(layout.uvEnd + 6);
+            if (mesh.Read<std::uint32_t>(layout.uvEnd + 26) != vertices * stride) return {};
+        }
+        if ((stride != 8 && stride != 16) || !data.Has(positions, vertices * 12) ||
+            !data.Has(weights, vertices * stride)) return {};
+
+        // SetSkinWeightOverride consumes skeleton indices for the entire LOD.
+        // Preserve every non-tiara weight and collapse only the isolated
+        // headpiece to a point. Hiding the entire slot also removes jewelry.
+        auto& output = result.emplace_back(vertices);
+        std::size_t vertex = 0, hidden = 0;
+        for (std::size_t s = 0; s < count; ++s) {
+            const auto& section = layout.sections[s];
+            const auto boneCount = mesh.Read<std::uint32_t>(section.start + 33);
+            for (std::size_t i = 0; i < section.vertices; ++i, ++vertex) {
+                const auto* input = data.data + weights + vertex * stride;
+                const auto* influence = input + stride / 2;
+                auto& target = output[vertex];
+                unsigned total = 0;
+                for (std::size_t j = 0; j < stride / 2; ++j) {
+                    if (!influence[j]) continue;
+                    if (input[j] >= boneCount) return {};
+                    target.bones[j] = mesh.Read<std::uint16_t>(section.start + 37 + 2 * input[j]);
+                    if (target.bones[j] >= skeletonBones) return {};
+                    target.weights[j] = influence[j];
+                    total += influence[j];
+                }
+                if (total != 255) return {};
+                if (s == acc && data.Read<float>(positions + vertex * 12 + 8) > tiaraHeight) {
+                    if (target.bones[0] != 7 || target.weights[0] != 255) return {}; // C_Head_a
+                    target = {};
+                    ++hidden;
+                }
+            }
+        }
+        if (!hidden || hidden >= layout.sections[acc].vertices || (!lod && hidden != 3351)) return {};
+        if (lod + 1 < layout.lodCount) {
+            offset += 10; // Next LOD's strip flags and two serialized booleans.
+            if (!mesh.SkipArray(offset, 2) || !mesh.Has(offset, 4)) return {};
+            count = mesh.Read<std::uint32_t>(offset);
+            offset += 4;
+        }
+    }
+    return result;
+}
 
 Result ConvertPackage(const Bytes& input, Bytes& converted, Target target) {
     constexpr std::uint64_t skeletalMeshClass = 0x42d93e6acfce1861;

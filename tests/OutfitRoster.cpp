@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "../src/ChangingRoom.h"
+#include "../src/Loveless.h"
 #include "../src/OutfitEffects.h"
 #include "../src/OutfitTicker.h"
 #include "../src/PlayerRoster.h"
@@ -253,6 +254,34 @@ static void CheckBoothPortraits() {
     assert(textures.empty());
 }
 
+static void CheckLoveless() {
+    using namespace loveless;
+    std::vector<std::wstring> keys;
+    for (const auto& fit : outfits) {
+        const auto& options = fit.profile.options;
+        for (const auto& option : options) {
+            assert(!option.defaultValue && option.materials.empty());
+            const auto key = fit.profile.id + L"." + option.id;
+            assert(std::find(keys.begin(), keys.end(), key) == keys.end());
+            keys.push_back(key);
+        }
+        if (fit.player == 0) {
+            assert(options.size() == 2 && options[0].label == L"Cape" && options[1].label == L"Mask");
+            assert(options[0].slot == CapeSlot(false) && options[1].slot.empty());
+            assert(std::string_view(CapeSlot(true)) == "PC0000_17_Cloak");
+        } else if (fit.player == 1) {
+            assert(options.size() == 2 && options[0].label == L"Helmet" && options[1].label == L"Cape");
+            assert(options[0].slot == "PC0001_04_BodyA" && options[1].slot == "PC0001_04_Mantle");
+        } else {
+            assert(fit.player == 2 || fit.player == 3 || fit.player == 5);
+            assert(options.size() == 1 && options[0].label == L"Tiara");
+            assert(options[0].slot == std::string(fit.spec, 9) + "_Acc");
+            assert(fit.accessorySection >= 0 && fit.tiaraHeight > 0);
+        }
+    }
+    assert(keys.size() == 7);
+}
+
 static void CheckChangingRoom() {
     using namespace changing_room;
     std::vector<outfit_effects::Effects> effects(4);
@@ -370,6 +399,7 @@ void CheckOutfitTicker() {
 int main() {
     namespace fs = std::filesystem;
     CheckOutfitTicker();
+    CheckLoveless();
     CheckChangingRoom();
     CheckBoothPortraits();
     CheckMenuOrder();

@@ -14,6 +14,8 @@ Verify that an outfit missing artwork receives a portrait at the title menu on b
 
 Check the LOVELESS portraits with no VanillaPortraits.json installed. Try Alphreid in FITS, in a changing room and in the field. Check movement, drawing and sheathing in combat, then switch outfits.
 
+Check all four cape and mask combinations on Alphreid and all four helmet and cape combinations on Dragon King Varvados. Toggle each Songstress tiara independently and check that the other jewelry stays visible as the camera pulls back. Test both outfit lists and changing room **Customize**, then restart and check the saved settings.
+
 For portrait changes, check a family with cached variant textures. The default queue should contain only its base outfit, and the variants should show the base portrait after publication. For changes to pose evaluation, check an outfit with animated hair or cloth and confirm the rotate, settle, and freeze sequence in the run log.
 
 For loose outfit changes, test a stock body replacement in ~mods without an outfit conversion recipe. Confirm Rebirth reaches the title menu, the outfit appears as a separate FIT, and a restart reuses the converted archive.

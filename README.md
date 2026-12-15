@@ -83,6 +83,14 @@ Highlight an outfit or variant group and use **Favorite** to pin it just below t
 
 For modular outfits, confirm a **Shown** or **Hidden** row to toggle that part immediately. Color and material options open a palette. These controls work in both **FITS** and **Outfit Appearance**.
 
+The vanilla LOVELESS outfits have these visibility settings. Select the outfit in either list or choose **Customize** in a changing room. Each part starts shown, and `retroFITS.ini` remembers your choices separately for each character.
+
+| Outfit | Parts you can show or hide |
+| --- | --- |
+| Cloud · Alphreid | Cape, Mask |
+| Barret · Dragon King Varvados | Helmet, Cape |
+| Tifa, Aerith and Yuffie · Loveless Songstress | Tiara |
+
 <a href="docs/screenshots/modular-outfit.png"><img src="docs/screenshots/modular-outfit.png" alt="Tifa's Outfit Appearance menu with variants, visibility toggles and a color palette option beside the outfit preview" width="560"></a>
 
 ### Weapon Appearance

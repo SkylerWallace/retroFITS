@@ -47,6 +47,9 @@ Report Prepare(const std::filesystem::path& tocPath,
 void ValidateCache(const std::filesystem::path& tocPath);
 Sha256Digest Sha256(const std::filesystem::path& path);
 
+mesh_compatibility::SkinWeights SongstressWeights(const std::filesystem::path& tocPath,
+    std::string_view spec, int accessorySection, float tiaraHeight, Decompress decode);
+
 // Apply a version-pinned metadata rewrite. Asset payloads come from the
 // original local stock replacement and are never part of the recipe.
 // Convert meshes against the rewritten package metadata before writing the

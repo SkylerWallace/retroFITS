@@ -19,6 +19,93 @@ using mod_containers::Bytes;
 
 static std::vector<std::string> messages;
 static void Log(const char* s) { messages.emplace_back(s); }
+
+// A stock-style mesh with two sections. Acc moves from the second section
+// to the first after LOD0. Only the final LOD stores its buffers inline.
+static void CheckTiara(unsigned lods) {
+    Bytes mesh, bulk;
+    auto put = [](Bytes& bytes, std::size_t at, auto value) {
+        assert(at + sizeof(value) <= bytes.size());
+        std::memcpy(bytes.data() + at, &value, sizeof(value));
+    };
+    auto append = [&](unsigned n) {
+        const auto start = mesh.size();
+        mesh.resize(start + n);
+        return start;
+    };
+    auto word = [&](unsigned n) { put(mesh, append(4), n); };
+    append(30);
+    mesh[0] = 1;
+    for (int i = 0; i < 3; ++i) put(mesh, 14 + i * 4, 1.0f);
+    put(mesh, 26, 1.732f);
+    word(2); append(80);
+    for (unsigned stride : {12u, 40u, 12u}) { word(8); append(8 * stride); }
+    word(1); word(lods);
+    for (unsigned lod = 0; lod < lods; ++lod) {
+        const unsigned tiara = lod ? 3 : 3351;
+        const unsigned vertices = tiara + 2;
+        append(10); word(0); word(2);
+        for (int section = 0; section < 2; ++section) {
+            const auto start = append(33);
+            mesh[start + 1] = 1;
+            word(2); word(7u | (3u << 16)); // Section bone indices 0 and 1.
+            word(section == (lod ? 0 : 1) ? tiara + 1 : 1);
+            append(30);
+        }
+        word(0);
+        const bool streamed = lod + 1 < lods;
+        const unsigned stride = lod ? 8 : 16;
+        std::size_t positions, weights;
+        if (streamed) {
+            const auto start = append(185);
+            positions = bulk.size();
+            weights = positions + vertices * 12;
+            bulk.resize(weights + vertices * stride);
+            put(mesh, start + 12, vertices * (12 + stride));
+            put(mesh, start + 16, std::uint64_t(positions));
+            put(mesh, start + 49, vertices);
+            put(mesh, start + 65, stride / 2);
+            put(mesh, start + 93, vertices * 12);
+            put(mesh, start + 121, vertices * 12);
+            put(mesh, start + 125, vertices * stride);
+        } else {
+            append(6); mesh.push_back(2); word(2); word(0);
+            append(8); word(12); word(vertices);
+            positions = append(vertices * 12);
+            append(2); word(1); word(vertices); append(8);
+            for (int i = 0; i < 2; ++i) { word(4); word(vertices); append(4 * vertices); }
+            append(6); word(stride / 2); append(16); word(vertices * stride);
+            weights = append(vertices * stride);
+        }
+        auto& data = streamed ? bulk : mesh;
+        for (unsigned i = 0; i < vertices; ++i) {
+            // The other section also extends above the tiara threshold.
+            put(data, positions + i * 12 + 8, i == (lod ? 0u : 1u) ? 145.0f : 170.0f);
+            const auto pos = weights + i * stride;
+            data[pos + stride / 2] = 255;
+            if (i == (lod ? 0u : 1u)) {
+                data[pos + 1] = 1;
+                data[pos + stride / 2] = 160;
+                data[pos + stride / 2 + 1] = 95;
+            }
+        }
+    }
+    const auto result = mesh_compatibility::WithoutTiara(mesh, bulk, 1, 160);
+    assert(result.size() == lods);
+    for (unsigned lod = 0; lod < lods; ++lod) {
+        const auto& level = result[lod];
+        const auto& jewelry = level[lod ? 0 : 1];
+        assert(jewelry.bones[0] == 7 && jewelry.bones[1] == 3);
+        assert(jewelry.weights[0] == 160 && jewelry.weights[1] == 95);
+        assert((lod ? level.back() : level.front()).weights[0] == 255);
+        for (std::size_t i = lod ? 1 : 2; i < level.size() - (lod ? 1 : 0); ++i)
+            assert(!level[i].weights[0]);
+    }
+    assert(mesh_compatibility::WithoutTiara(mesh, bulk, 0, 160).empty());
+    bulk.pop_back();
+    assert(mesh_compatibility::WithoutTiara(mesh, bulk, 1, 160).empty());
+}
+
 static void Write(const Path& path, const Bytes& bytes) {
     std::ofstream out(path, std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -551,6 +638,8 @@ static void CheckWarnings(const Path& folder) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    CheckTiara(5);
+    CheckTiara(6);
     const auto folder = fs::temp_directory_path() /
         ("retrofits-cache-test-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
     assert(fs::create_directory(folder));

@@ -960,6 +960,24 @@ Report ConvertPackages(Container& source, Decompress decode, mesh_compatibility:
 
 } // namespace
 
+mesh_compatibility::SkinWeights SongstressWeights(const Path& tocPath, std::string_view spec,
+    int accessorySection, float tiaraHeight, Decompress decode) {
+    const std::wstring costume(spec.begin(), spec.end());
+    const auto id = PackageId(L"/Game/Character/Player/" + costume + L"/Model/" + costume.substr(0, 9));
+    Container source(tocPath);
+    Bytes package, bulk;
+    for (std::size_t i = 0; i < source.chunkCount; ++i) {
+        if (Read(source.toc, kTocHeader + i * kChunkId, 8) != id) continue;
+        const auto chunk = source.GetChunk(i);
+        if (chunk.type != kExportBundle && chunk.type != 3) continue;
+        Require(chunk.length && chunk.length <= 64 * 1024 * 1024, "Invalid Songstress mesh size");
+        auto& bytes = chunk.type == kExportBundle ? package : bulk;
+        bytes = source.ReadChunk(chunk, decode, chunk.length);
+        if (!package.empty() && !bulk.empty()) break;
+    }
+    return mesh_compatibility::WithoutTiara(package, bulk, accessorySection, tiaraHeight);
+}
+
 void ValidateCache(const Path& tocPath) {
     // Rebirth's UE4 PAKs have a SHA-1 of the primary index in their v11 footer.
     auto pak = tocPath;

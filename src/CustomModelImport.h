@@ -45,6 +45,7 @@ bool MountPakRebirth105(void* platform, const wchar_t* pak, unsigned priority,
                         const wchar_t* mountPoint, bool useIoStore);
 void* LoadRebirth105(const dresscode_catalog::Outfit& outfit);
 void* LoadMesh(const std::string& path, mesh_compatibility::Target target);
+mesh_compatibility::SkinWeights SongstressWeights(std::string_view spec, int accessorySection, float tiaraHeight);
 void* LoadNativeClass(const wchar_t* path, mesh_compatibility::Target target);
 
 struct Appearance {

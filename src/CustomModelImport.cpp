@@ -342,6 +342,15 @@ void* LoadMesh(const std::string& path, Target target) {
     return LoadAppearanceAsset(path, false, target);
 }
 
+mesh_compatibility::SkinWeights SongstressWeights(std::string_view spec, int accessorySection, float tiaraHeight) {
+    wchar_t executable[MAX_PATH]{};
+    const auto length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
+    if (!length || length >= MAX_PATH) return {};
+    const auto end = std::filesystem::path(executable).parent_path().parent_path().parent_path();
+    return mod_containers::SongstressWeights(end / L"Content/Paks/pakchunk10-WindowsNoEditor.utoc",
+                                            spec, accessorySection, tiaraHeight, Decode);
+}
+
 Appearance LoadAppearanceRebirth105(const dresscode_catalog::Outfit& outfit) {
     return LoadAppearance(outfit, Target::Rebirth105);
 }
