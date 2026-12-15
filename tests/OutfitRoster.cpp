@@ -258,6 +258,7 @@ static void CheckLoveless() {
     using namespace loveless;
     for (int step = 12120; step < 12130; ++step) {
         assert(UseScriptedCostume(false, true, step));
+        assert(!UseScriptedCostume(false, true, step, true));
         assert(!UseScriptedCostume(true, true, step));
         assert(!UseScriptedCostume(false, false, step));
     }

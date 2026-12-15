@@ -1,5 +1,17 @@
 // The paired MCM and FITS shortcut share the existing per-installation INI.
-// Only these two menu preferences belong to the framework page.
+int ReadFitsFlags() noexcept {
+    try {
+        const auto path = modular_outfit::SettingsPath();
+        if (path.empty()) return -1;
+        return GetPrivateProfileIntW(L"OutfitMenu", L"LovelessOverride", 0, path.c_str()) ? 1 : 0;
+    } catch (...) { return -1; }
+}
+
+bool& KeepLovelessOverride() {
+    static bool enabled = ReadFitsFlags() == 1;
+    return enabled;
+}
+
 RF_FitsOptions LoadFitsPreferences(const wchar_t* path) {
     wchar_t sort[16]{};
     GetPrivateProfileStringW(L"OutfitMenu", L"Sort", L"Rarity", sort, ARRAYSIZE(sort), path);
@@ -47,6 +59,23 @@ int CommitFitsPreferences(RF_FitsOptions before, RF_FitsOptions next) noexcept {
         OutfitSortMode() = next.byName ? SortMode::Name : SortMode::Rarity;
         FavoritesFirst() = next.favoritesFirst != 0;
         Log("FITS menu preferences saved\r\n");
+        return 1;
+    } catch (...) { return 0; }
+}
+
+int SaveFitsSettings(RF_FitsOptions before, RF_FitsOptions next, int oldFlags, int flags) noexcept {
+    try {
+        const auto path = modular_outfit::SettingsPath();
+        if (unsigned(flags) > 1 || oldFlags != ReadFitsFlags() || oldFlags < 0) return 0;
+        const auto write = [&](int value) {
+            return WritePrivateProfileStringW(L"OutfitMenu", L"LovelessOverride", value ? L"1" : L"0", path.c_str());
+        };
+        if (oldFlags != flags && !write(flags)) return 0;
+        if (!CommitFitsPreferences(before, next)) {
+            if (oldFlags != flags && !write(oldFlags)) Log("FITS settings rollback failed.\r\n");
+            return 0;
+        }
+        KeepLovelessOverride() = flags != 0;
         return 1;
     } catch (...) { return 0; }
 }

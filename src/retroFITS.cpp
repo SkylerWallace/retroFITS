@@ -4455,9 +4455,13 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
     }
     bool stageActor{};
     const auto player = OutfitPlayerForClass(type, &stageActor);
-    // Leave stage doubles entirely to the director. Keep the field actor,
-    // saved look and modular settings intact for the return from the play.
-    if (stageActor && loveless::UseScriptedCostume(menu, stageActor, ChapterProgress())) {
+#ifdef RETROFITS_FRAMEWORK
+    extern bool& KeepLovelessOverride();
+    const bool keepOverride = stageActor && KeepLovelessOverride();
+#else
+    constexpr bool keepOverride = false;
+#endif
+    if (stageActor && loveless::UseScriptedCostume(menu, stageActor, ChapterProgress(), keepOverride)) {
         Log(("LOVELESS using scripted costume for player " + std::to_string(player) + "\r\n").c_str());
         return stock();
     }
@@ -13628,14 +13632,14 @@ bool InstallRebirth105() {
     }
 #ifdef RETROFITS_FRAMEWORK
     // Register only FITS content and shortcuts. No category sizing callbacks.
-    static const RF_FitsPair pair{
-        sizeof(RF_FitsPair), RF_FitsHostLayout, L"" RETROFITS_VERSION,
+    static const RF_FitsSettings pair{{
+        sizeof(RF_FitsSettings), RF_FitsHostLayout, L"" RETROFITS_VERSION,
         ReadFitsPreferences, CommitFitsPreferences, nullptr, nullptr,
         [](void* window, void* reply, const void* geometry, const void* event) {
             return EquipmentKeyDown(window, reply, const_cast<void*>(geometry), const_cast<void*>(event));
         }
-    };
-    if (!RF_ConnectRetroFITS(&pair) || !ConnectFramework()) {
+    }, ReadFitsFlags, SaveFitsSettings};
+    if (!RF_ConnectRetroFITS(&pair.base) || !ConnectFramework()) {
         Log("Archive service unavailable. Paired startup stopped.\r\n");
         return false;
     }
