@@ -1,5 +1,5 @@
 #define NOMINMAX
-#include "../src/FitsCache.h"
+#include "../src/CacheLocation.h"
 #include <cassert>
 #include <iostream>
 
@@ -25,6 +25,29 @@ int main() {
     ClearBeforeMount(root);
     assert(!fs::exists(pack) && !fs::exists(png) && !fs::exists(ClearMarker(root)));
     assert(fs::exists(fresh) && fs::exists(pngs / "custom.png"));
+    auto game = root / "End", other = root / "Other";
+    fs::create_directories(game / "Binaries/Win64");
+    fs::create_directories(Archives(game));
+    fs::create_directories(Pictures(game));
+    fs::create_directory(other);
+    std::ofstream(Archives(game) / "test") << "data";
+    std::ofstream(Pictures(game) / "picture") << "image";
+    Location state{game,game,{},0};
+    state.Stage(1,other);
+    assert(state.active == game && fs::exists(Archives(game) / "test"));
+    state.Start();
+    assert(!state.action && state.active != game && !fs::exists(Archives(game) / "test"));
+    assert(fs::exists(Archives(state.active) / "test") && fs::exists(Pictures(state.active) / "picture"));
+    state.Stage(3);
+    std::ofstream(Archives(game) / "test") << "different";
+    try { state.Start(); assert(false); } catch (const std::runtime_error&) {}
+    assert(state.active != game && fs::exists(Archives(state.active) / "test"));
+    state.Stage(0);
+    state.Start();
+    assert(!state.action && state.active != game);
+    state.Stage(4);
+    state.Start();
+    assert(state.active == game && fs::exists(Archives(other / "retroFITS-Cache") / "test"));
     fs::remove_all(root);
     std::cout << "FITS cache checks passed\n";
 }

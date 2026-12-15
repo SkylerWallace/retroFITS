@@ -20,7 +20,7 @@ extern "C" __declspec(dllimport) int RF_InstallArchiveRoutes();
 #include "Loveless.h"
 #include "OutfitCache.h"
 #include "CacheMaintenance.h"
-#include "FitsCache.h"
+#include "CacheLocation.h"
 #include "Startup.h"
 #include <unordered_set>
 #include "OutfitAppearance.h"
@@ -2759,9 +2759,9 @@ std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
     namespace fs = std::filesystem;
     auto data = toc;
     data.replace_extension(L".ucas");
-    const auto revision = StockDigestName(startup::DataHash(mods / L".retrocache", data)).substr(0, 24);
+    const auto revision = StockDigestName(startup::DataHash(fits_cache::ArchiveRoot(mods), data)).substr(0, 24);
     // Older caches didn't retain weapon registrations in mixed packs.
-    const auto slot = mods / L".retrocache" / (plugin + L"-3-" + revision);
+    const auto slot = fits_cache::ArchiveRoot(mods) / (plugin + L"-3-" + revision);
     outfit_cache::Entry entry(slot / (plugin + L".utoc"), trace);
     std::vector<mod_containers::StockOutfit> registrations;
     if (entry.Lookup()) {
@@ -2898,7 +2898,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                             }
                             std::array<char, 72> header{};
                             std::ifstream input(diskRecipe, std::ios::binary);
-                            const auto sourceData = startup::DataHash(mods / L".retrocache", data, &fresh);
+                            const auto sourceData = startup::DataHash(fits_cache::ArchiveRoot(mods), data, &fresh);
                             if (!input.read(header.data(), header.size()) ||
                                 std::memcmp(header.data(), "RFSTOCK1", 8) ||
                                 std::memcmp(header.data() + 8, sourceToc.data(), sourceToc.size()) ||
@@ -2908,14 +2908,14 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                             plugin = LocalStockPlugin(outfit);
                         }
                     }
-                    const auto id = diskRecipe.empty() ? FindLooseStockRecipe(toc, mods / L".retrocache", sourceToc, fresh) : 0;
+                    const auto id = diskRecipe.empty() ? FindLooseStockRecipe(toc, fits_cache::ArchiveRoot(mods), sourceToc, fresh) : 0;
                     if (id) plugin = L"RetroFITS_" + std::to_wstring(id);
                     if (!plugin.empty()) {
                         if (std::any_of(looseStockAppearances.begin(), looseStockAppearances.end(),
                                         [&](const auto& appearance) { return appearance.plugin == plugin; })) return duplicate;
                         trace = outfit_cache::Trace(Log, plugin, toc);
                         trace.required = true;
-                        const auto cache = mods / L".retrocache";
+                        const auto cache = fits_cache::ArchiveRoot(mods);
                         const auto recipeData = id ? StockResource(id) : std::string_view{};
                         const auto profileData = id ? StockResource(id + 10000) : std::string_view{};
                         std::wstring resourceKey;
@@ -2949,7 +2949,7 @@ bool MountLooseStockOutfit(void* platform, const wchar_t* pak, unsigned priority
                         // A managed model pack can need the compatibility pass
                         // even when it contains no stock appearance registrations.
                         if (managed && !automaticStockReplacement && preparedPak.empty()) {
-                            auto imported = outfit_cache::PrepareInstalledPack(mods / L".retrocache", toc, plugin, trace);
+                            auto imported = outfit_cache::PrepareInstalledPack(fits_cache::ArchiveRoot(mods), toc, plugin, trace);
                             if (imported.tocPath != toc) {
                                 pending.replacement = imported.tocPath.replace_extension(L".pak").generic_wstring();
                                 pending.trace = trace;
@@ -3117,7 +3117,7 @@ void* MountDiscoveredOutfit(void* platform, const NativePakPath* filename, unsig
                                 auto it = nativeOutfitMounts.find(key);
                                 if (it == nativeOutfitMounts.end()) {
                                     auto imported = outfit_cache::PrepareInstalledPack(
-                                        end / L"Mods" / L".retrocache", toc, plugin, trace, target);
+                                        fits_cache::ArchiveRoot(end / L"Mods"), toc, plugin, trace, target);
                                     std::vector<outfit_effects::Effects> effects;
                                     if constexpr (target == mesh_compatibility::Target::Rebirth104) {
                                         effects = outfit_effects::Load(folder / L"retroFITS.json",
@@ -3327,13 +3327,14 @@ extern "C" unsigned retrofits_generate_portraits(const wchar_t* game, std::size_
                                                   const wchar_t* output, std::size_t outputLength,
                                                   NativePortraitStage stage, NativePortraitRender render,
                                                   unsigned residentLimit, NativePortraitProgress progress,
-                                                  unsigned publishPng);
+                                                  unsigned publishPng, const wchar_t* cache, std::size_t cacheLength);
 void* LoadMenuObject(const wchar_t* name);
 
 struct PortraitWorkerPaths {
     std::wstring game;
     std::wstring output;
     unsigned publishPng;
+    std::wstring cache;
 };
 
 DWORD WINAPI GeneratePortraits(void* context) {
@@ -3342,7 +3343,7 @@ DWORD WINAPI GeneratePortraits(void* context) {
                                                      paths->output.data(), paths->output.size(),
                                                      native_portrait::StageShot, native_portrait::Render,
                                                      native_portrait::residentLimit, native_portrait::ReportProgress,
-                                                     paths->publishPng);
+                                                     paths->publishPng, paths->cache.data(), paths->cache.size());
     delete paths;
     if (result != 0) Log("Portrait generation failed. See the portrait run log.\r\n");
     return result;
@@ -3362,7 +3363,8 @@ void StartPortraitWorker(const std::filesystem::path& end) {
         Log("Native portrait capture is unavailable on this build\r\n");
         return;
     }
-    auto* paths = new PortraitWorkerPaths{end.parent_path().wstring(), run.wstring(), legacyRuntime ? 1u : 0u};
+    auto* paths = new PortraitWorkerPaths{end.parent_path().wstring(), run.wstring(), legacyRuntime ? 1u : 0u,
+                                          fits_cache::PortraitRoot(end).wstring()};
     generatedPortraitWorker = CreateThread(nullptr, 0, GeneratePortraits, paths, 0, nullptr);
     if (!generatedPortraitWorker) {
         delete paths;
@@ -3389,7 +3391,7 @@ bool EnsurePortraitMounted(const std::string& path) {
     if (mountedPortraitRoots.count(pluginName)) return true;
     startup::Timer timer(startup::Phase::Portraits);
     const std::wstring plugin(pluginName.begin(), pluginName.end());
-    const auto pack = generatedPortraitMods.parent_path() / L".retrocache" / L"portraits" / plugin;
+    const auto pack = fits_cache::PortraitRoot(generatedPortraitMods.parent_path()) / L"portraits" / plugin;
     std::error_code error;
     if (!fs::is_regular_file(pack / L"ready", error) ||
         !fs::is_regular_file(pack / (plugin + L".uplugin"), error)) return false;
@@ -3459,7 +3461,7 @@ std::filesystem::path NativePortraitPng(const std::string& asset) {
     const auto hash = asset.substr(root.size(), hashLength);
     if (hash.find_first_not_of("0123456789abcdef") != hash.npos ||
         asset.compare(root.size() + hashLength + 1, hashLength, hash) != 0) return {};
-    const auto png = generatedPortraitMods.parent_path() / L".retrocache" / L"native-portraits" / (hash + ".png");
+    const auto png = fits_cache::PortraitRoot(generatedPortraitMods.parent_path()) / L"native-portraits" / (hash + ".png");
     std::error_code error;
     return std::filesystem::is_regular_file(png, error) ? png : std::filesystem::path{};
 }
@@ -3498,11 +3500,22 @@ void QueueStartupPortraits(const std::filesystem::path& end, bool regenerate) {
 }
 
 #ifdef RETROFITS_FRAMEWORK
+int CacheLocation(int action, const wchar_t* folder, wchar_t* display, unsigned capacity) noexcept {
+    try {
+        if (generatedPortraitMods.empty()) return -1;
+        auto& state = fits_cache::Current(generatedPortraitMods.parent_path());
+        if (action >= 0) state.Stage(action, folder ? folder : L"");
+        const auto& path = state.action ? state.pending : state.active;
+        if (display && capacity) wcsncpy_s(display, capacity, path.c_str(), _TRUNCATE);
+        return state.action;
+    } catch (...) { Log("Cache location unavailable.\r\n"); return -1; }
+}
+
 int ScreenshotAction(int action) noexcept {
     try {
         if (generatedPortraitMods.empty()) return 0;
         const auto end = generatedPortraitMods.parent_path();
-        const auto cache = end / L".retrocache";
+        const auto cache = fits_cache::PortraitRoot(end);
         if (!action) return fits_cache::Plain(fits_cache::ClearMarker(cache), false);
         if (generatedPortraitWorker || (action != 1 && action != 2) || !fits_cache::RequestClear(cache)) return 0;
         if (action == 2) QueueStartupPortraits(end, true);
@@ -3522,14 +3535,14 @@ void InitializeLegacyNativePortraits() {
     const auto end = fs::path(executable).parent_path().parent_path().parent_path();
     const auto root = end / L"Mods";
     RegisterMountedOutfits104();
-    outfit_cache::Maintain(root / L".retrocache", mesh_compatibility::Target::Rebirth104, Log);
+    outfit_cache::Maintain(fits_cache::ArchiveRoot(root), mesh_compatibility::Target::Rebirth104, Log);
     Log(("Registered " + std::to_string(importedOutfits.size()) + " playable outfit entries\r\n").c_str());
     if (importedOutfits.empty() && portraitOnlyOutfits.empty()) {
         startup::Finish(Log);
         return;
     }
     generatedPortraitMods = root;
-    try { fits_cache::ClearBeforeMount(end / L".retrocache"); }
+    try { fits_cache::ClearBeforeMount(fits_cache::PortraitRoot(end)); }
     catch (...) { Log("Could not finish screenshot cleanup. Will retry next launch.\r\n"); }
     ignoreIncludedPortraits = ForcePortraits() || fs::is_regular_file(root / L".retrofits-ignore-included-portraits");
     capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants");
@@ -3555,7 +3568,7 @@ void RefreshGeneratedPortraits() {
     }
     nextScan = now + 1000;
     if (!legacyRuntime) {
-        const bool changed = portraitWatch.Changed(generatedPortraitMods.parent_path() / L".retrocache" / L"portraits");
+        const bool changed = portraitWatch.Changed(fits_cache::PortraitRoot(generatedPortraitMods.parent_path()) / L"portraits");
         if (!profileWatch.Changed(generatedPortraitMods / L".retroprofiles") && !changed && !finishingBatch) return;
     }
     std::map<std::wstring, std::vector<std::size_t>> profiles;
@@ -3603,15 +3616,15 @@ void ReadOutfitPacks() {
     }
     const auto end = fs::path(executable).parent_path().parent_path().parent_path();
     const auto root = end / L"Mods";
-    const auto cacheRoot = root / L".retrocache";
+    const auto cacheRoot = fits_cache::ArchiveRoot(root);
     std::error_code error;
     generatedPortraitMods = root;
-    try { fits_cache::ClearBeforeMount(end / L".retrocache"); }
+    try { fits_cache::ClearBeforeMount(fits_cache::PortraitRoot(end)); }
     catch (...) { Log("Could not finish screenshot cleanup. Will retry next launch.\r\n"); }
     ignoreIncludedPortraits = ForcePortraits() || fs::is_regular_file(root / L".retrofits-ignore-included-portraits", error);
     capturePortraitVariants = fs::is_regular_file(root / L".retrofits-capture-portrait-variants", error);
     const auto profiles = root / L".retroprofiles";
-    portraitWatch.Changed(end / L".retrocache" / L"portraits");
+    portraitWatch.Changed(fits_cache::PortraitRoot(end) / L"portraits");
     profileWatch.Changed(profiles);
     const auto vanillaPortraits = profiles / L"VanillaPortraits.json";
     if (fs::is_regular_file(vanillaPortraits, error)) {
@@ -13666,7 +13679,7 @@ bool InstallRebirth105() {
         [](void* window, void* reply, const void* geometry, const void* event) {
             return EquipmentKeyDown(window, reply, const_cast<void*>(geometry), const_cast<void*>(event));
         }
-    }, ReadFitsFlags, SaveFitsSettings, ScreenshotAction};
+    }, ReadFitsFlags, SaveFitsSettings, ScreenshotAction, CacheLocation};
     if (!RF_ConnectRetroFITS(&pair.base) || !ConnectFramework()) {
         Log("Archive service unavailable. Paired startup stopped.\r\n");
         return false;

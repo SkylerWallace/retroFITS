@@ -37,6 +37,7 @@ struct Portrait {
 
 pub fn run(
     game: &Path,
+    cache: &Path,
     output: &Path,
     capture: Capture,
     progress: Progress,
@@ -49,7 +50,7 @@ pub fn run(
     });
     let regenerate = game.join("End/Mods/.retrofits-regenerate-portraits");
     let consume_regenerate = regenerate.is_file();
-    let result = generate(game, output, capture, progress, publish_png, &mut report);
+    let result = generate(game, cache, output, capture, progress, publish_png, &mut report);
     report["totalSeconds"] = json!(started.elapsed().as_secs_f64());
     if let Err(error) = &result {
         report["error"] = json!(error.to_string());
@@ -71,6 +72,7 @@ pub fn run(
 
 fn generate(
     game: &Path,
+    cache: &Path,
     output: &Path,
     capture: Capture,
     progress: Progress,
@@ -110,7 +112,7 @@ fn generate(
                     match export_portrait(&mut portrait, light_rig) {
                         Ok(image) => {
                             let started = Instant::now();
-                            match publish_portrait(game, &portrait.row, image, publish_png) {
+                            match publish_portrait(game, cache, &portrait.row, image, publish_png) {
                                 Ok(path) => {
                                     let _ = writeln!(
                                         bake_log,
@@ -387,14 +389,15 @@ fn export_offscreen_image(directory: &Path, graded: bool) -> Result<image::RgbaI
 
 fn publish_portrait(
     game: &Path,
+    cache: &Path,
     row: &Value,
     image: image::RgbaImage,
     publish_png: bool,
 ) -> Result<String> {
     if publish_png {
-        crate::portrait_bank::publish_png(game, row, &image)
+        crate::portrait_bank::publish_png(game, cache, row, &image)
     } else {
-        crate::portrait_bank::bake(game, row, image)
+        crate::portrait_bank::bake(game, cache, row, image)
     }
 }
 

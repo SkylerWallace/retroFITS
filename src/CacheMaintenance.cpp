@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "CacheMaintenance.h"
+#include "CacheLocation.h"
 #include "Startup.h"
 
 #include <algorithm>
@@ -38,7 +39,7 @@ bool Directory(const Path& path) {
 
 bool CacheRoot(const Path& root) {
     return root.filename() == L".retrocache" && root.parent_path().filename() == L"Mods" &&
-           Directory(root.parent_path().parent_path()) && Directory(root.parent_path()) && Directory(root);
+           Directory(fits_cache::SourceEnd(root)) && Directory(root.parent_path()) && Directory(root);
 }
 
 struct Handle {
@@ -196,7 +197,7 @@ void Sweep(const Path& root, Target target, const std::vector<Use>& current, Tot
     std::error_code ec;
     fs::create_directory(index, ec);
     if (ec || !Directory(index)) return;
-    const auto end = root.parent_path().parent_path();
+    const auto end = fits_cache::SourceEnd(root);
     const auto extension = target == k105 ? L".rf105" : L".rf104";
     std::set<Path> live, sources;
     for (const auto& item : current) {
@@ -312,7 +313,7 @@ bool Migrate(const StockRecipe& stock, const Path& finalToc, const Path& destina
             // can retire them only once the replacement reaches registration.
             // An interrupted startup can finish that work next time.
             if (bundled) totals.copied += stock.bundledProfile.size();
-            const auto relative = stock.source.lexically_relative(root.parent_path().parent_path());
+            const auto relative = stock.source.lexically_relative(fits_cache::SourceEnd(root));
             const auto index = root / L".discovery";
             const auto record = index / (legacy.filename().wstring() + L".rf105");
             if (Directory(index) && SourcePath(relative) && !fs::exists(record))

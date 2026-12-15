@@ -4,6 +4,7 @@
 
 #include "OutfitCache.h"
 #include "CacheMaintenance.h"
+#include "CacheLocation.h"
 #include "Startup.h"
 
 #include <algorithm>
@@ -160,7 +161,7 @@ void Entry::Publish(const Path& output) {
 static std::string ReadRig(const Path& cacheRoot, const std::wstring& plugin) {
     std::string rigRecipe;
     if (!plugin.empty()) {
-        const auto path = cacheRoot.parent_path() / L".rigrules" / (plugin + L".rfrig");
+        const auto path = fits_cache::SourceEnd(cacheRoot) / L"Mods" / L".rigrules" / (plugin + L".rfrig");
         std::error_code recipeError;
         const auto size = fs::file_size(path, recipeError);
         if (!recipeError && size && size <= 1024 * 1024) {
