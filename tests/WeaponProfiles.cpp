@@ -11,6 +11,17 @@
 namespace {
 void CheckAppearances() {
     using namespace player_roster;
+    // A new catalog entry can change Zack's preferred mesh even if his
+    // saved skin is unchanged. Equipment changes also affect the fallback.
+    weapon_looks::SelectionCache selection;
+    std::size_t calls{};
+    const auto resolve = [&] { return ++calls; };
+    assert(selection.Get("Cloud", "item", 1, resolve) == 1);
+    assert(selection.Get("Cloud", "item", 1, resolve) == 1 && calls == 1);
+    assert(selection.Get("Cloud", "item", 2, resolve) == 2);
+    assert(selection.Get("", "item", 2, resolve) == 3);
+    assert(selection.Get("", "other", 2, resolve) == 4);
+    assert(selection.Get("", "other", 2, resolve) == 4 && calls == 4);
     for (const auto& weapon : stock_weapons::weapons) {
         const std::string_view path(weapon.mesh);
         std::wstring package(path.begin(), path.begin() + path.rfind('.'));

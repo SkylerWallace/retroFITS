@@ -13,15 +13,23 @@ Common game locations
 
 Installation
 
-Close Rebirth. If another mod uses D3DCompiler_43.dll, leave it in place
-and follow the alternate filename instructions below.
+Close Rebirth and choose one installation. Back up existing loaders and
+retroFITS.ini. The archive contains one DLL that works in either location.
 
-Default installation
-Extract the End folder from the Nexus archive into the
-game directory containing End. For the standalone GitHub download, copy
-D3DCompiler_43.dll into End\Binaries\Win64, next to ff7rebirth_.exe.
-Check this same path after deploying with a mod manager.
-If an earlier version of retroFITS or the Outfit Menu prototype is installed, replace its DLL.
+With reFramework on 1.005
+Install reFramework with dual-mode support separately. Extract the End
+folder into the game directory. Keep D3DCompiler_43.dll and reFramework.json
+together in End\Binaries\Win64\reFramework\Mods\retroFITS. Leave the
+reFramework DLL beside the game executable. In Options > Mods, enable
+retroFITS Loader and restart. Configure preferences under retroFITS.
+After updating the DLL, review the update, disable and re-enable the
+loader and restart. To uninstall, remove the nested retroFITS package.
+
+Standalone (also for Steam 1.004)
+Extract only the nested D3DCompiler_43.dll into End\Binaries\Win64 beside
+ff7rebirth_.exe or use the individual GitHub DLL. No manifest is needed.
+Remove the previous installation before switching modes. Never overwrite
+another loader or keep an extra active copy under an alternate filename.
 
 Alternate filenames on Windows (retroFITS 1.1.0 or later)
 If Vortex manages retroFITS, disable it and deploy that change first.
@@ -206,7 +214,7 @@ Review local paths before sharing logs.
 The compatibility converter accepts unsigned, unencrypted, single-partition
 Unreal Engine 4 IoStore packs with the supported legacy single-LOD mesh layout.
 
-To uninstall, close Rebirth and remove only the retroFITS DLL you added.
+To uninstall standalone, close Rebirth and remove only the retroFITS DLL you added.
 To update, close Rebirth and replace it using the same filename you chose.
 When updating an older install, move profiles into End\Mods\.retroprofiles and
 keep one copy of each additive outfit under End\Mods. Use the updated

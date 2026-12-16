@@ -291,6 +291,35 @@ static void CheckLoveless() {
     assert(keys.size() == 7);
 }
 
+static void CheckModdedOutfitAcquisition() {
+    std::vector<outfit_effects::Effects> effects(5);
+    effects[1].acquisition.chests.push_back("chest");
+    effects[2].acquisition.quests.push_back("quest");
+    effects[3].acquisition.shops.push_back({"shop", 500});
+    effects[3].familyBase = effects[4].familyBase = 3;
+
+    bool bought = false, opened = false, cleared = false;
+    int queries = 0;
+    auto unlocked = [&](std::size_t index, bool bypass) {
+        return outfit_effects::IsOutfitUnlocked(effects, index, bypass,
+            [&](std::size_t member) { ++queries; return bought && member == 3; },
+            [&](const auto& id) { ++queries; return opened && id == "chest"; },
+            [&](const auto& id) { ++queries; return cleared && id == "quest"; });
+    };
+    assert(unlocked(0, false));
+    for (std::size_t i = 1; i < effects.size(); ++i) {
+        assert(!unlocked(i, false));
+        const int before = queries;
+        assert(unlocked(i, true) && queries == before);
+        assert(!unlocked(i, false));
+    }
+    bought = true;
+    assert(unlocked(3, false) && unlocked(4, false));
+    assert(!unlocked(1, false) && !unlocked(2, false));
+    opened = cleared = true;
+    assert(unlocked(1, false) && unlocked(2, false));
+}
+
 static void CheckChangingRoom() {
     using namespace changing_room;
     std::vector<outfit_effects::Effects> effects(4);
@@ -409,6 +438,7 @@ int main() {
     namespace fs = std::filesystem;
     CheckOutfitTicker();
     CheckLoveless();
+    CheckModdedOutfitAcquisition();
     CheckChangingRoom();
     CheckBoothPortraits();
     CheckMenuOrder();

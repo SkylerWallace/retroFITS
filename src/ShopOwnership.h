@@ -23,6 +23,8 @@ std::string OutfitKey(const std::string& identity);
 bool IsOwned(const std::string& key);
 void RememberUnlock(const std::string& key);
 bool CanPurchase();
+// Changes when saved progression or modifier state can affect equipped FITs.
+std::uint64_t EffectRevision();
 bool ModifiersDisabled(std::uint8_t player);
 void ToggleModifiers(std::uint8_t player);
 std::uint64_t OutfitAp(const std::string& key);

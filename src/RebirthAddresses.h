@@ -68,7 +68,7 @@ inline constexpr EquipmentRuntime kEquipment{
 enum class RuntimeLayout { Rebirth104, Rebirth105 };
 
 // Resolve all required bindings for this layout before installing any hooks.
-bool BindAddressMap(RuntimeLayout layout, void (*log)(const char*));
+bool BindAddressMap(RuntimeLayout layout, void (*log)(const char*), bool hosted=false);
 std::uintptr_t FindBinding(Binding binding);
 void* RequireBinding(Binding binding);
 struct MissingBinding {};

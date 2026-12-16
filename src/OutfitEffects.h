@@ -219,6 +219,29 @@ struct Effects {
     }
 };
 
+// Acquisition is independent of visibility, equipment eligibility and story restrictions.
+// The live override never grants ownership or changes the pack's requirements.
+template<class Owned, class Opened, class Cleared>
+bool IsOutfitUnlocked(const std::vector<Effects>& effects, std::size_t index, bool unlockAll,
+                      Owned owned, Opened opened, Cleared cleared) {
+    if (unlockAll) return true;
+    const auto& outfit = effects[index];
+    const auto& sources = outfit.acquisition;
+    if (outfit.familyBase && !outfit.hidden) {
+        bool hasAcquisition = false;
+        for (std::size_t member = *outfit.familyBase; member < effects.size(); ++member) {
+            if (effects[member].familyBase != outfit.familyBase) continue;
+            if (owned(member)) return true;
+            hasAcquisition |= !effects[member].hidden && !effects[member].acquisition.empty();
+        }
+        if (!hasAcquisition) return true;
+    } else if (sources.empty() || owned(index)) {
+        return true;
+    }
+    return std::any_of(sources.chests.begin(), sources.chests.end(), opened) ||
+           std::any_of(sources.quests.begin(), sources.quests.end(), cleared);
+}
+
 struct FamilyRow {
     std::wstring family;
     std::vector<std::size_t> variants;

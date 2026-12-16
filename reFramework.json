@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "id": "retrofits",
+  "name": "retroFITS Loader",
+  "author": "Skyler",
+  "icon": "outfits",
+  "description": "Enable and restart to load retroFITS. Configure outfits and portraits on the retroFITS page after startup.",
+  "management": {
+    "type": "native",
+    "adapter": "dualMode",
+    "phase": "preMount",
+    "binary": "D3DCompiler_43.dll"
+  }
+}

@@ -1,5 +1,6 @@
 #pragma once
 #include "FitsCache.h"
+#include <atomic>
 #include <vector>
 #include <stdexcept>
 
@@ -146,15 +147,17 @@ struct Location {
     }
 };
 
+// Only an explicit game directory can establish a relocated cache.
+// Independent cache roots used by maintenance can belong to other installs.
+inline std::atomic<const Location*> installation{};
 inline Location& Current(const fs::path& end) {
     static Location location = [&] {
         Location initial{end, end, {}, 0};
-#ifdef RETROFITS_FRAMEWORK
         try { initial.Start(); }
         catch (...) { OutputDebugStringW(L"retroFITS: cache relocation failed. Check destination and permissions.\n"); }
-#endif
         return initial;
     }();
+    installation.store(&location);
     return location;
 }
 
@@ -165,10 +168,8 @@ inline fs::path PortraitRoot(const fs::path& end) {
     return Pictures(Current(end).active);
 }
 inline fs::path SourceEnd(const fs::path& root) {
-#ifdef RETROFITS_FRAMEWORK
-    return Current(root.parent_path().parent_path()).game;
-#else
-    return root.parent_path().parent_path();
-#endif
+    const auto base = root.parent_path().parent_path();
+    const auto* active = installation.load();
+    return active && base == active->active ? active->game : base;
 }
 }

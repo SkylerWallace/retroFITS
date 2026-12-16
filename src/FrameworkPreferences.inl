@@ -1,22 +1,42 @@
 // The paired MCM and FITS shortcut share the existing per-installation INI.
+constexpr struct FitsFlag {
+    int bit;
+    const wchar_t* key;
+} fitsFlags[] = {
+    {FitsLoveless, L"LovelessOverride"},
+    {FitsForcePortraits, L"ForcePortraits"},
+    {FitsUnlockModdedOutfits, L"UnlockModdedOutfits"},
+};
+
 int ReadFitsFlags() noexcept {
     try {
         const auto path = modular_outfit::SettingsPath();
         if (path.empty()) return -1;
-        return (GetPrivateProfileIntW(L"OutfitMenu", L"LovelessOverride", 0, path.c_str()) ? 1 : 0) |
-               (GetPrivateProfileIntW(L"OutfitMenu", L"ForcePortraits", 0, path.c_str()) ? 2 : 0);
+        int flags = 0;
+        for (const auto& flag : fitsFlags) {
+            if (GetPrivateProfileIntW(L"OutfitMenu", flag.key, 0, path.c_str())) flags |= flag.bit;
+        }
+        return flags;
     } catch (...) { return -1; }
 }
 
-bool& KeepLovelessOverride() {
-    static bool enabled = [] {
-        const auto flags = ReadFitsFlags();
-        return flags >= 0 && (flags & 1);
-    }();
-    return enabled;
+// Avoid reading the INI for each variant, shop product or reward check.
+int& LiveFitsFlags() {
+    static int flags = ReadFitsFlags();
+    return flags;
 }
 
-RF_FitsOptions LoadFitsPreferences(const wchar_t* path) {
+bool KeepLovelessOverride() {
+    const int flags = LiveFitsFlags();
+    return flags >= 0 && (flags & FitsLoveless);
+}
+
+bool UnlockModdedOutfits() {
+    const int flags = LiveFitsFlags();
+    return flags >= 0 && (flags & FitsUnlockModdedOutfits);
+}
+
+FitsOptions LoadFitsPreferences(const wchar_t* path) {
     wchar_t sort[16]{};
     GetPrivateProfileStringW(L"OutfitMenu", L"Sort", L"Rarity", sort, ARRAYSIZE(sort), path);
     return {_wcsicmp(sort, L"Name") == 0,
@@ -28,7 +48,7 @@ bool& FavoritesFirst() {
     return enabled;
 }
 
-int ReadFitsPreferences(RF_FitsOptions* out) noexcept {
+int ReadFitsPreferences(FitsOptions* out) noexcept {
     try {
         const auto path = modular_outfit::SettingsPath();
         if (!out || path.empty()) return 0;
@@ -40,10 +60,10 @@ int ReadFitsPreferences(RF_FitsOptions* out) noexcept {
     } catch (...) { return 0; }
 }
 
-int CommitFitsPreferences(RF_FitsOptions before, RF_FitsOptions next) noexcept {
+int CommitFitsPreferences(FitsOptions before, FitsOptions next) noexcept {
     try {
         const auto path = modular_outfit::SettingsPath();
-        if (path.empty() || !RF_ValidFitsOptions(before) || !RF_ValidFitsOptions(next)) return 0;
+        if (path.empty() || !ValidFitsOptions(before) || !ValidFitsOptions(next)) return 0;
         const auto flags = GetFileAttributesW(path.c_str());
         if (flags != INVALID_FILE_ATTRIBUTES &&
             (flags & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return 0;
@@ -67,25 +87,31 @@ int CommitFitsPreferences(RF_FitsOptions before, RF_FitsOptions next) noexcept {
     } catch (...) { return 0; }
 }
 
-int SaveFitsSettings(RF_FitsOptions before, RF_FitsOptions next, int oldFlags, int flags) noexcept {
+int SaveFitsSettings(FitsOptions before, FitsOptions next, int oldFlags, int flags) noexcept {
     try {
         const auto path = modular_outfit::SettingsPath();
-        if (unsigned(flags) > 3 || oldFlags != ReadFitsFlags() || oldFlags < 0) return 0;
+        constexpr int supported = FitsLoveless | FitsForcePortraits | FitsUnlockModdedOutfits;
+        if ((flags & ~supported) || oldFlags < 0 || oldFlags != ReadFitsFlags()) return 0;
         const auto attributes = GetFileAttributesW(path.c_str());
         if (attributes != INVALID_FILE_ATTRIBUTES &&
             (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return 0;
-        const auto write = [&](int bit, int value) {
-            return !((oldFlags ^ flags) & bit) || WritePrivateProfileStringW(L"OutfitMenu",
-                bit == 1 ? L"LovelessOverride" : L"ForcePortraits", value & bit ? L"1" : L"0", path.c_str());
+        const auto write = [&](const FitsFlag& flag, int value) {
+            return WritePrivateProfileStringW(L"OutfitMenu", flag.key, value & flag.bit ? L"1" : L"0", path.c_str());
         };
-        if (!write(1, flags)) return 0;
-        const bool portraitsSaved = write(2, flags);
-        if (!portraitsSaved || !CommitFitsPreferences(before, next)) {
-            if (!write(1, oldFlags) || (portraitsSaved && !write(2, oldFlags)))
-                Log("FITS settings rollback failed.\r\n");
+        const int changed = oldFlags ^ flags;
+        int written = 0;
+        for (const auto& flag : fitsFlags) {
+            if (!(changed & flag.bit)) continue;
+            if (!write(flag, flags)) break;
+            written |= flag.bit;
+        }
+        if (written != changed || !CommitFitsPreferences(before, next)) {
+            for (const auto& flag : fitsFlags) {
+                if ((written & flag.bit) && !write(flag, oldFlags)) Log("FITS settings rollback failed.\r\n");
+            }
             return 0;
         }
-        KeepLovelessOverride() = (flags & 1) != 0;
+        LiveFitsFlags() = flags;
         return 1;
     } catch (...) { return 0; }
 }

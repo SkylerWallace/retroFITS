@@ -1,8 +1,8 @@
-// Included in retroFITS.cpp only for the optional reFramework build.
+// Included in retroFITS.cpp for managed startup.
 int PrepareForFramework(void*, const RF_Request* request, RF_Choice* choice) {
     if (!request || request->size < sizeof(RF_Request) || !request->source || !choice) return RF_ERROR;
     if (!request->ioStore) return RF_PASS;
-    auto pending = std::make_unique<PendingOutfit>();
+    auto pending = std::make_unique<PendingArchive>();
     int action;
     if (request->origin == RF_PLUGIN_ARCHIVE) {
         const int size = static_cast<int>(wcslen(request->source)) + 1;
@@ -17,7 +17,7 @@ int PrepareForFramework(void*, const RF_Request* request, RF_Choice* choice) {
 }
 
 void FinishFrameworkMount(void*, const RF_Request*, void* ticket, int outcome, const wchar_t*) {
-    std::unique_ptr<PendingOutfit> pending(static_cast<PendingOutfit*>(ticket));
+    std::unique_ptr<PendingArchive> pending(static_cast<PendingArchive*>(ticket));
     if (!pending) return;
     if (!pending->trace.source.empty()) {
         pending->trace.Record(outcome != RF_MOUNTED ? "mount=blocked or rejected" :
@@ -26,10 +26,8 @@ void FinishFrameworkMount(void*, const RF_Request*, void* ticket, int outcome, c
     if (outcome == RF_MOUNTED && pending->accepted) pending->accepted();
 }
 
-bool ConnectFramework() {
-    const auto host = RF_GetArchives(RF_ARCHIVES_V1);
+bool ConnectFramework(const RF_Archives* host) {
     static const RF_Handler handler{sizeof(RF_Handler), "retroFITS", 0, 1, nullptr,
                                     PrepareForFramework, FinishFrameworkMount, nullptr};
-    return host && host->size >= sizeof(RF_Archives) && host->offer(&rf::archives::engine)
-        && host->add(&handler) && RF_InstallArchiveRoutes();
+    return host && host->size >= sizeof(RF_Archives) && host->abi == RF_ARCHIVES_V1 && host->add(&handler);
 }

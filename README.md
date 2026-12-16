@@ -31,7 +31,9 @@ If the game fails to start or another mod stops working, try a different unused 
 
 </details>
 
-**Default installation** — Close Rebirth. Extract the Nexus archive into the game folder containing `End`, or copy the standalone GitHub DLL into `End\Binaries\Win64`. Check that `D3DCompiler_43.dll` sits next to `ff7rebirth_.exe`.
+**With reFramework on 1.005** — Install reFramework with dual-mode support separately. Extract the archive's `End` folder into the game directory. Keep both files together under `End\Binaries\Win64\reFramework\Mods\retroFITS`. Enable **Options → Mods → retroFITS Loader** and restart. After updating the DLL, review the new version and disable and re-enable the loader before restarting.
+
+**Standalone** — Extract just the nested `D3DCompiler_43.dll` beside `ff7rebirth_.exe` in `End\Binaries\Win64`. The individual GitHub DLL works here too. Use this mode on Steam 1.004. Remove the other installation before switching. Never run both copies or overwrite reFramework's root DLL.
 
 See the [installation and troubleshooting guide](docs/Install.txt) for updates, removal, and outfit pack layout.
 
@@ -109,9 +111,10 @@ Highlight a FIT to see its description, AP progression, and any stat changes, Ma
 
 On both Steam versions, retroFITS generates missing portraits for supported outfits at the title menu. It keeps included artwork and reuses cached portraits on later launches.
 
-With the **matched reFramework build**, open **Options → Mods → retroFITS** for these additional settings.
+After enabling **retroFITS Loader**, open **Options → Mods → retroFITS** for these additional settings. retroFITS registers the page automatically and keeps your existing INI preferences. The loader entry controls activation. The retroFITS page controls preferences.
 
 - **Loveless Outfits Override** keeps selected appearances when the play starts. It defaults to Off.
+- **Unlock All Modded Outfits** skips chest, shop and quest requirements immediately for all saves. It defaults to Off. Turning it off restores the normal unlock rules without changing purchases. Vanilla outfits, weapons, story restrictions and appearance-only settings stay unchanged.
 - **Force In-Game Portraits** replaces included Dresscode portraits with generated screenshots for supported outfits after restarting the game.
 - **Clear In-Game Screenshot Cache** schedules cleanup at the next launch. From the title screen, **Recapture Now** starts a fresh batch immediately. Mounted files stay available until restart. The in-game menu offers **On Restart** only.
 - **Override Cache Location** lets you move the files or leave them in place when changing folders. The switch happens on the next game launch. Choose a writable local folder for the dedicated `retroFITS-Cache` subfolder. **Keep Current** cancels a pending change. The default locations are `End\.retrocache` and `End\Mods\.retrocache`.

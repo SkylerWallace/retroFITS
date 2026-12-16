@@ -58,6 +58,29 @@ inline std::wstring Donor(const std::wstring& mesh, const std::vector<std::wstri
 
 namespace weapon_looks {
 
+// One per player. The catalog only grows during registration. Retain an
+// index, never a pointer to a skin, actor or component that could be replaced.
+class SelectionCache {
+    std::string look, item;
+    std::size_t catalogSize{};
+    std::size_t selection{};
+    bool valid{};
+
+public:
+    template<class Resolve>
+    std::size_t Get(const std::string& skinKey, const std::string& itemKey,
+                    std::size_t count, Resolve resolve) {
+        if (!valid || look != skinKey || item != itemKey || catalogSize != count) {
+            selection = resolve();
+            look = skinKey;
+            item = itemKey;
+            catalogSize = count;
+            valid = true;
+        }
+        return selection;
+    }
+};
+
 // Zack shares Cloud's mod meshes and their unlock gates but keeps his own
 // selection. Prefer the author's Zack version even for an older saved look.
 // Return skins.size() when the appearance belongs to a different character.

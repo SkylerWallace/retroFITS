@@ -3,12 +3,48 @@
 #include "../src/ShopOwnership.h"
 #include "../src/WeaponInventory.h"
 #include "../src/OutfitAppearance.h"
+#include "../src/OutfitRefresh.h"
 #include <cassert>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <vector>
+
+static void CheckEffectRefresh() {
+    using namespace fits_shop;
+    int first{}, other{};
+    const outfit_effects::RefreshInputs applied{&first, 1, EffectRevision(), 10, 0, 10};
+    auto next = applied;
+    assert(applied.Unchanged(next));
+    next.storySpec = 12; // Same native outfit, different flashback definition.
+    assert(!applied.Unchanged(next));
+    next = applied;
+    next.spec = 11;
+    assert(!applied.Unchanged(next));
+    next = applied;
+    next.custom = 2;
+    assert(!applied.Unchanged(next));
+    next = applied;
+    next.playerState = &other;
+    assert(!applied.SameCharacter(next) && !applied.Unchanged(next));
+    next = applied;
+    ++next.generation;
+    assert(!applied.SameCharacter(next) && !applied.Unchanged(next));
+
+    const auto key = OutfitKey("vanilla:fixture");
+    AwardOutfitAp(key, 0);
+    assert(EffectRevision() == applied.effectRevision);
+    AwardOutfitAp(key, 1);
+    next = applied;
+    next.effectRevision = EffectRevision();
+    assert(applied.SameCharacter(next) && !applied.Unchanged(next));
+    ToggleModifiers(0);
+    assert(EffectRevision() != next.effectRevision && ModifiersDisabled(0));
+    const auto toggled = EffectRevision();
+    Reset();
+    assert(EffectRevision() != toggled && !ModifiersDisabled(0) && !OutfitAp(key));
+}
 
 int main() {
     namespace fs = std::filesystem;
@@ -17,6 +53,7 @@ int main() {
     const auto root = fs::absolute("build") / ("save-test-" + std::to_string(GetCurrentProcessId()) +
                                                "-" + std::to_string(GetTickCount64()));
     if (!fs::create_directory(root) || !SetEnvironmentVariableW(L"LOCALAPPDATA", root.c_str())) return 1;
+    CheckEffectRefresh();
     constexpr int size = 0xE4320 + 16;
     std::vector<std::byte> snapshot(size);
     const int length = size - 16;
@@ -45,7 +82,12 @@ int main() {
     AwardOutfitAp(key, 10);
     Save(snapshot.data(), size, L"SlotB", {}, {}, {});
     WeaponSkins loaded{};
-    auto load = [&](const wchar_t* slot) { return Load(snapshot.data(), size, slot, loaded, active); };
+    auto load = [&](const wchar_t* slot) {
+        const auto revision = EffectRevision();
+        auto result = Load(snapshot.data(), size, slot, loaded, active);
+        assert(EffectRevision() != revision);
+        return result;
+    };
     assert(load(L"slota").count(key) && IsOwned(key) && ModifiersDisabled(2));
     assert(IsOwned(unlock));
     assert(loaded == skins && active == gear && OutfitAp(key) == 5);
