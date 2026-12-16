@@ -4,10 +4,11 @@
   "name": "retroFITS Loader",
   "author": "Skyler",
   "icon": "outfits",
-  "description": "Enable and restart to load retroFITS. Configure outfits and portraits on the retroFITS page after startup.",
+  "description": "Loads before outfit and weapon packs. Configure outfits and portraits on the retroFITS page.",
   "management": {
     "type": "native",
     "adapter": "dualMode",
+    "autoStart": true,
     "phase": "preMount",
     "binary": "D3DCompiler_43.dll"
   }

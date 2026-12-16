@@ -31,7 +31,9 @@ If the game fails to start or another mod stops working, try a different unused 
 
 </details>
 
-**With reFramework on 1.005** — Install reFramework with dual-mode support separately. Extract the archive's `End` folder into the game directory. Keep both files together under `End\Binaries\Win64\reFramework\Mods\retroFITS`. Enable **Options → Mods → retroFITS Loader** and restart. After updating the DLL, review the new version and disable and re-enable the loader before restarting.
+**With reFramework on 1.005** — Install reFramework with automatic native startup. Extract the archive's `End` folder into the game directory. Keep `D3DCompiler_43.dll` and `reFramework.json` together under `End\Binaries\Win64\reFramework\Mods\retroFITS`.
+
+Launch the game. In the Default profile retroFITS starts before outfit packs on the first launch and after updates. Configure it under **Options → Mods → retroFITS**. To update, close the game and replace the nested package. If you turned off **retroFITS Loader**, it stays off. Remove packs that require conversion before disabling or uninstalling the loader.
 
 **Standalone** — Extract just the nested `D3DCompiler_43.dll` beside `ff7rebirth_.exe` in `End\Binaries\Win64`. The individual GitHub DLL works here too. Use this mode on Steam 1.004. Remove the other installation before switching. Never run both copies or overwrite reFramework's root DLL.
 

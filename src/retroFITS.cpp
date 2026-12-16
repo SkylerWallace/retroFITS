@@ -2844,10 +2844,12 @@ int PrepareLooseArchive(const RF_Request& request, PendingArchive& pending) {
         std::replace(name.begin(), name.end(), L'\\', L'/');
         auto folded = name;
         CharLowerBuffW(folded.data(), static_cast<DWORD>(folded.size()));
-        const std::wstring_view marker = managed ? L"/end/content/paks/~reframework/" : L"/end/content/paks/~mods/";
+        // Managed requests can point directly into an active mod library.
+        constexpr std::wstring_view marker = L"/end/content/paks/~mods/";
         const auto markerAt = folded.find(marker);
-        if (markerAt != std::wstring::npos) {
-            const auto relative = fs::path(name.substr(markerAt + marker.size())).lexically_normal();
+        if (managed ? fs::path(name).is_absolute() : markerAt != std::wstring::npos) {
+            const auto relative = managed ? fs::path(name).filename() :
+                fs::path(name.substr(markerAt + marker.size())).lexically_normal();
             wchar_t executable[MAX_PATH]{};
             const auto length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
             if (length && length < MAX_PATH && !relative.empty() && !relative.has_root_path() &&
