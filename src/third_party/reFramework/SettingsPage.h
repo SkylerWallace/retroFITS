@@ -10,7 +10,9 @@ extern "C" {
 // once at startup. Registration retains pointers but never invokes callbacks.
 // Indices are zero-based. All callbacks run synchronously and must not throw.
 enum { RF_SETTINGS_PAGE_V1 = 1, RF_PAGE_TOGGLE = 1, RF_PAGE_DROPDOWN = 2,
-       RF_PAGE_RESTART = 4, RF_PAGE_TITLE_LAST = 8 };
+       RF_PAGE_RESTART = 4, RF_PAGE_TITLE_LAST = 8,
+       RF_PAGE_CHECKBOX = 16, RF_PAGE_SWITCH = 32, RF_PAGE_RADIO = 64,
+       RF_PAGE_BUTTON = 128 };
 
 // -1 queries the displayed index. Other inputs execute the selected action.
 // Return the new displayed index or -1 on failure. Optional help is UTF-16.
@@ -32,6 +34,31 @@ typedef struct RF_SettingsPage {
     int (*read)(int* values, uint32_t count);
     int (*save)(const int* before, const int* after, uint32_t count);
 } RF_SettingsPage;
+
+// V2 adds an optional on-demand tree to the V1 preferences. Pass &page.base
+// with size=sizeof(RF_SettingsPageV2), version=RF_SETTINGS_PAGE_V2.
+// The host copies each row during emit. All calls are synchronous on the
+// menu thread. Path components are stable IDs separated by '/', root is "".
+enum { RF_SETTINGS_PAGE_V2=2, RF_NODE_LINK=1, RF_NODE_CHECK=2,
+       RF_NODE_SLIDER=3, RF_NODE_SEARCH=4, RF_NODE_CHOICE=5,
+       RF_TREE_OK=1, RF_TREE_RESET=2 };
+typedef struct RF_TreeRow {
+    const wchar_t *id, *label, *help;
+    uint32_t kind, count;
+    const wchar_t* const* choices;
+    uint32_t initial, saved, active;
+} RF_TreeRow;
+typedef int (*RF_EmitRow)(void* context, const RF_TreeRow* row);
+typedef struct RF_SettingsPageV2 {
+    RF_SettingsPage base;
+    const wchar_t* treeLabel;
+    // Return RF_TREE_OK or RF_TREE_OK | RF_TREE_RESET for scoped Reset All.
+    int (*describe)(const wchar_t* path, RF_EmitRow emit, void* context);
+    // Null id resets this subtree. Index -1 resets one value.
+    int (*change)(const wchar_t* path, const wchar_t* id, int index);
+    // Optional for live providers. A restart provider retains its active snapshot.
+    int (*pending)(void);
+} RF_SettingsPageV2;
 
 typedef int (*RF_RegisterPage)(const RF_SettingsPage* page);
 int RF_RegisterSettingsPage(const RF_SettingsPage* page);

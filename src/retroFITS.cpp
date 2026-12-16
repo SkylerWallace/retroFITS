@@ -17,6 +17,7 @@
 #include "ModularNativeBindings.h"
 #include "NativePortrait.h"
 #include "OutfitEffects.h"
+#include "OutfitEditor.h"
 #include "OutfitRefresh.h"
 #include "Loveless.h"
 #include "OutfitCache.h"
@@ -9215,10 +9216,7 @@ void SelectEquipmentPickerRow(void* window, int index) {
     }
 }
 
-const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice) {
-    if (choice.custom) {
-        return choice.custom <= importedEffects.size() ? &importedEffects[choice.custom - 1] : nullptr;
-    }
+const outfit_effects::Effects* StockEffects(const char* spec) {
     enum StatIndex { strength = 4, magic, vitality, spirit, luck, speed };
     const auto make = [](int rarity, std::initializer_list<std::pair<StatIndex, int>> stats,
                          std::initializer_list<outfit_effects::Materia> materia) {
@@ -9232,7 +9230,7 @@ const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice) {
         return effects;
     };
     struct BuiltIn {
-        std::uint64_t spec;
+        const char* spec;
         outfit_effects::Effects effects;
     };
     const auto mastered = [](int rarity) {
@@ -9242,10 +9240,10 @@ const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice) {
         return effects;
     };
     static const BuiltIn presets[] = {
-        {CostumeSpec(kCloudFlashback), mastered(4)},
-        {CostumeSpec("PC0009_00_Zack_Standard"), mastered(4)},
-        {CostumeSpec("PC0010_00_Sephiroth_Standard"), mastered(5)},
-        {CostumeSpec(kExSoldier.spec), [&] {
+        {kCloudFlashback, mastered(4)},
+        {"PC0009_00_Zack_Standard", mastered(4)},
+        {"PC0010_00_Sephiroth_Standard", mastered(5)},
+        {kExSoldier.spec, [&] {
             auto effects = make(1, {}, {{L"M_COM_002", 1}});
             effects.progression = {
                 {500, std::vector<outfit_effects::Materia>{{L"M_COM_002", 2}}},
@@ -9255,67 +9253,102 @@ const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice) {
             };
             return effects;
         }()},
-        {CostumeSpec("PC0000_09_Cloud_CostaClothing"), make(2, {{luck, 15}, {vitality, -10}, {spirit, -10}},
+        {"PC0000_09_Cloud_CostaClothing", make(2, {{luck, 15}, {vitality, -10}, {spirit, -10}},
             {{L"M_IND_014", 1}})},
-        {CostumeSpec("PC0000_10_Cloud_CostaClothing2"), make(2, {{strength, 10}, {speed, 10}, {vitality, -15}},
+        {"PC0000_10_Cloud_CostaClothing2", make(2, {{strength, 10}, {speed, 10}, {vitality, -15}},
             {{L"M_COM_105", 1}})},
-        {CostumeSpec("PC0000_08_Cloud_SoldierNoHelmet"), make(2, {{vitality, 15}, {spirit, 10}, {speed, -10}},
+        {"PC0000_08_Cloud_SoldierNoHelmet", make(2, {{vitality, 15}, {spirit, 10}, {speed, -10}},
             {{L"M_IND_009", 1}, {L"M_IND_007", 1}})},
-        {CostumeSpec("PC0000_11_Cloud_Loveless"), make(4, {{vitality, 5}, {spirit, 5}, {speed, 5}, {magic, -20}},
+        {"PC0000_11_Cloud_Loveless", make(4, {{vitality, 5}, {spirit, 5}, {speed, 5}, {magic, -20}},
             {{L"M_IND_011", 2}, {L"M_IND_008", 2}})},
-        {CostumeSpec("PC0003_00_Aerith_Standard"), make(1, {},
+        {"PC0003_00_Aerith_Standard", make(1, {},
             {{L"M_COM_005", 1}})},
-        {CostumeSpec("PC0003_07_Aerith_CostaClothing"), make(2, {{luck, 15}, {vitality, -10}, {spirit, -10}},
+        {"PC0003_07_Aerith_CostaClothing", make(2, {{luck, 15}, {vitality, -10}, {spirit, -10}},
             {{L"M_IND_014", 1}})},
-        {CostumeSpec("PC0003_08_Aerith_CostaClothing2"), make(2, {{strength, 10}, {speed, 10}, {vitality, -15}},
+        {"PC0003_08_Aerith_CostaClothing2", make(2, {{strength, 10}, {speed, 10}, {vitality, -15}},
             {{L"M_IND_008", 2}})},
-        {CostumeSpec("PC0003_06_Aerith_SoldierNoHelmet"), make(2, {{vitality, 15}, {spirit, 10}, {speed, -10}},
+        {"PC0003_06_Aerith_SoldierNoHelmet", make(2, {{vitality, 15}, {spirit, 10}, {speed, -10}},
             {{L"M_IND_009", 1}, {L"M_IND_007", 1}})},
-        {CostumeSpec("PC0003_09_Aerith_Loveless"), make(4, {{magic, 15}, {strength, -10}, {vitality, -15}, {spirit, 10}},
+        {"PC0003_09_Aerith_Loveless", make(4, {{magic, 15}, {strength, -10}, {vitality, -15}, {spirit, 10}},
             {{L"M_SUP_103", 2, 1}, {L"M_MAG_109", 2, 1}})},
-        {CostumeSpec("PC0002_00_Tifa_Standard"), make(1, {},
+        {"PC0002_00_Tifa_Standard", make(1, {},
             {{L"M_COM_004", 1}})},
-        {CostumeSpec("PC0002_08_Tifa_CostaClothing"), make(2, {{luck, 15}, {vitality, -10}, {spirit, -10}},
+        {"PC0002_08_Tifa_CostaClothing", make(2, {{luck, 15}, {vitality, -10}, {spirit, -10}},
             {{L"M_IND_014", 1}})},
-        {CostumeSpec("PC0002_09_Tifa_CostaClothing2"), make(2, {{strength, 10}, {speed, 10}, {vitality, -15}},
+        {"PC0002_09_Tifa_CostaClothing2", make(2, {{strength, 10}, {speed, 10}, {vitality, -15}},
             {{L"M_IND_008", 2}})},
-        {CostumeSpec("PC0002_06_Tifa_SoldierNoHelmet"), make(2, {{vitality, 15}, {spirit, 10}, {speed, -10}},
+        {"PC0002_06_Tifa_SoldierNoHelmet", make(2, {{vitality, 15}, {spirit, 10}, {speed, -10}},
             {{L"M_IND_009", 1}, {L"M_IND_007", 1}})},
-        {CostumeSpec("PC0002_10_Tifa_Loveless"), make(4, {{magic, 15}, {strength, -10}, {vitality, -15}, {spirit, 10}},
+        {"PC0002_10_Tifa_Loveless", make(4, {{magic, 15}, {strength, -10}, {vitality, -15}, {spirit, 10}},
             {{L"M_SUP_004", 2, 1}, {L"M_MAG_103", 2, 1}})},
-        {CostumeSpec("PC0001_00_Barret_Standard"), make(1, {},
+        {"PC0001_00_Barret_Standard", make(1, {},
             {{L"M_IND_016", 1}})},
-        {CostumeSpec("PC0001_03_Barret_Sailor"), make(2, {{vitality, -10}, {spirit, -10}, {speed, 10}},
+        {"PC0001_03_Barret_Sailor", make(2, {{vitality, -10}, {spirit, -10}, {speed, 10}},
             {{L"M_MAG_010", 2}})},
-        {CostumeSpec("PC0001_04_Barret_Loveless"), make(4, {{vitality, 15}, {spirit, 15}, {magic, 5}, {speed, -20}},
+        {"PC0001_04_Barret_Loveless", make(4, {{vitality, 15}, {spirit, 15}, {magic, 5}, {speed, -20}},
             {{L"M_SUP_001", 2, 1}, {L"M_MAG_004", 2, 1}})},
-        {CostumeSpec("PC0004_00_RedXIII_Standard"), make(1, {},
+        {"PC0004_00_RedXIII_Standard", make(1, {},
             {{L"M_IND_010", 1}})},
-        {CostumeSpec("PC0004_02_RedXIII_Loveless"), make(4, {{luck, -20}, {speed, 10}},
+        {"PC0004_02_RedXIII_Loveless", make(4, {{luck, -20}, {speed, 10}},
             {{L"M_SUP_002", 1, 1, true}, {L"M_MAG_004", 2, 1}})},
-        {CostumeSpec("PC0005_00_Yuffie_Standard"), make(1, {},
+        {"PC0005_00_Yuffie_Standard", make(1, {},
             {{L"M_COM_001", 1}})},
-        {CostumeSpec("PC0005_01_Yuffie_Moogle"), make(2, {{strength, -5}, {luck, 10}},
+        {"PC0005_01_Yuffie_Moogle", make(2, {{strength, -5}, {luck, 10}},
             {})},
-        {CostumeSpec("PC0005_03_Yuffie_CostaClothing"), make(1, {},
+        {"PC0005_03_Yuffie_CostaClothing", make(1, {},
             {{L"M_COM_101", 1}})},
-        {CostumeSpec("PC0005_08_Yuffie_Loveless"), make(4, {{magic, 15}, {strength, -10}, {vitality, -15}, {spirit, 10}},
+        {"PC0005_08_Yuffie_Loveless", make(4, {{magic, 15}, {strength, -10}, {vitality, -15}, {spirit, 10}},
             {{L"M_SUP_101", 2, 1}, {L"M_MAG_110", 2, 1}})},
-        {CostumeSpec("PC0005_04_Yuffie_WelcomeDance"), make(2, {{speed, 15}, {vitality, -10}, {spirit, -10}},
+        {"PC0005_04_Yuffie_WelcomeDance", make(2, {{speed, 15}, {vitality, -10}, {spirit, -10}},
             {{L"M_COM_107", 1}, {L"M_COM_103", 1}})},
-        {CostumeSpec("PC0007_00_CaitSith_Standard"), make(1, {},
+        {"PC0007_00_CaitSith_Standard", make(1, {},
             {{L"M_MAG_104", 1}})},
-        {CostumeSpec("PC0007_01_CaitSith_Loveless"), make(4, {{strength, -5}, {vitality, -10}, {luck, 15}},
+        {"PC0007_01_CaitSith_Loveless", make(4, {{strength, -5}, {vitality, -10}, {luck, 15}},
             {{L"M_MAG_107", 2}})},
     };
-    const auto spec = OutfitDefinitionSpec(choice.spec);
-    const auto found = std::find_if(std::begin(presets), std::end(presets),
-                                    [&](const auto& outfit) { return outfit.spec == spec; });
-    if (found != std::end(presets)) {
-        return &found->effects;
+    for (const auto& entry:presets)
+        if (!std::strcmp(entry.spec,spec)) return &entry.effects;
+    return nullptr;
+}
+
+#include "OutfitEditor.inl"
+
+const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice) {
+    if (choice.custom) {
+        if (choice.custom > importedEffects.size()) return nullptr;
+        const auto i = choice.custom - 1;
+        const auto* base = &importedEffects[i];
+        if (!fitPages::enabled || !base->equippable || base->hidden) return base;
+        try { return fitPages::Resolve(base,importedOutfits[i].player,outfitPurchaseKeys[i]); }
+        catch (...) { return base; }
     }
-    static const auto defaultEffects = make(1, {}, {});
-    return FindCostume(choice.spec) ? &defaultEffects : nullptr;
+    struct StockFit {
+        std::uint64_t spec;
+        const CostumeLabel* costume;
+        const outfit_effects::Effects* base;
+    };
+    static const auto stock=[] {
+        std::array<StockFit,std::size(kCostumeLabels)> result{};
+        for (size_t i=0;i<result.size();++i) {
+            const auto& c=kCostumeLabels[i];
+            result[i]={CostumeSpec(c.spec),&c,StockEffects(c.spec)};
+        }
+        return result;
+    }();
+    auto spec=OutfitDefinitionSpec(choice.spec);
+    for (const auto& entry:stock) {
+        if (entry.spec!=spec || !entry.base) continue;
+        if (!fitPages::enabled) return entry.base;
+        try { return fitPages::Resolve(entry.base,entry.costume->player,entry.costume->spec); }
+        catch (...) { return entry.base; }
+    }
+    static const auto fallback=[] {
+        outfit_effects::Effects effects;
+        effects.rarity=1;
+        outfit_effects::ApplyDefaultProgression(effects);
+        return effects;
+    }();
+    return FindCostume(choice.spec) ? &fallback : nullptr;
 }
 
 bool OutfitModifiersEnabled(std::uint8_t player) {
@@ -13323,7 +13356,7 @@ bool Install(const RF_DualHost* host = nullptr) {
     const auto layout = legacy ? RuntimeLayout::Rebirth104 : RuntimeLayout::Rebirth105;
     try {
         if (BindAddressMap(layout, Log, hosted)) {
-            if (host && (!host->registerPage(&fitsSettings::page) || !ConnectFramework(host->archives)))
+            if (host && (!fitPages::Register(host) || !ConnectFramework(host->archives)))
                 return false;
             modular_outfit::Available();
             if (!(legacy ? InstallRebirth104() : InstallRebirth105())) return false;

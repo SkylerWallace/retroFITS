@@ -9,6 +9,52 @@ Both files use [retroFITS.schema.json](../retroFITS.schema.json).
 retroFITS applies the bundled profile first, then the matching file in
 `.retroprofiles`.
 
+## Player overrides in reFramework
+
+Use **Options > Mods > retroFITS > Outfit Editor**, then pick a character
+and an equippable FIT. This requires the matching builds with the V2
+settings API. Older hosts retain the original preferences page.
+
+- **Stats** has 12 percentage sliders from -90% to +100%. An authored
+  value outside this range remains available as the default.
+- **Materia** has eight searchable slots and four links. Choose a non-summon
+  Materia and level, Empty to remove it, or the default to follow the
+  authored rank. Each rank must have unique Materia. For example, put
+  Magnify in slot 1 and Fire in slot 2, then set Link 1 to **Slots 1 + 2**.
+  Pick **Unlinked** to remove a preset pair. Explicit pairs take precedence
+  over inherited pairs. Two explicit pairs cannot use the same slot.
+  Empty slots keep their numbers. A pair activates only at ranks where
+  both partners are present. Native Materia compatibility still applies.
+- **Combat Passives** includes opening statuses and the documented
+  [accessory effects](PlayerPassiveCatalog.md#outfit-editor-coverage).
+- **Rarity & Progression** sets the starting rank from Common (1) to
+  Legendary (5). Default preserves the authored starting rank, including
+  family and mastered presets. Maximum Rank keeps the original number of
+  upgrades by default. Select No upgrades or a cap through rank 5 to
+  customize it. A cap below the starting rank leaves the FIT at its start.
+  Each AP setting is the **additional** cost from the previous rank.
+  A Rare FIT with costs of 25 and 50 reaches rank 4 at 25 AP and rank 5
+  at 75 AP. Searchable cost presets range from 1 to 50,000 AP. Added
+  steps use 500, 1,000, 2,000 and 4,000 AP by step unless overridden.
+  Earned AP is preserved and evaluated against the new thresholds.
+- **Rank N Materia** inside Rarity & Progression overrides the general
+  Materia and links for that rank only. Higher ranks resume their own
+  loadouts. Changing rarity or cap hides unreachable ranks and preserves
+  their settings until reset. Inventory and the family's shared AP are
+  unchanged.
+
+Changes take effect after a game restart and apply across saves and
+reFramework loadouts. Only the equipped FIT supplies effects. Appearance
+overrides remain cosmetic. Infantry helmet variants share a definition.
+Imported FITs use stable outfit keys under the character.
+
+Reset a row to inherit the profile again. Reset All inside a category
+clears only that category, including its submenus. At the selected FIT
+it clears all categories for that FIT. The bundled profile and `.retroprofiles` still
+supply the defaults. Overrides are saved atomically in `retroFITS.outfits`
+beside `retroFITS.ini` in `End/Binaries/Win64`. The editor leaves deployed
+files and save slots untouched.
+
 ## Appearance or equipment
 
 Modded outfits appear in **FITS → Outfit Appearance** and ordinary changing rooms by default. Set `"equippable": true` beside `match` or `registration` to include the outfit in the FITS equipment list and enable **Equip FIT** in changing rooms. Set the flag on each variant you want available as equipment. The appearance menu keeps all unlocked, visible variants. Vanilla outfits are unchanged.
@@ -434,6 +480,10 @@ Regen and Auto-Life at the start of each battle. Auto-Life revives the wearer
 once per battle. An override replaces the entire `passives` object. Omit it
 to inherit the existing settings or use `null` to clear them. See the
 [battle status catalog](BattleStatusCatalog.md) for the native row IDs.
+
+Use `"passives": {"effects": ["protectiveBoots", "tarotCards", "chocokingsCape"]}`
+for a set of accessory effects. See the `passives.effects` enumeration in
+[the schema](../retroFITS.schema.json) for accepted IDs.
 
 ## Outfit families
 

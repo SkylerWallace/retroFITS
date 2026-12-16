@@ -8,5 +8,8 @@ call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 if not exist build mkdir build
 pushd build || exit /b 1
 cl /nologo /std:c++17 /EHsc /W4 /WX /I"..\src" "..\tests\RetroFitsPreferences.cpp" || exit /b 1
+cl /nologo /std:c++17 /EHsc /W4 /WX /I"..\src" "..\tests\OutfitEditor.cpp" "..\src\OutfitEffects.cpp" runtimeobject.lib windowsapp.lib || exit /b 1
+OutfitEditor.exe "%CD%\outfits-%RANDOM%-%RANDOM%.txt" || exit /b 1
+powershell.exe -NoProfile -File "..\tests\AccessoryCatalog.ps1" || exit /b 1
 RetroFitsPreferences.exe "%CD%\preferences-%RANDOM%-%RANDOM%.ini"
 exit /b %errorlevel%
