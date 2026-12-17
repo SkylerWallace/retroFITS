@@ -1,4 +1,4 @@
-"""Export an installed outfit, prepare its Blender model and render a captured UUU pose."""
+"""Export an installed outfit, prepare its Blender model, and render a captured UUU pose."""
 import argparse
 import copy
 import json

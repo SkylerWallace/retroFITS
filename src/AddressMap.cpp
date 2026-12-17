@@ -28,6 +28,7 @@ struct RelatedCode {
 };
 
 constexpr RelatedCode kRelatedCode105[] = {
+    {Binding::calculateAffinities, "PE8 ?? ?? ?? ?? C5 FA 10 45 1C 8B 45 18 48 8D 4D 20 41 BF 04 00 00 00 89 86 54 01 00 00 C5 FA 11 86 58 01 00 00|@1|?48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56|Tt"},
     {Binding::findNamedTextWidget, "PE8 ?? ?? ?? ?? 4C 8B F0 48 85 C0 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 8A 54 24 21|@1|?48 89 5C 24 18 48 89 74 24 20 57|Tt"},
     {Binding::findNamedPanel, "PE8 ?? ?? ?? ?? 48 85 C0 74 ?? C5 F8 2F B0 1C 01 00 00|@1|?48 89 5C 24 18 48 89 74 24 20 57|Tt"},
     {Binding::lookupMateria, "PE8 ?? ?? ?? ?? 48 8B 5C 24 28 48 85 DB 74 ?? E8 ?? ?? ?? ?? 44 8B 83 44 01 00 00|@1|?48 89 5C 24 10 48 89 6C 24 18|Tt"},
@@ -211,11 +212,11 @@ constexpr FunctionSlot kSlots104[] = {
 
 template<class Code, class Globals, class Related, class Calls, class Slots>
 bool ResolveBindings(const Code& code, const Globals& globals, const Related& relatedCode,
-                     const Calls& calls, const Slots& slots, const char* layout, void (*log)(const char*)) {
+                     const Calls& calls, const Slots& slots, const char* layout, void (*log)(const char*), bool hosted=false) {
     BindingTable table{};
     char line[256];
     std::uintptr_t base = 0;
-    std::size_t resolved = 0;
+    std::size_t resolved = 0, hostRoutes = 0;
     const auto bind = [&](Binding key, rebirth_addr::Result result) {
         const auto rva = result ? rebirth_addr::rva_of(result.address) : 0;
         if (result && !rva) {
@@ -258,7 +259,14 @@ bool ResolveBindings(const Code& code, const Globals& globals, const Related& re
     std::size_t signatureIndex = 0;
     std::size_t ruleIndex = 0;
     for (const auto& entry : code) {
-        bind(entry.key, addOffset(matches[signatureIndex++], entry.offset));
+        const auto match=matches[signatureIndex++];
+        // reFramework has already installed these routes before preMount.
+        // They remain unbound and are never used by the hosted client.
+        if (hosted && (entry.key==Binding::nativeOutfitMountSite || entry.key==Binding::mountLooseStockOutfitSite)) {
+            ++hostRoutes;
+            continue;
+        }
+        bind(entry.key, addOffset(match, entry.offset));
     }
     for (const auto& entry : relatedCode) bind(entry.key, related[ruleIndex++]);
     for (const auto& global : globals) {
@@ -285,7 +293,7 @@ bool ResolveBindings(const Code& code, const Globals& globals, const Related& re
              Fail(rebirth_addr::Status::NotFound, "callback function did not resolve"));
     }
     const std::size_t total = std::size(code) + std::size(relatedCode) + std::size(globals) +
-        std::size(calls) + std::size(slots);
+        std::size(calls) + std::size(slots) - hostRoutes;
     std::snprintf(line, sizeof(line), "Address map: Rebirth %s layout, %zu of %zu runtime bindings verified.\r\n",
                   layout, resolved, total);
     log(line);
@@ -296,13 +304,13 @@ bool ResolveBindings(const Code& code, const Globals& globals, const Related& re
 
 } // namespace
 
-bool BindAddressMap(RuntimeLayout layout, void (*log)(const char*)) {
+bool BindAddressMap(RuntimeLayout layout, void (*log)(const char*), bool hosted) {
     bindings = {};
     bindingLog = log;
     if (layout == RuntimeLayout::Rebirth104) {
-        return ResolveBindings(kExpectedCode104, kGlobals104, kRelatedCode104, kCallSites104, kSlots104, "1.004", log);
+        return ResolveBindings(kExpectedCode104, kGlobals104, kRelatedCode104, kCallSites104, kSlots104, "1.004", log, hosted);
     }
-    return ResolveBindings(kExpectedCode105, kGlobals105, kRelatedCode105, kCallSites105, kSlots105, "1.005", log);
+    return ResolveBindings(kExpectedCode105, kGlobals105, kRelatedCode105, kCallSites105, kSlots105, "1.005", log, hosted);
 }
 
 std::uintptr_t FindBinding(Binding binding) {

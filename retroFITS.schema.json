@@ -187,10 +187,31 @@
               "effects": {
                 "type": "array",
                 "uniqueItems": true,
-                "items": { "enum": ["haste", "faith", "bravery", "barrier", "manaward", "resist", "shell", "reprieve", "goldenBrawlersGloves",
-                  "poisonImmunity", "toadImmunity", "lockedSlow", "lockedSilence",
-                  "enhancedDraconicRing", "speedDemonKeychain", "healingCarcanet",
-                  "beastkillerBadge", "limitBooster"] }
+                "items": {
+                  "enum": [
+                    "haste", "faith", "bravery", "barrier",
+                    "manaward", "resist", "shell", "reprieve",
+                    "lockedSlow", "lockedSilence", "beastkillerBadge", "boxcrusherKeychain",
+                    "camaraderieEarrings", "chocokingsCape", "corsairsCompass", "crescentMoonCharm",
+                    "draconicRing", "enchantedRing", "enfeeblementRing", "enhancedCamaraderieEarrings",
+                    "enhancedDraconicRing", "enhancedExpeditionaryMedal", "enhancedKarmicCowl", "enhancedMalboroOrb",
+                    "enhancedPsychicsCharm", "expeditionaryMedal", "furyRing", "genjiEarrings",
+                    "genjiGloves", "genjiRing", "giWarriorsCharm", "goldenBrawlersGloves",
+                    "headband", "healingCarcanet", "jeweledRing", "karmicCowl",
+                    "kupoCharm", "limitBooster", "limitOverrider", "malboroOrb",
+                    "mooglesAmulet", "mythicalAmulet", "nobleThiefsGloves", "otherworldlyCrystal",
+                    "pedometerPin", "protectiveBoots", "psychicsCharm", "reclaimantChoker",
+                    "ribbon", "safetyBit", "salvationBadge", "silverBrawlersGloves",
+                    "spectralCogwheel", "speedDemonKeychain", "poisonImmunity", "tarotCards",
+                    "transferenceModule", "whistlewindScarf", "toadImmunity", "assessMateriaEarrings",
+                    "barrierMateriaEarrings", "bindingMateriaEarrings", "chakraMateriaEarrings", "cleansingMateriaEarrings",
+                    "disempowermentMateriaEarrings", "empowermentMateriaEarrings", "enervationMateriaEarrings", "fireMateriaEarrings",
+                    "fortificationMateriaEarrings", "healingMateriaEarrings", "hpUpMateriaEarrings", "iceMateriaEarrings",
+                    "itemMasterMateriaEarrings", "lightningMateriaEarrings", "luckUpMateriaEarrings", "mpUpMateriaEarrings",
+                    "poisonMateriaEarrings", "prayerMateriaEarrings", "precisionDefenseFocusMateriaEarrings", "revivalMateriaEarrings",
+                    "steadfastBlockMateriaEarrings", "subversionMateriaEarrings", "timeMateriaEarrings", "windMateriaEarrings"
+                  ]
+                }
               }
             }
           },
@@ -519,13 +540,19 @@
             "minimum": 1,
             "maximum": 5
           },
+          "slot": {
+            "enum": ["weapon", "armor"],
+            "description": "Choose the effect of linked Elemental Materia. Defaults to weapon."
+          },
           "link": {
             "type": "integer",
             "minimum": 1,
             "maximum": 4,
             "description": "Give exactly two entries the same link number to make a pair."
           }
-        }
+        },
+        "if": { "required": ["slot"] },
+        "then": { "properties": { "id": { "const": "M_SUP_002" } } }
       }
     },
 

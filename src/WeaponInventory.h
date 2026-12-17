@@ -6,7 +6,7 @@
 // Rebirth's reader has already decoded a save into a work buffer here. The
 // game consumes that buffer after the callback. Do not patch the player's file.
 // Only use matching free item AND upgrade records in the normal party inventory.
-// The guest, flashback and alternate party inventories remain separate.
+// The guest, flashback, and alternate party inventories remain separate.
 namespace weapon_data {
 
 inline unsigned SkillKey(unsigned unique, int i) {

@@ -3,12 +3,51 @@
 #include "../src/ShopOwnership.h"
 #include "../src/WeaponInventory.h"
 #include "../src/OutfitAppearance.h"
+#include "../src/OutfitRefresh.h"
 #include <cassert>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <vector>
+
+static void CheckEffectRefresh() {
+    using namespace fits_shop;
+    int first{}, other{};
+    const outfit_effects::RefreshInputs applied{&first, 1, EffectRevision(), 10, 0, 10};
+    auto next = applied;
+    assert(applied.Unchanged(next));
+    ++next.editorRevision;
+    assert(applied.SameCharacter(next) && !applied.Unchanged(next));
+    next = applied;
+    next.storySpec = 12; // Same native outfit, different flashback definition.
+    assert(!applied.Unchanged(next));
+    next = applied;
+    next.spec = 11;
+    assert(!applied.Unchanged(next));
+    next = applied;
+    next.custom = 2;
+    assert(!applied.Unchanged(next));
+    next = applied;
+    next.playerState = &other;
+    assert(!applied.SameCharacter(next) && !applied.Unchanged(next));
+    next = applied;
+    ++next.generation;
+    assert(!applied.SameCharacter(next) && !applied.Unchanged(next));
+
+    const auto key = OutfitKey("vanilla:fixture");
+    AwardOutfitAp(key, 0);
+    assert(EffectRevision() == applied.effectRevision);
+    AwardOutfitAp(key, 1);
+    next = applied;
+    next.effectRevision = EffectRevision();
+    assert(applied.SameCharacter(next) && !applied.Unchanged(next));
+    ToggleModifiers(0);
+    assert(EffectRevision() != next.effectRevision && ModifiersDisabled(0));
+    const auto toggled = EffectRevision();
+    Reset();
+    assert(EffectRevision() != toggled && !ModifiersDisabled(0) && !OutfitAp(key));
+}
 
 int main() {
     namespace fs = std::filesystem;
@@ -17,6 +56,7 @@ int main() {
     const auto root = fs::absolute("build") / ("save-test-" + std::to_string(GetCurrentProcessId()) +
                                                "-" + std::to_string(GetTickCount64()));
     if (!fs::create_directory(root) || !SetEnvironmentVariableW(L"LOCALAPPDATA", root.c_str())) return 1;
+    CheckEffectRefresh();
     constexpr int size = 0xE4320 + 16;
     std::vector<std::byte> snapshot(size);
     const int length = size - 16;
@@ -45,7 +85,12 @@ int main() {
     AwardOutfitAp(key, 10);
     Save(snapshot.data(), size, L"SlotB", {}, {}, {});
     WeaponSkins loaded{};
-    auto load = [&](const wchar_t* slot) { return Load(snapshot.data(), size, slot, loaded, active); };
+    auto load = [&](const wchar_t* slot) {
+        const auto revision = EffectRevision();
+        auto result = Load(snapshot.data(), size, slot, loaded, active);
+        assert(EffectRevision() != revision);
+        return result;
+    };
     assert(load(L"slota").count(key) && IsOwned(key) && ModifiersDisabled(2));
     assert(IsOwned(unlock));
     assert(loaded == skins && active == gear && OutfitAp(key) == 5);
@@ -111,11 +156,28 @@ int main() {
         assert(Read<unsigned>(bytes+0xb3a68+127*96+16) == SkillKey(row.unique, 3));
         assert(!inventory.Contains(1801));
     }
-    // Equipment, visible variants and temporary previews are independent.
+    // Equipment, visible variants, and temporary previews are independent.
     {
         using namespace outfit_appearance;
         Wardrobe<player_roster::outfitCount> wardrobe;
         const Choice base{0,0,2}, variant{0,0,3}, helmet{104,-1}, bare{105,1};
+        // The title screen has no story flags. A save made before this
+        // member is spawned must still remember their equipped selection.
+        RestoredFit restoredFit{helmet};
+        Choice activeFit{};
+        assert(!activeFit.Selected() && restoredFit.ForSave(activeFit).Same(helmet));
+        int checks = 0;
+        assert(restoredFit.Resolve(activeFit, [&](const Choice& c) { ++checks; return c.Same(helmet); }));
+        assert(activeFit.Same(helmet) && activeFit.variant == -1 && checks == 1);
+        activeFit = bare;
+        assert(restoredFit.Resolve(activeFit, [&](const Choice&) { ++checks; return true; }));
+        assert(checks == 1 && restoredFit.ForSave(activeFit).Same(bare));
+        restoredFit.pending = variant;
+        assert(!restoredFit.Resolve(activeFit, [](const Choice&) { return false; }));
+        assert(activeFit.Same(bare) && !restoredFit.pending.Selected());
+        restoredFit.pending = variant;
+        restoredFit = {};
+        assert(restoredFit.ForSave(activeFit).Same(bare));
         assert(wardrobe.Visible(0,base,true).Same(base));
         // Pinning today's equipped FIT survives a later change of equipment.
         wardrobe.Confirm(0,base);

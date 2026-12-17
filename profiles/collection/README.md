@@ -20,7 +20,7 @@ targets are listed in FITS Info.
 
 Unresolved unlocks stay out of the loadable profiles because a missing
 acquisition rule makes an imported outfit available immediately. Confirm
-native shop and quest IDs, event hooks and additive ports before including
+native shop and quest IDs, event hooks, and additive ports before including
 those outfits in the Collection. The five staged profiles match their
 planned registrations and acquisition IDs in the 1.005 catalog. Changing
 room and Beachwear support are ready for in-game verification. Native
@@ -166,7 +166,7 @@ Set `"exposure"` in a job to adjust the studio exposure in stops.
 For a prepared outfit `.blend`, set `"studio"` on the job to use a
 character-specific master scene instead of the generated studio above.
 This preserves the master camera, lighting, world, color management,
-resolution and pose. An optional `"uuuPose"` path imports a `.uuupose`
+resolution, and pose. An optional `"uuuPose"` path imports a `.uuupose`
 directly into the outfit's compatible rig using `portrait_uuu.py`. The
 importer converts absolute Unreal parent-local transforms to Blender pose
 offsets, retaining matching corrective and outfit-specific bones. Defaults
@@ -182,7 +182,7 @@ material names. Supported material rules are `reuse` (exact matching UVs),
 `standard` (use the template's Rebirth shader with the outfit's C/N/Mg/O/Mr
 maps), `hair` (copy the template hair graph with matching outfit maps),
 and `skin` (retain the outfit maps and specify `normalGroup` for Unreal
-normal conversion). For `reuse`, `standard` and `hair`, specify a `template`
+normal conversion). For `reuse`, `standard`, and `hair`, specify a `template`
 material name. Unconfigured materials are retained and reported. The master
 scene and outfit source files are not overwritten.
 
@@ -203,7 +203,7 @@ frame (lower legs cropped). Override `headX`, `topMargin`, `subjectHeight`,
 `cameraElevation`, `look`, or `exposure` as needed. This mode uses a separate
 directional key/fill/rim lighting arrangement; the source studio is unchanged.
 For verified shared skin geometry with incorrect imported weights, set an
-optional `"skinWeightRepair"` with `"joints"` (rest bone names), `"radius"`
+optional `"skinWeightRepair"` with `"joints"` (rest bone names), `"radius"`,
 and `"tolerance"` in mesh units. Only matching skin vertices within the
 specified joint regions receive the master skin weights; unmatched vertices
 and clothing remain unchanged. Do not enable this for unrelated body meshes.
@@ -281,7 +281,7 @@ acquisition sources.
 stock replacements in `StockArchives.json`. Batch mode takes the Vortex
 Rebirth downloads directory, verifies the exact archive versions by filename
 and SHA-256, and writes one independent retroFITS plugin per outfit. It reads
-descriptions, stats, materia, rarity and acquisition from `ReleasePlan.json`.
+descriptions, stats, materia, rarity, and acquisition from `ReleasePlan.json`.
 The downloaded archives stay intact.
 
 Run with Python 3.9 or later, 7-Zip, a local copy of the FFVII Rebirth Mesh

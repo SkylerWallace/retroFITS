@@ -258,6 +258,7 @@ static void CheckLoveless() {
     using namespace loveless;
     for (int step = 12120; step < 12130; ++step) {
         assert(UseScriptedCostume(false, true, step));
+        assert(!UseScriptedCostume(false, true, step, true));
         assert(!UseScriptedCostume(true, true, step));
         assert(!UseScriptedCostume(false, false, step));
     }
@@ -288,6 +289,35 @@ static void CheckLoveless() {
         }
     }
     assert(keys.size() == 7);
+}
+
+static void CheckModdedOutfitAcquisition() {
+    std::vector<outfit_effects::Effects> effects(5);
+    effects[1].acquisition.chests.push_back("chest");
+    effects[2].acquisition.quests.push_back("quest");
+    effects[3].acquisition.shops.push_back({"shop", 500});
+    effects[3].familyBase = effects[4].familyBase = 3;
+
+    bool bought = false, opened = false, cleared = false;
+    int queries = 0;
+    auto unlocked = [&](std::size_t index, bool bypass) {
+        return outfit_effects::IsOutfitUnlocked(effects, index, bypass,
+            [&](std::size_t member) { ++queries; return bought && member == 3; },
+            [&](const auto& id) { ++queries; return opened && id == "chest"; },
+            [&](const auto& id) { ++queries; return cleared && id == "quest"; });
+    };
+    assert(unlocked(0, false));
+    for (std::size_t i = 1; i < effects.size(); ++i) {
+        assert(!unlocked(i, false));
+        const int before = queries;
+        assert(unlocked(i, true) && queries == before);
+        assert(!unlocked(i, false));
+    }
+    bought = true;
+    assert(unlocked(3, false) && unlocked(4, false));
+    assert(!unlocked(1, false) && !unlocked(2, false));
+    opened = cleared = true;
+    assert(unlocked(1, false) && unlocked(2, false));
 }
 
 static void CheckChangingRoom() {
@@ -408,6 +438,7 @@ int main() {
     namespace fs = std::filesystem;
     CheckOutfitTicker();
     CheckLoveless();
+    CheckModdedOutfitAcquisition();
     CheckChangingRoom();
     CheckBoothPortraits();
     CheckMenuOrder();
@@ -430,6 +461,15 @@ int main() {
     const auto log = [](const char* line) { std::cout << line; };
     const auto caitAsset = outfits[2].AppearanceAsset();
     assert(outfits[2].player == player_roster::caitSith);
+    std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
+        {"match":{"character":"caitSith","name":"Fit"},
+         "materia":[{"id":"M_SUP_002","slot":"armor","level":1,"link":1},{"id":"Fire","level":2,"link":1}],
+         "progression":[{"totalAp":100,"materia":[{"id":"M_SUP_002","slot":"weapon","level":2}]}]}
+    ]})";
+    const auto elemental = outfit_effects::Load({}, file, outfits, log);
+    assert(elemental[2].materia.size()==2 && elemental[2].materia[0].armorVariant);
+    assert(elemental[2].materia[1].id==L"M_MAG_004");
+    assert(elemental[2].progression.size()==1 && !elemental[2].progression[0].materia->front().armorVariant);
     std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
         {"match":{"character":"caitSith","name":"Fit"},"moogleMesh":"/Test/Mog.Mog"}
     ]})";

@@ -3,6 +3,7 @@
 
 // Function entries and hook sites with a unique instruction sequence.
 #ifdef RF104_CODE
+RF104_CODE(calculateAffinitiesSite, "E8 ?? ?? ?? ?? C5 FA 10 45 1C 8B 45 18 48 8D 4D 20 41 BF 04 00 00 00 89 86 54 01 00 00 C5 FA 11 86 58 01 00 00", 0)
 RF104_CODE(setPickerMemberBadge, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 41 8A E9 41 8A F0 40 8A FA", 0)
 RF104_CODE(getListRow, "48 89 5C 24 10 48 89 74 24 18 57 B8 30 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B B9 C8 08 00 00", 0)
 RF104_CODE(shopBuildSite, "E8 ?? ?? ?? ?? EB ?? 48 8D 4F 18 E8 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 48 8B C8", 0)
@@ -169,6 +170,7 @@ RF104_CODE(removeMenuActor, "40 53 B8 00 01 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 
 
 // Functions and slots resolved through game registrations or verified references.
 #ifdef RF104_RELATED
+RF104_RELATED(calculateAffinities, "PE8 ?? ?? ?? ?? C5 FA 10 45 1C 8B 45 18 48 8D 4D 20 41 BF 04 00 00 00 89 86 54 01 00 00 C5 FA 11 86 58 01 00 00|@1|?48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56|Tt")
 RF104_RELATED(addInventoryCurrency, "PE8 ?? ?? ?? ?? 44 38 B5 A0 01 00 00 0F 85 ?? ?? ?? ?? 8A 54 24 30|@1|Tt")
 RF104_RELATED(switchToPreviousPickerMember, "PE8 ?? ?? ?? ?? 4C 8B CF 4D 8B C4 49 8B D6 48 8B CE|@1|Tt")
 RF104_RELATED(switchToNextPickerMember, "PE8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 80 FA 0C 75 ?? 44 38 AE D8 07 00 00|@1|Tt")

@@ -273,7 +273,7 @@ void WriteCopy(Container& source, const Path& input, const Path& output,
             std::copy(headerAndIds->begin(), headerAndIds->end(), index.begin());
         }
         Bytes meta(source.toc.begin() + source.metaTable, source.toc.end());
-        // The game thread still owns decoding, archive order and publication.
+        // The game thread still owns decoding, archive order, and publication.
         // Hash immutable replacements alongside the writes. Futures are
         // destroyed before meta, including on a short write or an exception.
         std::array<std::future<void>, 2> pending;

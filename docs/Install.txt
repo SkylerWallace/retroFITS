@@ -1,4 +1,4 @@
-retroFITS 1.3.0 for FINAL FANTASY VII REBIRTH
+retroFITS 2.0.0 for FINAL FANTASY VII REBIRTH
 Supports Steam for Windows 1.004 and 1.005 (build 23447986).
 The same DLL includes support for Epic 1.005 on Windows.
 The Epic version has not been verified for this release.
@@ -13,15 +13,32 @@ Common game locations
 
 Installation
 
-Close Rebirth. If another mod uses D3DCompiler_43.dll, leave it in place
-and follow the alternate filename instructions below.
+Close Rebirth and choose one installation. Back up existing loaders and
+retroFITS.ini. The archive contains one DLL that works in either location.
 
-Default installation
-Extract the End folder from the Nexus archive into the
-game directory containing End. For the standalone GitHub download, copy
-D3DCompiler_43.dll into End\Binaries\Win64, next to ff7rebirth_.exe.
-Check this same path after deploying with a mod manager.
-If an earlier version of retroFITS or the Outfit Menu prototype is installed, replace its DLL.
+With reFramework on Steam 1.004 or 1.005
+Install reFramework with native End\Mods support. Extract the End
+folder into the game directory. Keep D3DCompiler_43.dll and reFramework.json
+together in End\Mods\retroFITS. Leave the
+reFramework DLL beside the game executable. Launch the game. The Default
+profile starts retroFITS before outfit packs. Configure it in Options >
+Mods > retroFITS. To update, close the game and replace the nested package.
+The next launch uses the update. If you turned off retroFITS, it
+stays off. Remove packs that need conversion before disabling the loader
+or removing its nested package.
+
+Upgrading from the previous layout
+Move End\Binaries\Win64\reFramework\Mods\retroFITS outside the game
+before installing the new ZIP. If Vortex manages the old package,
+uninstall it through Vortex and deploy the new one. Two copies with the
+same ID prevent both from starting. Keep retroFITS.ini and the framework
+DLL beside ff7rebirth_.exe.
+
+Standalone
+Extract only the nested D3DCompiler_43.dll into End\Binaries\Win64 beside
+ff7rebirth_.exe or use the individual GitHub DLL. No manifest is needed.
+Remove the previous installation before switching modes. Never overwrite
+another loader or keep an extra active copy under an alternate filename.
 
 Alternate filenames on Windows (retroFITS 1.1.0 or later)
 If Vortex manages retroFITS, disable it and deploy that change first.
@@ -60,16 +77,21 @@ to End\Mods\.retrocache and uses the archive filename as the appearance name.
 Unrecognized packs still load through Rebirth.
 
 To use an existing stock outfit conversion recipe and its authored metadata,
-put its stockfit.rfmap, retroFITS.json and original .rfplugin descriptor in
+put its stockfit.rfmap, retroFITS.json, and original .rfplugin descriptor in
 End\Mods\.stockfits\<sha256-of-source-utoc>. Use lowercase hexadecimal for the
 folder name. Leave the original archive in ~mods. retroFITS checks the source
 .utoc and .ucas against the recipe and uses it in place of automatic conversion.
 
 Use End\Mods\Replacements for stock replacements packaged for retroFITS
-with matching .rfpak, .rfutoc and .rfucas files. Equip the corresponding
+with matching .rfpak, .rfutoc, and .rfucas files. Equip the corresponding
 stock outfit in the FITS list.
 
 Using FITS
+
+With reFramework, open Options > Mods > retroFITS > Outfit Editor.
+Choose a character and FIT to edit stats, Materia, links, and combat
+passives without restarting. Opening effects apply in the next battle.
+Restart for rarity, maximum rank, or AP cost changes.
 
 Modded outfits and weapons are appearance-only by default. Use Outfit
 Appearance or Weapon Appearance to wear them. Unlock requirements still
@@ -96,9 +118,9 @@ Cached portraits are reused on subsequent launches.
 
 The LOVELESS outfits unlock after the play. Their portraits are included
 with retroFITS or supplied by the game. No extra portrait pack is needed.
-Use FITS, Outfit Appearance or Customize in a changing room to toggle
+Use FITS, Outfit Appearance, or Customize in a changing room to toggle
 Cloud's cape and mask, Barret's helmet and cape, or the tiara for Tifa,
-Aerith and Yuffie. Each character's settings are saved in retroFITS.ini.
+Aerith, and Yuffie. Each character's settings are saved in retroFITS.ini.
 The Chapter 12 play uses its scripted costumes.
 
 Load a save and open Materia & Equipment.
@@ -111,7 +133,7 @@ Confirm an outfit to equip it. Save the game to keep your selection.
 
 Choose Outfit Appearance at the end of the FITS list to wear another
 unlocked outfit or variant. The equipped FIT keeps its stats, Materia,
-passives and AP. Match Equipped Outfit clears the appearance for that
+passives, and AP. Match Equipped Outfit clears the appearance for that
 character. Back cancels an unconfirmed preview.
 
 In FITS and Outfit Appearance, use R (Y on Xbox, Triangle on PlayStation)
@@ -122,21 +144,21 @@ Highlight an outfit or variant group and press X (RB on Xbox, R1 on
 PlayStation) to pin it below the character's default outfit. Press the
 same button again to unpin it. Follow the button guide if you changed
 your controls. Both lists share favorites and sort order across saves.
-These preferences are stored in retroFITS.ini beside the DLL.
+These preferences are stored in retroFITS.ini beside ff7rebirth_.exe.
 
 In either list, confirm Shown or Hidden to toggle a part immediately.
 Colors and materials open a list of choices. Confirmed settings are
 shared across saves in retroFITS.ini. The selected appearance is saved
 separately for each character and game save.
 
-Check FITS Info for stats, AP, Materia and passives. To keep only the
+Check FITS Info for stats, AP, Materia, and passives. To keep only the
 appearance, choose Disable Modifiers for that character on the FITS row.
 
 Open Weapon Appearance to choose an unlocked finish. Select a family
 to browse its variants. Back returns to the families. Match Equipped
 Weapon resets the look. Each opted-in weapon family gets one item
 with shared stats and skill choices. It uses the character's starter
-stats, skills and Materia progression unless its profile overrides them.
+stats, skills, and Materia progression unless its profile overrides them.
 Equippable weapons unlock on install unless the profile sets a condition.
 There is room for 76 extra weapons across the party. If you remove
 a pack, the character falls back to their starter weapon on load.
@@ -155,7 +177,7 @@ Troubleshooting and uninstalling
 
 Back up %LOCALAPPDATA%\retroFITS\ShopOwnership together with your game
 saves when moving PCs. This folder stores unlocks, AP, equipped custom
-outfits, modded weapons, appearances and modifier preferences per save.
+outfits, modded weapons, appearances, and modifier preferences per save.
 If an equipped pack is missing, the game outfit is used instead. Reinstall
 the pack and load the original save to recover the selection.
 
@@ -189,24 +211,24 @@ reuses eligible finished archives and removes the redundant intermediate
 copies at outfit registration. Both game versions track generated archives
 separately. An updated mod can retire its old conversion once the new one
 is ready. A removed mod must be missing at two consecutive registrations.
-Unrecognized folders, modified tracked files and folders with unexpected
+Unrecognized folders, modified tracked files, and folders with unexpected
 files are left alone. Player profiles and portrait caches are separate.
 The "Cache maintenance" line in %TEMP%\retroFITS.log reports how many
-archives migrated, how many were retired and the file bytes reclaimed.
+archives migrated, how many were retired, and the file bytes reclaimed.
 
 For startup problems, look for lines beginning with "Pack plugin=" in
-%TEMP%\retroFITS.log. They show the file, cache status, conversion and
+%TEMP%\retroFITS.log. They show the file, cache status, conversion, and
 mount result. Duplicate plugin names or IoStore container IDs produce
 warnings with both paths. These warnings do not change load order.
 The "Startup profile" line shows elapsed milliseconds through outfit
-registration and portrait setup, cache hit counts and time spent in each
+registration and portrait setup, cache hit counts, and time spent in each
 loading phase. "Startup slow pack" identifies the five slowest packs.
 Review local paths before sharing logs.
 
 The compatibility converter accepts unsigned, unencrypted, single-partition
 Unreal Engine 4 IoStore packs with the supported legacy single-LOD mesh layout.
 
-To uninstall, close Rebirth and remove only the retroFITS DLL you added.
+To uninstall standalone, close Rebirth and remove only the retroFITS DLL you added.
 To update, close Rebirth and replace it using the same filename you chose.
 When updating an older install, move profiles into End\Mods\.retroprofiles and
 keep one copy of each additive outfit under End\Mods. Use the updated

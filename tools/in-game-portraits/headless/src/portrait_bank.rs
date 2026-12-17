@@ -238,9 +238,9 @@ fn portrait_digest(job: &Value, image: &image::RgbaImage) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-pub fn publish_png(game: &Path, job: &Value, image: &image::RgbaImage) -> Result<String> {
+pub fn publish_png(game: &Path, root: &Path, job: &Value, image: &image::RgbaImage) -> Result<String> {
     let digest = portrait_digest(job, image)?;
-    let cache = game.join("End/.retrocache/native-portraits");
+    let cache = root.join("native-portraits");
     let profiles = game.join("End/Mods/.retroprofiles");
     fs::create_dir_all(&cache)?;
     fs::create_dir_all(&profiles)?;
@@ -250,13 +250,16 @@ pub fn publish_png(game: &Path, job: &Value, image: &image::RgbaImage) -> Result
         image.write_to(file.as_file_mut(), image::ImageFormat::Png)?;
         file.persist_noclobber(&png)?;
     }
+    if cache.parent().unwrap().join(".clear-screenshots").is_file() {
+        fs::OpenOptions::new().write(true).open(&png)?.set_modified(std::time::SystemTime::now())?;
+    }
     let path = format!("/RetroFITSNative/{digest}.{digest}");
     publish_profile(&profiles, job, &path)?;
     Ok(path)
 }
 
-pub fn bake(game: &Path, job: &Value, image: image::RgbaImage) -> Result<String> {
-    let cache = game.join("End/.retrocache/portraits");
+pub fn bake(game: &Path, root: &Path, job: &Value, image: image::RgbaImage) -> Result<String> {
+    let cache = root.join("portraits");
     let profiles = game.join("End/Mods/.retroprofiles");
     fs::create_dir_all(&cache)?;
     fs::create_dir_all(&profiles)?;
@@ -281,6 +284,9 @@ pub fn bake(game: &Path, job: &Value, image: image::RgbaImage) -> Result<String>
                 return Err(error.into());
             }
         }
+    }
+    if cache.parent().unwrap().join(".clear-screenshots").is_file() {
+        fs::write(destination.join("ready"), [])?;
     }
     publish_profile(&profiles, job, &path)?;
     Ok(path)
@@ -307,7 +313,7 @@ mod tests {
         let name = format!("RetroFITSGenerated_{}", &digest[..12]);
         let pack = game.path().join("End/.retrocache/portraits").join(&name);
 
-        assert!(bake(game.path(), &job, image.clone()).is_err());
+        assert!(bake(game.path(), &game.path().join("End/.retrocache"), &job, image.clone()).is_err());
         assert!(pack.join("ready").is_file());
         let paks = pack.join("Content/Paks/WindowsNoEditor");
         for extension in ["pak", "ucas", "utoc"] {
@@ -318,7 +324,7 @@ mod tests {
         }
 
         fs::write(&profile, br#"{"schemaVersion":1,"outfits":[]}"#).unwrap();
-        let path = bake(game.path(), &job, image).unwrap();
+        let path = bake(game.path(), &game.path().join("End/.retrocache"), &job, image).unwrap();
         let data: Value = serde_json::from_slice(&fs::read(profile).unwrap()).unwrap();
         assert_eq!(data["outfits"][0]["generatedPortrait"], path);
     }

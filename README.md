@@ -2,7 +2,7 @@
 
 # retroFITS
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SkylerWallace/retroFITS/releases/latest/download/D3DCompiler_43.dll)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SkylerWallace/retroFITS/releases/latest/download/retroFITS.zip)
 
 retroFITS adds outfit and weapon customization to FINAL FANTASY VII REBIRTH. Open **Materia & Equipment**, select a party member, and choose [**FITS → Outfit Appearance**](#outfit-appearance) or [**Weapon → Weapon Appearance**](#weapon-appearance) to browse unlocked looks.
 
@@ -10,7 +10,9 @@ retroFITS adds outfit and weapon customization to FINAL FANTASY VII REBIRTH. Ope
 
 ## Install
 
-The standalone DLL includes the outfit and weapon appearance menus. No separate mod loader is required. Custom outfits and weapon packs are separate downloads.
+**With [reFramework](https://github.com/SkylerWallace/reFramework/releases/latest)** — Install `retroFITS.zip` with Vortex or extract it into your game folder. Keep the DLL and `reFramework.json` together in `End\Mods\retroFITS`. Open **Options → Mods → retroFITS → Outfit Editor**.
+
+**Standalone** — Download the [individual DLL](https://github.com/SkylerWallace/retroFITS/releases/latest/download/D3DCompiler_43.dll) and place it beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Use only one installation method. Never overwrite reFramework's DLL.
 
 **If another mod uses `D3DCompiler_43.dll`, leave it in place.** Check the filename options below before extracting or deploying retroFITS.
 
@@ -31,7 +33,9 @@ If the game fails to start or another mod stops working, try a different unused 
 
 </details>
 
-**Default installation** — Close Rebirth. Extract the Nexus archive into the game folder containing `End`, or copy the standalone GitHub DLL into `End\Binaries\Win64`. Check that `D3DCompiler_43.dll` sits next to `ff7rebirth_.exe`.
+**Upgrading from the previous layout** — Close the game and move the old `End\Binaries\Win64\reFramework\Mods\retroFITS` folder outside the game before installing. For Vortex, uninstall the old package through Vortex and deploy the new one. Keep the framework DLL and `retroFITS.ini` beside the game executable. Duplicate mod IDs block startup of both copies.
+
+Launch the game. In the Default profile retroFITS starts before outfit packs on the first launch and after updates. Configure it under **Options → Mods → retroFITS**. To update, close the game and replace the nested package. If you turned off **retroFITS**, it stays off. Remove packs that require conversion before disabling or uninstalling the loader.
 
 See the [installation and troubleshooting guide](docs/Install.txt) for updates, removal, and outfit pack layout.
 
@@ -60,15 +64,15 @@ While exploring as Zack in the opening or later interludes, press **Menu** and s
 
 Guest weapon skins are cosmetic. The equipped sword stays visible even when the game offers no replacements. Zack can use Cloud's unlocked modded weapon appearances. If a pack supplies a matching Zack version, it takes priority. Each character saves their own selection. Cloud's equipment stats and abilities stay with Cloud.
 
-Zack's materia, armor and accessory stay locked. The equipment list and orbit display **Genji Armor** and **Divine Slayer** as a nod to Crisis Core. These names have no effect on stats or inventory.
+Zack's materia, armor, and accessory stay locked. The equipment list and orbit display **Genji Armor** and **Divine Slayer** as a nod to Crisis Core. These names have no effect on stats or inventory.
 
-During the Nibelheim flashback, Cloud's clean **SOLDIER: First Class** uniform is Epic with **AP MAX**. The dirtied uniform shares **EX SOLDIER**'s rank, AP and effects. Flashback battles leave **EX SOLDIER**'s AP unchanged.
+During the Nibelheim flashback, Cloud's clean **SOLDIER: First Class** uniform is Epic with **AP MAX**. The dirtied uniform shares **EX SOLDIER**'s rank, AP, and effects. Flashback battles leave **EX SOLDIER**'s AP unchanged.
 
 </details>
 
 ### Outfit Appearance
 
-Choose **FITS → Outfit Appearance** to wear an unlocked outfit or variant while keeping the equipped FIT's stats, Materia, passives and AP. Select the current outfit by name to keep that look through later equipment changes. **Match Equipped Outfit** follows whatever you equip next.
+Choose **FITS → Outfit Appearance** to wear an unlocked outfit or variant while keeping the equipped FIT's stats, Materia, passives, and AP. Select the current outfit by name to keep that look through later equipment changes. **Match Equipped Outfit** follows whatever you equip next.
 
 Long names in **FITS** and **Outfit Appearance** end in `...`. Highlight a row with your keyboard or controller for half a second to scroll the full name from right to left. Moving the highlight restores the shortened name.
 
@@ -89,9 +93,9 @@ The vanilla LOVELESS outfits have these visibility settings. Select the outfit i
 | --- | --- |
 | Cloud · Alphreid | Cape, Mask |
 | Barret · Dragon King Varvados | Helmet, Cape |
-| Tifa, Aerith and Yuffie · Loveless Songstress | Tiara |
+| Tifa, Aerith, and Yuffie · Loveless Songstress | Tiara |
 
-<a href="docs/screenshots/modular-outfit.png"><img src="docs/screenshots/modular-outfit.png" alt="Tifa's Outfit Appearance menu with variants, visibility toggles and a color palette option beside the outfit preview" width="560"></a>
+<a href="docs/screenshots/modular-outfit.png"><img src="docs/screenshots/modular-outfit.png" alt="Tifa's Outfit Appearance menu with variants, visibility toggles, and a color palette option beside the outfit preview" width="560"></a>
 
 ### Weapon Appearance
 
@@ -99,23 +103,36 @@ Choose **Weapon → Weapon Appearance** to preview unlocked looks, including van
 
 <a href="docs/screenshots/weapon-appearance.png"><img src="docs/screenshots/weapon-appearance.png" alt="Barret's Weapon Appearance menu with a red finish highlighted and a preview of his gun-arm" width="560"></a>
 
-If a profile makes a weapon family equippable, all its finishes share one item in the **Weapon** list. By default, its stats, skills and progression come from the character's starter weapon, such as Buster Sword for Cloud. Authors can set attack, magic attack, the ability, skills and linked or single Materia slots. See the [weapon profile guide](docs/WeaponProfiles.md) and the [skills, abilities and progression catalog](docs/WeaponCatalog.md).
+If a profile makes a weapon family equippable, all its finishes share one item in the **Weapon** list. By default, its stats, skills, and progression come from the character's starter weapon, such as Buster Sword for Cloud. Authors can set attack, magic attack, the ability, skills, and linked or single Materia slots. See the [weapon profile guide](docs/WeaponProfiles.md) and the [skills, abilities, and progression catalog](docs/WeaponCatalog.md).
 
 ### FITS Info and unlocks
 
-Highlight a FIT to see its description, AP progression, and any stat changes, Materia, or passives in **FITS Info**. Scroll longer descriptions with the right stick, Page Up and Page Down, or the mouse wheel over the panel. The Attributes panel previews stat changes in the game's comparison colors. Use the **Enable Modifiers** or **Disable Modifiers** prompt while FITS is focused to control outfit effects for that character. Saving the game records each character's setting with that save.
+Highlight a FIT to see its description, AP progression, and any stat changes, Materia, or passives in **FITS Info**. In Materia & Equipment, press **I** to scroll up and **K** to scroll down. You can also use the right stick or the mouse wheel over the panel. The Changing Booth keeps Page Up and Page Down. The Attributes panel previews stat changes in the game's comparison colors. Use the **Enable Modifiers** or **Disable Modifiers** prompt while FITS is focused to control outfit effects for that character. Saving the game records each character's setting with that save.
 
 <img src="docs/screenshots/fits-menu.png" alt="The FITS outfit list and FITS Info panel" width="560">
 
 On both Steam versions, retroFITS generates missing portraits for supported outfits at the title menu. It keeps included artwork and reuses cached portraits on later launches.
 
-Some FITS unlock through chests, shops, or quests. Outfit mods without acquisition requirements are available immediately. The LOVELESS outfits unlock after the play. retroFITS includes portraits for Cloud, Barret, Tifa, Aerith and Yuffie. Red XIII and Cait Sith use their in-game artwork.
+Open **Options → Mods → retroFITS** to enable the mod and adjust its settings. In free roam, **hold Pause** (Menu on Xbox or Esc on keyboard) to open live settings. Choose **Outfit Editor**, a character, and an outfit to change stats, Materia, and combat passives.
+
+<a href="docs/screenshots/live-mods.png"><img src="docs/screenshots/live-mods.png" alt="Live retroFITS settings in Costa del Sol with Outfit Editor at the bottom" width="640"></a>
+
+In **Outfit Editor → Materia**, put an elemental spell and **Elemental (Weapon)** or **Elemental (Armor)** in the same pair, then turn on **Linked**. Weapon adds elemental damage to attacks. Armor reduces, nullifies, or absorbs matching damage as Elemental levels up. A link on your actual equipment takes priority on that side.
+
+- **Loveless Outfits Override** keeps selected appearances when the play starts. It defaults to Off.
+- **Unlock All Modded Outfits** is a dropdown. **Off** (default) follows normal unlock rules. **Appearance Only** lets you use locked looks while keeping the stats of your equipped FIT. **Appearance & Stats** also lets you equip those FITs without meeting chest, shop, or quest requirements. Confirm either unlock mode to apply it across saves. Returning to Off preserves your purchases.
+- **Force In-Game Portraits** replaces included Dresscode portraits with generated screenshots for supported outfits after restarting the game.
+- **Clear In-Game Screenshot Cache** schedules cleanup at the next launch. From the title screen, **Recapture Now** starts a fresh batch immediately. Mounted files stay available until restart. The in-game menu offers **On Restart** only.
+- **Override Cache Location** lets you move the files or leave them in place when changing folders. The switch happens on the next game launch. Choose a writable local folder for the dedicated `retroFITS-Cache` subfolder. **Keep Current** cancels a pending change. The default locations are `End\.retrocache` and `End\Mods\.retrocache`.
+- **Open Cache Folder** opens the active **Converted Outfits** or **Generated Screenshots** folder in File Explorer. Use Properties to check its size. The mod never scans for a size total.
+
+Some FITS unlock through chests, shops, or quests. Outfit mods without acquisition requirements are available immediately. The LOVELESS outfits unlock after the play. retroFITS includes portraits for Cloud, Barret, Tifa, Aerith, and Yuffie. Red XIII and Cait Sith use their in-game artwork.
 
 ### Changing rooms
 
 Confirm a portrait in the changing room to open its actions. For a group, choose a variant first. The grid includes unlocked appearance-only outfits alongside equippable FITS.
 
-- **Equip FIT** changes the equipped outfit and its effects. **Use as Appearance** changes the look while keeping the equipped FIT's stats, Materia, passives and AP. **Match Equipped Outfit** clears the override. A pinned appearance stays in place when you change equipment.
+- **Equip FIT** changes the equipped outfit and its effects. **Use as Appearance** changes the look while keeping the equipped FIT's stats, Materia, passives, and AP. **Match Equipped Outfit** clears the override. A pinned appearance stays in place when you change equipment.
 - **Customize** opens supported visibility and material settings. Confirm a part to show or hide it, or choose a color from its palette.
 - The bottom-right guide shows the same shortcuts as the main menu. Sort with **R / Y / Triangle** and toggle favorites with **X / RB / R1**. A gold star appears at the top right of a favorite portrait. These preferences are shared across both menus.
 - **Enable Modifiers** and **Disable Modifiers** affect the selected character.

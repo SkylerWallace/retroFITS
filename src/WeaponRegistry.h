@@ -8,7 +8,7 @@
 
 // Construct native rows before the item index is built. The resident assets own
 // their strings and array payloads. New rows borrow those immutable payloads,
-// but have their own headers, keys, item IDs and upgrade node IDs.
+// but have their own headers, keys, item IDs, and upgrade node IDs.
 namespace weapon_data {
 
 using HashName = unsigned(*)(Name);
@@ -158,7 +158,7 @@ public:
 
 struct Registration {
     const outfit_effects::WeaponSkin* skin{};
-    std::string identity; // SHA-256 of plugin, character and profile ID.
+    std::string identity; // SHA-256 of plugin, character, and profile ID.
     std::string row;
     Name name{};
     unsigned unique{};

@@ -143,7 +143,7 @@ static void Fixture(const Path& toc) {
 }
 
 // Substitute the game's decoder/mesh conversion only. The production slot, key,
-// validation, publication, diagnostics and fallback decision run unchanged.
+// validation, publication, diagnostics, and fallback decision run unchanged.
 enum class Mode { Convert, Native, Locked, FailedWrite, BadCacheRead, BadOutput };
 static Mode mode;
 static HANDLE held = INVALID_HANDLE_VALUE;
@@ -317,11 +317,11 @@ static void CheckPrefixReuse(const Path& folder) {
     header.insert(header.begin() + 178, {'t','e','s','t',0,0,0,0});
     Write(toc, header);
     const auto result = mod_containers::Prepare(toc, {}, DecodeTestBlock);
-    assert(decodes == 1); // Summary, export table and whole registration share one block.
+    assert(decodes == 1); // Summary, export table, and whole registration share one block.
     assert(result.characterRegistrations.size() == 1 && result.characterRegistrations.front().back() == 17);
 }
 
-// Use production recipe parsing, hashing, writing and validation here. This
+// Use production recipe parsing, hashing, writing, and validation here. This
 // fixture has no meshes so the decoder and game are not needed.
 static int stockBuilds;
 mod_containers::Report custom_model_import::PrepareStockFitRebirth105(
@@ -472,7 +472,7 @@ static void CheckMigration(const Path& end) {
         Trace attempt(Log, L"Example", toc);
         return PrepareStockPack(spec, L"Example", attempt, {}, &author).tocPath;
     };
-    // Extra files, edited sidecars, mismatched sources and a sharing violation
+    // Extra files, edited sidecars, mismatched sources, and a sharing violation
     // must never destroy the only usable copy or force another conversion.
     Write(old / "notes.txt", {1});
     assert(run() == final && author == profile && !fs::exists(newSlot));

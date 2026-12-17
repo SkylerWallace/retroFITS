@@ -26,6 +26,7 @@ std::set<std::string> owned;
 std::map<std::string, std::uint64_t> outfitAp;
 bool readable = true;
 unsigned disabledModifiers = 0;
+std::uint64_t effectRevision{};
 constexpr unsigned modifierCharacterCount = player_roster::outfitCount;
 constexpr char modifierPrefix[] = "modifiers=";
 constexpr char apPrefix[] = "ap=";
@@ -131,6 +132,11 @@ bool CanPurchase() {
     return readable;
 }
 
+std::uint64_t EffectRevision() {
+    const std::lock_guard lock(ownershipMutex);
+    return effectRevision;
+}
+
 bool ModifiersDisabled(std::uint8_t player) {
     const std::lock_guard lock(ownershipMutex);
     return player < modifierCharacterCount && (disabledModifiers & (1u << player)) != 0;
@@ -140,6 +146,7 @@ void ToggleModifiers(std::uint8_t player) {
     const std::lock_guard lock(ownershipMutex);
     if (player < modifierCharacterCount) {
         disabledModifiers ^= 1u << player;
+        ++effectRevision;
     }
 }
 
@@ -153,7 +160,11 @@ void AwardOutfitAp(const std::string& key, std::uint64_t amount) {
     const std::lock_guard lock(ownershipMutex);
     if (readable && amount && IsKey(key)) {
         auto& total = outfitAp[key];
-        total += std::min(amount, std::numeric_limits<std::uint64_t>::max() - total);
+        const auto gain = std::min(amount, std::numeric_limits<std::uint64_t>::max() - total);
+        if (gain) {
+            total += gain;
+            ++effectRevision;
+        }
     }
 }
 
@@ -176,6 +187,7 @@ bool Purchase(const std::string& key, const std::function<bool(int)>& pay, int p
 
 void Reset() {
     const std::lock_guard lock(ownershipMutex);
+    ++effectRevision;
     owned.clear();
     outfitAp.clear();
     disabledModifiers = 0;
@@ -186,6 +198,8 @@ std::set<std::string> Load(const std::byte* data, int size, std::wstring_view sl
                            WeaponSkins& weaponSkins, WeaponEquipment& weaponItems, WeaponLoadouts* loadouts,
                            OutfitSkins* looks) {
     const std::lock_guard lock(ownershipMutex);
+    // Even a missing or unreadable sidecar clears the previous save's effects.
+    ++effectRevision;
     owned.clear();
     outfitAp.clear();
     disabledModifiers = 0;

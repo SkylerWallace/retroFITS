@@ -14,6 +14,22 @@ Equipment and upgrade data came from the resident tables in `pakchunk3-WindowsNo
 
 This is a table inventory. Runtime verification is still needed for effect units, condition checks, stacking, and the exact resistance index-to-status mapping. Encounter scripts, character-specific behavior, and passives implemented entirely in code may use additional paths.
 
+## Outfit Editor coverage
+
+**Combat Passives** covers 76 of the 99 accessory rows in this catalog.
+The remaining 23 have no exported effect type or resistance array.
+Hermes Shoes and Revival Earrings share the existing Haste and Auto-Life
+controls. The other 74 use native accessory records, including the
+unnamed Limit Overrider record and 25 Materia earrings. The Star Pendant
+and White Cape use the existing Poison Immunity and Toad Immunity IDs.
+Each checkbox requests the whole effect set for its accessory. Ordinary
+base stats are configured separately under Stats.
+
+Run `tests/Preferences.cmd` to check catalog coverage, unique source
+assignments, schema IDs, and editor persistence. Registration alone cannot
+verify individual triggers, stacking, resistances, or earring abilities.
+Use the following in-game checks before claiming combat parity.
+
 ## Candidates for FIT testing
 
 | Effect | Native control or identifier | What to verify |

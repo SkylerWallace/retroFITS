@@ -1,3 +1,19 @@
+# retroFITS 2.0.0
+
+## What's new
+
+- Open **Options → Mods → retroFITS** with reFramework to edit outfit stats, linked Materia, combat passives, rarity, and progression.
+- Choose whether to unlock outfits for appearance only or for both appearance and stats. Unlocking is off by default.
+- Manage portraits and cache settings in game.
+
+## Install
+
+**With [reFramework](https://github.com/SkylerWallace/reFramework/releases/latest)** — Download [retroFITS.zip](https://github.com/SkylerWallace/retroFITS/releases/download/v2.0.0/retroFITS.zip). Install with Vortex or extract into your FINAL FANTASY VII REBIRTH game folder. The DLL and manifest belong together in `End\Mods\retroFITS`. Leave reFramework's DLL in `End\Binaries\Win64`.
+
+**Standalone** — Download only [D3DCompiler_43.dll](https://github.com/SkylerWallace/retroFITS/releases/download/v2.0.0/D3DCompiler_43.dll) and place it beside `ff7rebirth_.exe`. Use one installation method at a time.
+
+Close the game and remove your previous retroFITS loader before switching methods. Keep your settings and outfit packs. See the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/v2.0.0/docs/Install.txt) and [mesh compatibility license](https://github.com/SkylerWallace/retroFITS/blob/v2.0.0/MeshCompatibility.LICENSE).
+
 # retroFITS 1.3.0
 
 ## Customize LOVELESS outfits
@@ -6,7 +22,7 @@ After the play, select a LOVELESS outfit in **FITS** or **Outfit Appearance**, o
 
 - **Cloud · Alphreid** — Toggle the mask and cape independently.
 - **Barret · Dragon King Varvados** — Toggle the helmet and cape independently.
-- **Tifa, Aerith and Yuffie · Loveless Songstress** — Hide or show each character's tiara separately while keeping the other jewelry visible.
+- **Tifa, Aerith, and Yuffie · Loveless Songstress** — Hide or show each character's tiara separately while keeping the other jewelry visible.
 
 All parts start visible. retroFITS saves your choices per character in `retroFITS.ini`.
 
@@ -32,7 +48,7 @@ Names that exceed the width of a **FITS** or **Outfit Appearance** row now end i
 
 ## Changing rooms
 
-Confirm a portrait in an ordinary changing room to choose a variant, equip a FIT or change just your appearance. **Use as Appearance** keeps your equipped FIT's stats, Materia, passives and AP. **Match Equipped Outfit** clears the override.
+Confirm a portrait in an ordinary changing room to choose a variant, equip a FIT, or change just your appearance. **Use as Appearance** keeps your equipped FIT's stats, Materia, passives, and AP. **Match Equipped Outfit** clears the override.
 
 - Open **Customize** to toggle parts or choose colors and materials on supported outfits. You can also enable or disable modifiers for the selected character.
 - Changing rooms now request full texture detail for nearby outfit portraits, including Dresscode artwork that could appear blurry in the booth.
@@ -52,10 +68,10 @@ Mod authors can add [`moogleMesh` to an outfit profile](https://github.com/Skyle
 - When Windows briefly locks a generated cache folder, retroFITS retries the rename before skipping the pack.
 - On NTFS, repeat launches reuse outfit registrations and loose archive hashes for unchanged files. Changes to profiles still apply on the next launch.
 - Rebirth 1.005 loads generated portrait packs as outfits need them. Archive inspection reuses decompressed data on both game builds.
-- The startup log includes elapsed time, cache use and the five slowest packs.
-- retroFITS checks each cached outfit pack before using it. A missing file, bad index or damaged container header triggers a rebuild of just that entry.
+- The startup log includes elapsed time, cache use, and the five slowest packs.
+- retroFITS checks each cached outfit pack before using it. A missing file, bad index, or damaged container header triggers a rebuild of just that entry.
 - If retroFITS identifies a required conversion and cannot save or mount it, the affected pack is skipped. Your source packs and profiles stay in place.
-- `%TEMP%\retroFITS.log` now records the plugin, archive, cache status, conversion and mount result. Duplicate plugin names and IoStore container IDs produce warnings with both paths. Load order is unchanged.
+- `%TEMP%\retroFITS.log` now records the plugin, archive, cache status, conversion, and mount result. Duplicate plugin names and IoStore container IDs produce warnings with both paths. Load order is unchanged.
 
 ## Installing or updating
 

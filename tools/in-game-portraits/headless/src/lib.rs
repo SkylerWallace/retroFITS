@@ -29,7 +29,12 @@ pub unsafe extern "C" fn retrofits_generate_portraits(
     resident_limit: u32,
     progress: native_capture::Progress,
     publish_png: u32,
+    cache: *const u16,
+    cache_len: usize,
 ) -> u32 {
+    let cache = PathBuf::from(OsString::from_wide(unsafe {
+        slice::from_raw_parts(cache, cache_len)
+    }));
     let game = PathBuf::from(OsString::from_wide(unsafe {
         slice::from_raw_parts(game, game_len)
     }));
@@ -42,7 +47,7 @@ pub unsafe extern "C" fn retrofits_generate_portraits(
             render,
             resident_limit,
         };
-        native_capture::run(&game, &output, capture, progress, publish_png != 0)
+        native_capture::run(&game, &cache, &output, capture, progress, publish_png != 0)
     }) {
         Ok(Ok(())) => 0,
         result => {

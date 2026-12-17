@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
-    $version = '1.3.0'
+    $version = '2.0.0'
     $candidateName = "$version-rc.$Candidate"
     if ($Final) {
         # Promote the tested binary without relinking it.
@@ -55,29 +55,8 @@ try {
     }
     $name = if ($Final) { $version } else { $candidateName }
     $folder = New-Item -Force -ItemType Directory "build/releases/$name"
-    $archive = Join-Path $folder.FullName "retroFITS-$name.zip"
-    $files = [ordered]@{
-        'End/Binaries/Win64/D3DCompiler_43.dll' = $dll.FullName
-        'Readme.txt' = (Get-Item docs/Install.txt).FullName
-        'MeshCompatibility.LICENSE' = (Get-Item MeshCompatibility.LICENSE).FullName
-    }
-    $temp = "$archive.$([guid]::NewGuid()).tmp"
-    $zip = [IO.Compression.ZipFile]::Open($temp, 'Create')
-    try {
-        foreach ($entry in $files.Keys) {
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $files[$entry], $entry)
-        }
-    } finally { $zip.Dispose() }
-    $zip = [IO.Compression.ZipFile]::OpenRead($temp)
-    try {
-        if ($zip.Entries.Count -ne $files.Count) { throw 'Unexpected file count' }
-        foreach ($entry in $files.Keys) {
-            $stream = $zip.GetEntry($entry).Open()
-            try { $hash = (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
-            if ($hash -ne (Get-FileHash -LiteralPath $files[$entry]).Hash) { throw "Mismatch in $entry" }
-        }
-    } finally { $zip.Dispose() }
-    Move-Item -LiteralPath $temp -Destination $archive -Force
+    $archive = Join-Path $folder.FullName "retroFITS.zip"
+    & "$PSScriptRoot\PackageDual.ps1" -Binary $dll.FullName -Archive $archive
     Copy-Item -LiteralPath $dll.FullName -Destination $folder.FullName
     Get-FileHash $archive,(Join-Path $folder.FullName $dll.Name) |
         ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } |
