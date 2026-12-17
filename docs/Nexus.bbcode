@@ -46,7 +46,9 @@ Guest weapon skins are cosmetic. Zack's materia, armor and accessory stay locked
 
 [b]Windows[/b]  •  All nine supported DLL filenames passed startup checks on Steam 1.004 and 1.005 (build 23447986). Epic 1.005 and Steam Deck are unverified for this release.
 
-[b]Already using D3DCompiler_43.dll for another mod?[/b] Leave it in place. Open the filename options below before extracting or deploying retroFITS.
+[b]With reFramework[/b] install a build that supports native mods in [b]End\Mods[/b]. Remove any older retroFITS package first. Keep the reFramework DLL and retroFITS.ini beside the game executable.
+
+[b]Standalone only — already using D3DCompiler_43.dll for another mod?[/b] Leave it in place. Open the filename options below.
 [spoiler]
 Choose [b]one[/b] filename for retroFITS 1.1.0 or later on Windows.
 [list]
@@ -62,15 +64,15 @@ If the game fails to start or another mod stops working, try a different unused 
 [/spoiler]
 
 [b]Vortex[/b]
-Install using Mod Manager Download, enable the mod, and deploy.
+With reFramework installed, use Mod Manager Download, enable retroFITS and deploy.
 
-[b]Manual (default filename)[/b]
-Extract the archive directly into your FINAL FANTASY VII REBIRTH game folder (the folder containing [b]End[/b]). Check that [b]D3DCompiler_43.dll[/b] sits next to [b]ff7rebirth_.exe[/b].
+[b]Manual[/b]
+With reFramework installed, extract the archive into the game folder containing [b]End[/b]. Check that [b]End\Mods\retroFITS[/b] contains D3DCompiler_43.dll and reFramework.json.
 
-No additional dependencies or mod loaders are required.
+For standalone use, extract only the retroFITS DLL beside [b]ff7rebirth_.exe[/b]. No additional loader is required.
 
 [b]Uninstallation[/b]
-Close Rebirth. Uninstall through Vortex or delete only the retroFITS DLL from [b]End\Binaries\Win64[/b] under the name you chose.
+Close Rebirth. Uninstall through Vortex or remove the managed [b]End\Mods\retroFITS[/b] package. For standalone installs remove only the retroFITS DLL you added beside the executable.
 
 [b]Saving and removal[/b]  •  Save in-game to keep your appearance selections. Modular part settings are shared across saves. Back up [b]%LOCALAPPDATA%\retroFITS\ShopOwnership[/b] with your saves. To uninstall, close the game and remove the retroFITS DLL or uninstall it through your mod manager. Loose replacements may resume replacing stock outfits.
 

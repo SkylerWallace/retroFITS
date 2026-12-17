@@ -17,16 +17,22 @@ Close Rebirth and choose one installation. Back up existing loaders and
 retroFITS.ini. The archive contains one DLL that works in either location.
 
 With reFramework on Steam 1.004 or 1.005
-On Steam 1.004 use a build with the shared 1.004 archive service.
-Install reFramework with automatic native startup. Extract the End
+Install reFramework with native End\Mods support. Extract the End
 folder into the game directory. Keep D3DCompiler_43.dll and reFramework.json
-together in End\Binaries\Win64\reFramework\Mods\retroFITS. Leave the
+together in End\Mods\retroFITS. Leave the
 reFramework DLL beside the game executable. Launch the game. The Default
 profile starts retroFITS before outfit packs. Configure it in Options >
 Mods > retroFITS. To update, close the game and replace the nested package.
 The next launch uses the update. If you turned off retroFITS, it
 stays off. Remove packs that need conversion before disabling the loader
 or removing its nested package.
+
+Upgrading from the previous layout
+Move End\Binaries\Win64\reFramework\Mods\retroFITS outside the game
+before installing the new ZIP. If Vortex manages the old package,
+uninstall it through Vortex and deploy the new one. Two copies with the
+same ID prevent both from starting. Keep retroFITS.ini and the framework
+DLL beside ff7rebirth_.exe.
 
 Standalone
 Extract only the nested D3DCompiler_43.dll into End\Binaries\Win64 beside
@@ -133,7 +139,7 @@ Highlight an outfit or variant group and press X (RB on Xbox, R1 on
 PlayStation) to pin it below the character's default outfit. Press the
 same button again to unpin it. Follow the button guide if you changed
 your controls. Both lists share favorites and sort order across saves.
-These preferences are stored in retroFITS.ini beside the DLL.
+These preferences are stored in retroFITS.ini beside ff7rebirth_.exe.
 
 In either list, confirm Shown or Hidden to toggle a part immediately.
 Colors and materials open a list of choices. Confirmed settings are

@@ -31,7 +31,9 @@ If the game fails to start or another mod stops working, try a different unused 
 
 </details>
 
-**With reFramework on Steam 1.004 or 1.005** — Install reFramework with automatic native startup. Use a build with the shared 1.004 archive service on Steam 1.004. Extract the archive's `End` folder into the game directory. Keep `D3DCompiler_43.dll` and `reFramework.json` together under `End\Binaries\Win64\reFramework\Mods\retroFITS`.
+**With reFramework on Steam 1.004 or 1.005** — Install a reFramework build that supports native mods in `End\Mods`. Extract the archive's `End` folder into the game directory. Keep `D3DCompiler_43.dll` and `reFramework.json` together under `End\Mods\retroFITS`.
+
+**Upgrading from the previous layout** — Close the game and move the old `End\Binaries\Win64\reFramework\Mods\retroFITS` folder outside the game before installing. For Vortex, uninstall the old package through Vortex and deploy the new one. Keep the framework DLL and `retroFITS.ini` beside the game executable. Duplicate mod IDs block startup of both copies.
 
 Launch the game. In the Default profile retroFITS starts before outfit packs on the first launch and after updates. Configure it under **Options → Mods → retroFITS**. To update, close the game and replace the nested package. If you turned off **retroFITS**, it stays off. Remove packs that require conversion before disabling or uninstalling the loader.
 

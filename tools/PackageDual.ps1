@@ -10,8 +10,8 @@ try {
         throw 'Expected a dual-mode retroFITS build'
     }
     $files = [ordered]@{
-        'End/Binaries/Win64/reFramework/Mods/retroFITS/D3DCompiler_43.dll' = $dll.FullName
-        'End/Binaries/Win64/reFramework/Mods/retroFITS/reFramework.json' = (Get-Item reFramework.json).FullName
+        'End/Mods/retroFITS/D3DCompiler_43.dll' = $dll.FullName
+        'End/Mods/retroFITS/reFramework.json' = (Get-Item reFramework.json).FullName
         'rebirth_addr.LICENSE' = (Get-Item src/third_party/rebirth_addr/LICENSE).FullName
         'Readme.txt' = (Get-Item docs/Install.txt).FullName
         'MeshCompatibility.LICENSE' = (Get-Item MeshCompatibility.LICENSE).FullName
