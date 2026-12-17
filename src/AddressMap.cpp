@@ -215,7 +215,7 @@ bool ResolveBindings(const Code& code, const Globals& globals, const Related& re
     BindingTable table{};
     char line[256];
     std::uintptr_t base = 0;
-    std::size_t resolved = 0;
+    std::size_t resolved = 0, hostRoutes = 0;
     const auto bind = [&](Binding key, rebirth_addr::Result result) {
         const auto rva = result ? rebirth_addr::rva_of(result.address) : 0;
         if (result && !rva) {
@@ -261,8 +261,10 @@ bool ResolveBindings(const Code& code, const Globals& globals, const Related& re
         const auto match=matches[signatureIndex++];
         // reFramework has already installed these routes before preMount.
         // They remain unbound and are never used by the hosted client.
-        if (hosted && (entry.key==Binding::nativeOutfitMountSite || entry.key==Binding::mountLooseStockOutfitSite))
+        if (hosted && (entry.key==Binding::nativeOutfitMountSite || entry.key==Binding::mountLooseStockOutfitSite)) {
+            ++hostRoutes;
             continue;
+        }
         bind(entry.key, addOffset(match, entry.offset));
     }
     for (const auto& entry : relatedCode) bind(entry.key, related[ruleIndex++]);
@@ -290,7 +292,7 @@ bool ResolveBindings(const Code& code, const Globals& globals, const Related& re
              Fail(rebirth_addr::Status::NotFound, "callback function did not resolve"));
     }
     const std::size_t total = std::size(code) + std::size(relatedCode) + std::size(globals) +
-        std::size(calls) + std::size(slots) - (hosted ? 2 : 0);
+        std::size(calls) + std::size(slots) - hostRoutes;
     std::snprintf(line, sizeof(line), "Address map: Rebirth %s layout, %zu of %zu runtime bindings verified.\r\n",
                   layout, resolved, total);
     log(line);
@@ -305,7 +307,7 @@ bool BindAddressMap(RuntimeLayout layout, void (*log)(const char*), bool hosted)
     bindings = {};
     bindingLog = log;
     if (layout == RuntimeLayout::Rebirth104) {
-        return ResolveBindings(kExpectedCode104, kGlobals104, kRelatedCode104, kCallSites104, kSlots104, "1.004", log);
+        return ResolveBindings(kExpectedCode104, kGlobals104, kRelatedCode104, kCallSites104, kSlots104, "1.004", log, hosted);
     }
     return ResolveBindings(kExpectedCode105, kGlobals105, kRelatedCode105, kCallSites105, kSlots105, "1.005", log, hosted);
 }

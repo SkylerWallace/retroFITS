@@ -1,13 +1,21 @@
 // Included in retroFITS.cpp for managed startup.
+constexpr bool CanRegisterPack(bool managed, bool privatePlugin, bool accepted) {
+    return !managed || privatePlugin || accepted;
+}
+
 int PrepareForFramework(void*, const RF_Request* request, RF_Choice* choice) {
     if (!request || request->size < sizeof(RF_Request) || !request->source || !choice) return RF_ERROR;
-    if (!request->ioStore) return RF_PASS;
+    // The loose replacement importer is specific to 1.005. Keep the same
+    // archive scope as standalone 1.004, with reFramework owning the mount.
+    if (!request->ioStore || (legacyRuntime && request->origin != RF_PLUGIN_ARCHIVE)) return RF_PASS;
     auto pending = std::make_unique<PendingArchive>();
     int action;
     if (request->origin == RF_PLUGIN_ARCHIVE) {
         const int size = static_cast<int>(wcslen(request->source)) + 1;
         const NativePakPath filename{request->source, size, size};
-        action = PreparePluginArchive<mesh_compatibility::Target::Rebirth105>(&filename, *pending);
+        action = legacyRuntime
+            ? PreparePluginArchive<mesh_compatibility::Target::Rebirth104>(&filename, *pending)
+            : PreparePluginArchive<mesh_compatibility::Target::Rebirth105>(&filename, *pending);
     } else {
         action = PrepareLooseArchive(*request, *pending);
     }

@@ -16,18 +16,19 @@ Installation
 Close Rebirth and choose one installation. Back up existing loaders and
 retroFITS.ini. The archive contains one DLL that works in either location.
 
-With reFramework on 1.005
+With reFramework on Steam 1.004 or 1.005
+On Steam 1.004 use a build with the shared 1.004 archive service.
 Install reFramework with automatic native startup. Extract the End
 folder into the game directory. Keep D3DCompiler_43.dll and reFramework.json
 together in End\Binaries\Win64\reFramework\Mods\retroFITS. Leave the
 reFramework DLL beside the game executable. Launch the game. The Default
 profile starts retroFITS before outfit packs. Configure it in Options >
 Mods > retroFITS. To update, close the game and replace the nested package.
-The next launch uses the update. If you turned off retroFITS Loader, it
+The next launch uses the update. If you turned off retroFITS, it
 stays off. Remove packs that need conversion before disabling the loader
 or removing its nested package.
 
-Standalone (also for Steam 1.004)
+Standalone
 Extract only the nested D3DCompiler_43.dll into End\Binaries\Win64 beside
 ff7rebirth_.exe or use the individual GitHub DLL. No manifest is needed.
 Remove the previous installation before switching modes. Never overwrite

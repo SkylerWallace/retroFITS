@@ -80,7 +80,7 @@ bool legacyRuntime = false;
 bool hosted{}, equipmentConnected{};
 int (*connectEquipment)(const RF_FitsPair*){};
 int (*layoutRoom)(const RF_RoomRect*,const RF_RoomRect*,float,RF_RoomLayout*){};
-bool FrameworkOwnsLayout() { return hosted && !legacyRuntime; }
+bool FrameworkOwnsLayout() { return hosted; }
 
 // UE4 FString and TArray are borrowed for calls that copy their input.
 template<class T>
@@ -3106,7 +3106,7 @@ int PreparePluginArchive(const NativePakPath* filename, PendingArchive& pending)
     }
     pending.trace = trace;
     if (preparedPath.empty() && trace.required) return RF_SKIP;
-    if (preparedPath.empty() && target != mesh_compatibility::Target::Rebirth104) return RF_OBSERVE;
+    if (!hosted && preparedPath.empty() && target != mesh_compatibility::Target::Rebirth104) return RF_OBSERVE;
     pending.replacement = std::move(preparedPath);
     pending.accepted = [key] {
         const std::lock_guard lock(nativeOutfitMountMutex);
@@ -3696,15 +3696,21 @@ void ReadOutfitPacks() {
                         {pack, recipe, cache / tocName, {}, {}}, plugin, trace, startup::FreshHash{});
                 }
                 bool preparedByNativeScan = false;
-                bool convertedPackMounted = false;
+                bool mountAccepted = false;
                 if (!privatePlugin) {
                     const std::lock_guard lock(nativeOutfitMountMutex);
                     const auto cached = nativeOutfitMounts.find(NativeOutfitKey(pack));
                     if (cached != nativeOutfitMounts.end()) {
                         imported = cached->second.pack;
                         preparedByNativeScan = true;
-                        convertedPackMounted = cached->second.mounted;
+                        mountAccepted = cached->second.mounted;
                     }
+                }
+                // An installed plugin can be disabled in the current loadout.
+                // Only the host's completed mount makes its assets available.
+                if (!CanRegisterPack(hosted, privatePlugin, mountAccepted)) {
+                    trace.Record("registration=skipped no accepted host mount");
+                    continue;
                 }
                 if (preparedByNativeScan) {
                     trace.cache = "memory";
@@ -3712,7 +3718,7 @@ void ReadOutfitPacks() {
                 } else if (!stockFit) {
                     imported = outfit_cache::PrepareInstalledPack(cacheRoot, pack, plugin, trace);
                 }
-                if (!privatePlugin && !convertedPackMounted &&
+                if (!privatePlugin && !mountAccepted &&
                     (imported.convertedMeshes || imported.tocPath != pack)) {
                     trace.Record("mount=skipped legacy archive was not mounted");
                     continue;
@@ -3731,7 +3737,7 @@ void ReadOutfitPacks() {
                     continue;
                 }
                 // Leave native plugin assets unloaded until equip.
-                const bool alreadyAvailable = convertedPackMounted ||
+                const bool alreadyAvailable = mountAccepted ||
                     (!privatePlugin && !imported.convertedMeshes && imported.tocPath == pack);
                 if (!alreadyAvailable) {
                     trace.Record("mount=prepared begin");
@@ -3742,7 +3748,7 @@ void ReadOutfitPacks() {
                     }
                     trace.Record("mount=accepted");
                 } else {
-                    trace.Record(convertedPackMounted ? "mount=already accepted" : "mount=native registration");
+                    trace.Record(mountAccepted ? "mount=already accepted" : "mount=native registration");
                 }
                 RegisterOutfits(imported.outfits, effects, plugin);
                 RegisterWeaponSkins(packSkins, fs::path(plugin).u8string());
@@ -12870,20 +12876,28 @@ bool InstallSharedBattleHooks104() {
     return InstallCheckedCalls(patches);
 }
 
+bool ConnectEquipmentLayout() {
+    static const RF_FitsPair pair{sizeof(RF_FitsPair), RF_FitsPairVersion,
+        [](void* window, void* reply, const void* geometry, const void* event) {
+            return EquipmentKeyDown(window, reply, const_cast<void*>(geometry), const_cast<void*>(event));
+        }};
+    equipmentConnected = connectEquipment(&pair) != 0;
+    return equipmentConnected;
+}
+
 bool InstallFitsPreview104() {
     constexpr std::uint8_t setterPrefix[] = {0x48,0x89,0x5c,0x24,0x10,0x57,0xb8,0x50,0,0,0};
     constexpr std::uint8_t copyPrefix[] = {0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57};
     if (!legacyRuntime ||
         std::memcmp(At<const void*>(Binding::copyGameString), copyPrefix, sizeof(copyPrefix)) ||
         std::memcmp(At<const void*>(Binding::setOwnedPickerText), setterPrefix, sizeof(setterPrefix))) return false;
-    Patch patches[] = {
+    std::vector<Patch> patches = {
         EquipmentPatch({Binding::collectMateriaStatsSite, Binding::mergeArmorStats}, reinterpret_cast<const void*>(CollectStatsWithFitMateria)),
         EquipmentPatch({Binding::calculateStatsSite, Binding::calculateCharacterStats}, reinterpret_cast<const void*>(CalculateCharacterStatsWithFits)),
         EquipmentPatch({Binding::mergeDerivedStatsSite, Binding::mergeDerivedStats}, reinterpret_cast<const void*>(MergeFitDerivedStats)),
         EquipmentPatch(kEquipment.setupCategory, reinterpret_cast<const void*>(SetupCategory)),
         EquipmentPatch(kEquipment.selectCategory, reinterpret_cast<const void*>(SelectCategory)),
         EquipmentPatch(kEquipment.pressCategory, reinterpret_cast<const void*>(PressCategory)),
-        EquipmentPatch(kEquipment.refreshCategories, reinterpret_cast<const void*>(RefreshCategories)),
         EquipmentPatch(kEquipment.setupPicker, reinterpret_cast<const void*>(SetupEquipmentPickerRow)),
         EquipmentPatch(kEquipment.selectPicker, reinterpret_cast<const void*>(SelectEquipmentPickerRow)),
         EquipmentPatch(kEquipment.pressPicker, reinterpret_cast<const void*>(PressEquipmentPickerRow)),
@@ -12893,10 +12907,14 @@ bool InstallFitsPreview104() {
         EquipmentPatch({Binding::switchOutfitMemberNextSite, Binding::switchToNextPickerMember},
                        reinterpret_cast<const void*>(SwitchOutfitMember<kNamedSwitchToNextPickerMember>)),
         EquipmentPatch({Binding::setupStatusRowSite, Binding::setupStatusRow}, reinterpret_cast<const void*>(SetupStatusRow)),
+    };
+    if (hosted) return ConnectEquipmentLayout() && InstallCheckedCalls(patches);
+    patches.insert(patches.end(), {
+        EquipmentPatch(kEquipment.refreshCategories, reinterpret_cast<const void*>(RefreshCategories)),
         EquipmentPatch({Binding::setupExpandedStatusRowSite, Binding::setupExpandedStatusRow}, reinterpret_cast<const void*>(SetupExpandedStatusRow)),
         EquipmentPatch({Binding::refreshCharacterSelectorSite, Binding::refreshCharacterSelector},
                        reinterpret_cast<const void*>(RefreshCharacterSelectorAttributes)),
-    };
+    });
     const CallbackPatch callbacks[] = {
         {Binding::equipmentKeyDownSlot, At<void*>(Binding::equipmentKeyDown),
          reinterpret_cast<const void*>(EquipmentKeyDown)},
@@ -13356,10 +13374,6 @@ bool Install(const RF_DualHost* host = nullptr) {
                                               "Rebirth Steam 1.005 detected.\r\n");
     }
 
-    if (hosted && build == RebirthBuild::Steam104) {
-        Log("Managed retroFITS requires Rebirth 1.005. Use standalone for 1.004.\r\n");
-        return false;
-    }
     const bool legacy = build == RebirthBuild::Steam104;
     const auto layout = legacy ? RuntimeLayout::Rebirth104 : RuntimeLayout::Rebirth105;
     try {
@@ -13467,12 +13481,16 @@ bool InstallRebirth104() {
         ResolveEquipmentCallbacksBeforePatching();
         ResolveVerifiedCalls104BeforePatching();
     }
-    if (!InstallNativeOutfitMount<mesh_compatibility::Target::Rebirth104>()) {
+    if (hosted) {
+        if (!legacyRuntime) return false;
+        Log("Rebirth 1.004 using reFramework archive service.\r\n");
+    } else if (!InstallNativeOutfitMount<mesh_compatibility::Target::Rebirth104>()) {
         Log("Rebirth Steam 1.004 detected. End/Mods mount hook unavailable.\r\n");
         return false;
     }
-    Log("Rebirth Steam 1.004 detected. End/Mods outfit mount hook installed.\r\n");
+    if (!hosted) Log("Rebirth Steam 1.004 detected. End/Mods outfit mount hook installed.\r\n");
     const bool picker = InstallFitsPreview104();
+    if (hosted && !picker) return false;
     fitsEquip104Installed = picker && InstallFitsEquip104();
     if (fitsEquip104Installed) {
         if (!InstallWeaponRegistration()) Log("Native weapon registration unavailable\r\n");
@@ -13654,14 +13672,7 @@ bool InstallRebirth105() {
         At<custom_model_import::MountPakFunction>(Binding::mountLooseStockOutfit),
         ResolveNamedCall<custom_model_import::LoadObjectFunction, kNamedLoadGameObject>());
     originalBattleAp = At<BattleApFunction>(Binding::applyBattleAp);
-    if (hosted) {
-        static const RF_FitsPair pair{sizeof(RF_FitsPair), RF_FitsPairVersion,
-            [](void* window, void* reply, const void* geometry, const void* event) {
-                return EquipmentKeyDown(window, reply, const_cast<void*>(geometry), const_cast<void*>(event));
-            }};
-        if (!connectEquipment(&pair)) return false;
-        equipmentConnected = true;
-    }
+    if (hosted && !ConnectEquipmentLayout()) return false;
     if (!InstallCheckedCalls(patches, callbacks)) {
         Log("Could not install verified game hooks. retroFITS is inactive.\r\n");
         return false;
