@@ -119,7 +119,13 @@ int Describe(const wchar_t* route, RF_EmitRow emit, void* context) noexcept {
                 for (auto& choice:field.choices) labels.push_back(choice.label.c_str());
                 RF_TreeRow row{field.id.c_str(),field.label.c_str(),field.help.c_str(),field.kind,
                     uint32_t(labels.size()),labels.data(),field.initial,field.Index(prefs.saved,prefix),field.Index(prefs.active,prefix)};
-                if (!emit(context,&row)) return 0;
+                if (std::any_of(field.choices.begin(),field.choices.end(),[](const auto& c){return c.icon != nullptr;})) {
+                    std::vector<const wchar_t*> icons;
+                    for (const auto& choice:field.choices) icons.push_back(choice.icon);
+                    row.kind=RF_NODE_ICON_SEARCH;
+                    RF_IconSearchRow decorated{row,icons.data()};
+                    if (!emit(context,&decorated.base)) return 0;
+                } else if (!emit(context,&row)) return 0;
             }
             if (progression) {
                 for (int rank=plan.start;rank<=plan.cap;++rank) {

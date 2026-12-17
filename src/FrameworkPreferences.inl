@@ -6,6 +6,7 @@ constexpr struct FitsFlag {
     {FitsLoveless, L"LovelessOverride"},
     {FitsForcePortraits, L"ForcePortraits"},
     {FitsUnlockModdedOutfits, L"UnlockModdedOutfits"},
+    {FitsUnlockAppearances, L"UnlockAppearances"},
 };
 
 int ReadFitsFlags() noexcept {
@@ -29,6 +30,11 @@ int& LiveFitsFlags() {
 bool KeepLovelessOverride() {
     const int flags = LiveFitsFlags();
     return flags >= 0 && (flags & FitsLoveless);
+}
+
+bool UnlockAppearances() {
+    const int flags = LiveFitsFlags();
+    return flags >= 0 && (flags & (FitsUnlockModdedOutfits | FitsUnlockAppearances));
 }
 
 bool UnlockModdedOutfits() {
@@ -90,7 +96,7 @@ int CommitFitsPreferences(FitsOptions before, FitsOptions next) noexcept {
 int SaveFitsSettings(FitsOptions before, FitsOptions next, int oldFlags, int flags) noexcept {
     try {
         const auto path = modular_outfit::SettingsPath();
-        constexpr int supported = FitsLoveless | FitsForcePortraits | FitsUnlockModdedOutfits;
+        constexpr int supported = FitsLoveless | FitsForcePortraits | FitsUnlockModdedOutfits | FitsUnlockAppearances;
         if ((flags & ~supported) || oldFlags < 0 || oldFlags != ReadFitsFlags()) return 0;
         const auto attributes = GetFileAttributesW(path.c_str());
         if (attributes != INVALID_FILE_ATTRIBUTES &&

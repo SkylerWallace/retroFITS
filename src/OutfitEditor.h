@@ -73,7 +73,17 @@ struct Store {
 
 struct Option {
     std::wstring value, label;
+    const wchar_t* icon{};
 };
+
+inline const wchar_t* MateriaIcon(unsigned type) {
+    static constexpr const wchar_t* icons[] = {
+        L"native:U_Icon_Materia_Green", L"native:U_Icon_Materia_Blue",
+        L"native:U_Icon_Materia_Yellow", L"native:U_Icon_Materia_Purple",
+        L"native:U_Icon_Materia_Red"
+    };
+    return type < std::size(icons) ? icons[type] : nullptr;
+}
 struct Control {
     std::wstring id, label, help;
     unsigned kind{};
@@ -176,7 +186,7 @@ inline std::vector<Control> Controls(const Effects& base, const std::wstring& ca
             if (m.type == 4) continue; // Summon sockets are separate.
             for (int level = 1; level <= m.maxLevel; ++level)
                 options.push_back({m.id + std::wstring(L".") + std::to_wstring(level),
-                    m.searchName + std::wstring(L" Lv. ") + std::to_wstring(level)});
+                    m.searchName + std::wstring(L" Lv. ") + std::to_wstring(level), MateriaIcon(m.type)});
         }
         for (int i = 0; i < 8; ++i) {
             auto slot = std::to_wstring(i + 1);
@@ -187,8 +197,9 @@ inline std::vector<Control> Controls(const Effects& base, const std::wstring& ca
             if (specific || size_t(i) >= base.materia.size()) continue;
             const auto& original = base.materia[i];
             for (const auto& m : materia_catalog::entries) {
-                if (m.id == original.id)
-                    result.back().choices[0].label = L"Default (" + std::wstring(m.searchName) +
+                if (m.id != original.id) continue;
+                result.back().choices[0].icon = MateriaIcon(m.type);
+                result.back().choices[0].label = L"Default (" + std::wstring(m.searchName) +
                         L" Lv. " + std::to_wstring(original.level) + L")";
             }
         }

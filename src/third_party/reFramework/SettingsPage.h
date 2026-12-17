@@ -12,7 +12,7 @@ extern "C" {
 enum { RF_SETTINGS_PAGE_V1 = 1, RF_PAGE_TOGGLE = 1, RF_PAGE_DROPDOWN = 2,
        RF_PAGE_RESTART = 4, RF_PAGE_TITLE_LAST = 8,
        RF_PAGE_CHECKBOX = 16, RF_PAGE_SWITCH = 32, RF_PAGE_RADIO = 64,
-       RF_PAGE_BUTTON = 128 };
+       RF_PAGE_BUTTON = 128, RF_PAGE_CONFIRM_NONDEFAULT = 256 };
 
 // -1 queries the displayed index. Other inputs execute the selected action.
 // Return the new displayed index or -1 on failure. Optional help is UTF-16.
@@ -40,7 +40,7 @@ typedef struct RF_SettingsPage {
 // The host copies each row during emit. All calls are synchronous on the
 // menu thread. Path components are stable IDs separated by '/', root is "".
 enum { RF_SETTINGS_PAGE_V2=2, RF_NODE_LINK=1, RF_NODE_CHECK=2,
-       RF_NODE_SLIDER=3, RF_NODE_SEARCH=4, RF_NODE_CHOICE=5,
+       RF_NODE_SLIDER=3, RF_NODE_SEARCH=4, RF_NODE_CHOICE=5, RF_NODE_ICON_SEARCH=6,
        RF_TREE_OK=1, RF_TREE_RESET=2 };
 typedef struct RF_TreeRow {
     const wchar_t *id, *label, *help;
@@ -48,6 +48,12 @@ typedef struct RF_TreeRow {
     const wchar_t* const* choices;
     uint32_t initial, saved, active;
 } RF_TreeRow;
+// For RF_NODE_ICON_SEARCH only, emit &row.base. Icons are optional native:
+// catalog keys aligned with the choices. A null element omits that icon.
+typedef struct RF_IconSearchRow {
+    RF_TreeRow base;
+    const wchar_t* const* icons;
+} RF_IconSearchRow;
 typedef int (*RF_EmitRow)(void* context, const RF_TreeRow* row);
 typedef struct RF_SettingsPageV2 {
     RF_SettingsPage base;

@@ -64,7 +64,13 @@ int wmain(int argc, wchar_t** argv) {
     assert(page.preferences==5 && page.count==8 && !wcscmp(page.id,L"retrofits"));
     int values[5]{};
     assert(page.read(values,5) && !values[0] && values[1] && !values[4]);
-    const int changed[]={1,0,1,1,1};
+    assert(page.fields[4].count==3 && (page.fields[4].flags & RF_PAGE_CONFIRM_NONDEFAULT));
+    const int looks[]={0,1,0,0,1};
+    assert(page.save(values,looks,5) && UnlockAppearances() && !UnlockModdedOutfits());
+    int readback[5]{};
+    assert(page.read(readback,5) && readback[4]==1);
+    assert(page.save(looks,values,5) && !UnlockAppearances());
+    const int changed[]={1,0,1,1,2};
     assert(page.save(values,changed,5) && UnlockModdedOutfits() && !FavoritesFirst());
     assert(!page.save(values,values,5));
     assert(page.save(changed,values,5) && !UnlockModdedOutfits() && FavoritesFirst());

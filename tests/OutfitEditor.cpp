@@ -42,6 +42,11 @@ void TestLinks(Store& prefs) {
     fit.progression.push_back({500,rank});
     const auto controls = Controls(fit,L"materia");
     assert(controls.size() == 12 && controls[8].choices.size() == 30);
+    assert(!controls[0].choices[1].icon);
+    for (const auto& c:controls[0].choices) {
+        if (c.value==L"M_MAG_004.1") assert(c.icon && !wcscmp(c.icon,L"native:U_Icon_Materia_Green"));
+        if (c.value==L"M_SUP_001.1") assert(c.icon && !wcscmp(c.icon,L"native:U_Icon_Materia_Blue"));
+    }
     assert(controls[8].choices[0].label == L"Default (1 + 2)");
     assert(Change(prefs,fit,path,L"materia",L"link1",1)); // Unlink the preset.
     auto edited = fit;

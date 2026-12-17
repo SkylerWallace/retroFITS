@@ -11,20 +11,20 @@ int Read(int* values, uint32_t count) noexcept {
     values[Favorites] = options.favoritesFirst;
     values[Loveless] = !!(flags & FitsLoveless);
     values[Portraits] = !!(flags & FitsForcePortraits);
-    values[Unlock] = !!(flags & FitsUnlockModdedOutfits);
+    values[Unlock] = (flags & FitsUnlockModdedOutfits) ? 2 : (flags & FitsUnlockAppearances) ? 1 : 0;
     return 1;
 }
 
 int Flags(const int* values) {
     return (values[Loveless] ? FitsLoveless : 0) |
            (values[Portraits] ? FitsForcePortraits : 0) |
-           (values[Unlock] ? FitsUnlockModdedOutfits : 0);
+           (values[Unlock] == 2 ? FitsUnlockModdedOutfits : values[Unlock] == 1 ? FitsUnlockAppearances : 0);
 }
 
 int Save(const int* before, const int* after, uint32_t count) noexcept {
     if (!before || !after || count != Count) return 0;
     for (unsigned i = 0; i < Count; ++i)
-        if (unsigned(before[i]) > 1 || unsigned(after[i]) > 1) return 0;
+        if (unsigned(before[i]) > (i==Unlock ? 2u : 1u) || unsigned(after[i]) > (i==Unlock ? 2u : 1u)) return 0;
     return SaveFitsSettings({before[Sort], before[Favorites]}, {after[Sort], after[Favorites]},
                             Flags(before), Flags(after));
 }
@@ -48,6 +48,7 @@ int Open(int choice, const wchar_t*, wchar_t*, uint32_t) noexcept {
     return choice <= 0 || OpenCacheFolder(choice) ? 0 : -1;
 }
 
+constexpr const wchar_t* unlockModes[] = {L"Off", L"Appearance Only", L"Appearance & Stats"};
 constexpr const wchar_t* sort[] = {L"Rarity", L"Name"};
 constexpr const wchar_t* toggle[] = {L"Off", L"On"};
 constexpr const wchar_t* clear[] = {L"Cancel", L"On Restart", L"Recapture Now"};
@@ -64,8 +65,8 @@ constexpr RF_PageField fields[] = {
     {L"forcePortraits", L"Force In-Game Portraits", L"Use in-game screenshots instead of Dresscode portraits.",
      RF_PAGE_TOGGLE | RF_PAGE_RESTART, toggle, 2, 0},
     {L"unlockModdedOutfits", L"Unlock All Modded Outfits",
-     L"Skip chest, shop and quest requirements for modded outfits. Turn off to restore normal unlock rules.",
-     RF_PAGE_TOGGLE, toggle, 2, 0},
+     L"Appearance Only unlocks looks. Appearance & Stats also bypasses chest, shop and quest requirements for equipment.",
+     RF_PAGE_DROPDOWN | RF_PAGE_CONFIRM_NONDEFAULT, unlockModes, 3, 0},
     {L"clear", L"Clear In-Game Screenshot Cache",
      L"Rebuild generated portraits. Old files are removed on restart. Included artwork is kept.",
      RF_PAGE_DROPDOWN | RF_PAGE_RESTART | RF_PAGE_TITLE_LAST, clear, 3, 0, Clear, 0, 1u << 2},

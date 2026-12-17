@@ -2589,12 +2589,12 @@ const OutfitChoice& VisibleOutfit(std::uint8_t player, bool menu = false) {
     return wardrobe.Visible(player, customOutfits[player], menu);
 }
 
-bool CanWearLook(std::uint8_t player, const OutfitChoice& choice);
+bool CanWearLook(std::uint8_t player, const OutfitChoice& choice, bool appearance = true);
 
 void ResolveRestoredFit(std::uint8_t player) {
     if (player >= kPlayerCount || !restoredFits[player].pending.Selected()) return;
     const bool applied = restoredFits[player].Resolve(customOutfits[player],
-        [player](const OutfitChoice& choice) { return CanWearLook(player, choice); });
+        [player](const OutfitChoice& choice) { return CanWearLook(player, choice, false); });
     Log((std::string(applied ? "Restored saved FIT for player " : "Saved FIT locked for player ") +
          std::to_string(player) + "\r\n").c_str());
 }
@@ -3251,6 +3251,7 @@ bool ignoreIncludedPortraits = false;
 int ReadFitsFlags() noexcept;
 bool KeepLovelessOverride();
 bool UnlockModdedOutfits();
+bool UnlockAppearances();
 
 bool ForcePortraits() {
     const int flags = ReadFitsFlags();
@@ -7471,6 +7472,11 @@ bool IsCustomOutfitUnlocked(std::size_t index) {
         IsOutfitQuestCleared);
 }
 
+bool BoothCanEquip(const changing_room::Row& row, const OutfitChoice& choice) {
+    return row.CanEquip(choice, importedEffects) &&
+        (!choice.custom || IsCustomOutfitUnlocked(choice.custom - 1));
+}
+
 struct ShopProduct {
     std::byte type[8]{};
     GameArray<wchar_t> name{};
@@ -7833,12 +7839,13 @@ std::wstring_view NativeSaveName(void* work, std::size_t offset) {
     return {name.data, static_cast<std::size_t>(name.count - 1)};
 }
 
-bool CanWearLook(std::uint8_t player, const OutfitChoice& choice) {
+bool CanWearLook(std::uint8_t player, const OutfitChoice& choice, bool appearance) {
     if (player >= kPlayerCount) return false;
     if (choice.custom) {
         const auto i = choice.custom - 1;
         return i < importedOutfits.size() && i < importedEffects.size() &&
-            importedOutfits[i].player == player && !importedEffects[i].hidden && IsCustomOutfitUnlocked(i);
+            importedOutfits[i].player == player && !importedEffects[i].hidden &&
+            ((appearance && UnlockAppearances()) || IsCustomOutfitUnlocked(i));
     }
     if (!choice.spec) return true; // Match Equipped Outfit
     const auto* costume = FindCostume(choice.spec);
@@ -8186,7 +8193,8 @@ OutfitDialog GetOutfitOptions(void* window, bool appearance = false) {
     if (options.player >= kPlayerCount) return options;
     for (std::size_t i = 0; i < importedOutfits.size(); ++i) {
         if (!importedEffects[i].hidden && importedOutfits[i].player == options.player &&
-            (appearance || importedEffects[i].equippable) && IsCustomOutfitUnlocked(i)) {
+            (appearance || importedEffects[i].equippable) &&
+            ((appearance && UnlockAppearances()) || IsCustomOutfitUnlocked(i))) {
             AddOutfit(options, 0, 0, CustomLabel(importedOutfits[i]).c_str(), i + 1);
         }
     }
@@ -11547,7 +11555,7 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
         const auto& effects = importedEffects[i];
         if (outfit.player != player || !changing_room::IncludeImport(effects, changingRoom.allowLooks,
             beachwear, beachwear && effects.beachwear && BeachwearCostume(player, *effects.beachwear)) ||
-            !IsCustomOutfitUnlocked(i)) continue;
+            (!(changingRoom.allowLooks && !beachwear && UnlockAppearances()) && !IsCustomOutfitUnlocked(i))) continue;
         candidates.push_back(i);
     }
     for (auto& family : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates)) {
@@ -11745,11 +11753,11 @@ void HighlightChangingRoomOutfit(void* menu, int index) {
     const auto player = changingRoom.player;
     const auto& look = wardrobe.looks[player];
     std::wstring details;
-    if (row->family.variants.size() > 1 && !row->CanEquip(choice, importedEffects) &&
+    if (row->family.variants.size() > 1 && !BoothCanEquip(*row, choice) &&
         std::any_of(row->family.variants.begin(), row->family.variants.end(),
-                    [](auto i) { return importedEffects[i].equippable; })) {
+                    [](auto i) { return importedEffects[i].equippable && IsCustomOutfitUnlocked(i); })) {
         details = L"Choose a variant to equip a FIT or change only your appearance.";
-    } else if (!row->CanEquip(choice, importedEffects)) {
+    } else if (!BoothCanEquip(*row, choice)) {
         details = L"Appearance only. Stats, Materia and AP stay with your equipped FIT.";
         const auto description = DescribeOutfit(choice, body);
         if (!description.empty()) details += L"\n\n" + description;
@@ -11834,10 +11842,10 @@ void ApplyChangingRoomOutfit(void* menu, int index, const OutfitChoice& choice, 
         if (!changingRoom.allowLooks || IsBeachwearRoom(menu) || previousLook.Same(choice) ||
             !StageOutfitAppearance(player, choice)) return;
     } else {
-        if (!row->CanEquip(choice, importedEffects)) return;
+        if (!BoothCanEquip(*row, choice)) return;
         if (equipped == index && previousChoice.Same(choice)) return;
         if (choice.custom) {
-            if (!CanWearLook(player, choice)) return;
+            if (!CanWearLook(player, choice, false)) return;
             if (IsBeachwearRoom(menu)) {
                 const auto group = importedEffects[choice.custom - 1].beachwear;
                 const auto* slot = group ? BeachwearCostume(player, *group) : nullptr;
@@ -11965,7 +11973,7 @@ void RunBoothCommand(void* menu, int index, const changing_room::Command& comman
             std::wstring label = variant.label;
             if (look.Same(variant)) label += L" (Appearance)";
             else if (customOutfits[player].Same(variant)) label += L" (Equipped)";
-            else if (!row->CanEquip(variant, importedEffects)) label += L" (Appearance only)";
+            else if (!BoothCanEquip(*row, variant)) label += L" (Appearance only)";
             buttons.push_back({std::move(label), {Action::Options, variant}});
         }
         if (const auto* infantry = FindInfantryOutfit(choice.spec)) {
@@ -11982,7 +11990,7 @@ void RunBoothCommand(void* menu, int index, const changing_room::Command& comman
         break;
     }
     case Action::Options: {
-        const bool equip = row->CanEquip(choice, importedEffects);
+        const bool equip = BoothCanEquip(*row, choice);
         const bool worn = Field<int>(menu, 0x458) == index && row->choice.Same(choice);
         if (equip && !worn) buttons.push_back({L"Equip FIT", {Action::Equip, choice}});
         if (changingRoom.allowLooks) {
