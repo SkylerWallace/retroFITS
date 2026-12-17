@@ -5,7 +5,12 @@ Outfits and weapon appearances for FINAL FANTASY VII REBIRTH
 [size=5][b][color=#69E6FF]Keep your favorite skins on 1.004 and 1.005[/color][/b][/size]
 [b]Automatic model conversion in both directions. No manual patching.[/b]
 
-[url=https://github.com/SkylerWallace/retroFITS]GitHub[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/releases/latest]Release notes[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt]Installation guide[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/issues]Report a bug[/url][/center]
+[size=5][b][color=#69E6FF]Recommended[/color]  •  [url=https://www.nexusmods.com/finalfantasy7rebirth/mods/2635]reFramework 1.1.0 or later[/url][/b][/size]
+You'll need reFramework for the [b]Outfit Editor[/b] and [b]in-game settings[/b].
+Use the editor to change outfit stats, Materia links, and combat passives.
+In settings, you can [b]Unlock All Modded Outfits[/b], use in-game portraits, and manage the cache.
+
+[url=https://github.com/SkylerWallace/retroFITS]GitHub[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/releases/latest]Release notes[/url]  •  [url=https://github.com/SkylerWallace/retroFITS/issues]Report a bug[/url][/center]
 
 Still on [b]1.004[/b] because your favorite outfit never got an update? retroFITS lets you use older skins on [b]1.005[/b] and newer ones on [b]1.004[/b]. It automatically creates a compatible copy of each supported model when needed and leaves your original mod files untouched.
 
@@ -13,7 +18,7 @@ retroFITS supports the [b]most common outfit and weapon skin formats[/b]. It rec
 
 Preview outfits and weapon finishes in [b]Materia & Equipment[/b]. Keep the look you like, even when you change gear.
 
-[b]No separate mod loader required.[/b] Start with your unlocked vanilla gear or install compatible packs. Custom outfits, weapons, and the Immersive Collection are separate downloads.
+Start with gear you've already unlocked or install compatible packs. Custom outfits, weapons, and the Immersive Collection are separate downloads.
 
 [size=5][color=#69E6FF][b]Choose your look[/b][/color][/size]
 
@@ -44,43 +49,26 @@ Guest weapon skins are cosmetic. Zack's materia, armor, and accessory stay locke
 
 [size=5][color=#69E6FF][b]Installation[/b][/color][/size]
 
-[b]Windows[/b]  •  All nine supported DLL filenames passed startup checks on Steam 1.004 and 1.005 (build 23447986). Epic 1.005 and Steam Deck are unverified for this release.
-
-[b]With reFramework[/b] install a build that supports native mods in [b]End\Mods[/b]. Remove any older retroFITS package first. Keep the reFramework DLL and retroFITS.ini beside the game executable.
-
-[b]Standalone only — already using D3DCompiler_43.dll for another mod?[/b] Leave it in place. Open the filename options below.
-[spoiler]
-Choose [b]one[/b] filename for retroFITS 1.1.0 or later on Windows.
+1. Close the game. If you're updating, remove the old retroFITS package first. Keep [b]retroFITS.ini[/b] and your outfit packs.
+2. Install the latest [url=https://www.nexusmods.com/finalfantasy7rebirth/mods/2635][b]reFramework[/b][/url].
+3. Install [b]retroFITS[/b] with Vortex or manually.
 [list]
-[*][b]D3DCompiler_43.dll[/b] — default and the only supported name for 1.0.0.[/*]
-[*][b]d3d9.dll[/b] — use this if another mod needs the default name.[/*]
-[*][b]d3d11.dll[/b], [b]dxgi.dll[/b], [b]dsound.dll[/b], [b]winmm.dll[/b], [b]xinput1_3.dll[/b], [b]hid.dll[/b], or [b]dwmapi.dll[/b] — other options if the first two are taken.[/*]
+[*][b]Vortex[/b]  •  Click [b]Mod Manager Download[/b], enable retroFITS, and deploy.[/*]
+[*][b]Manual[/b]  •  Extract [b]retroFITS.zip[/b] into the game folder that contains [b]End[/b].[/*]
 [/list]
-1. Close Rebirth. If Vortex manages retroFITS, disable retroFITS and deploy that change first.
-2. Extract the archive to a temporary folder. Rename [b]only the retroFITS DLL[/b] to an unused name above, then copy it into [b]End\Binaries\Win64[/b] beside [b]ff7rebirth_.exe[/b].
-3. Keep just one copy of retroFITS. Use the same filename when updating or uninstalling.
+Launch the game and open [b]Options → Mods → retroFITS[/b] for settings and the [b]Outfit Editor[/b].
 
-If the game fails to start or another mod stops working, try a different unused name. Never overwrite another mod's files.
-[/spoiler]
+[b]Compatibility[/b]  •  Tested on Steam 1.004 and 1.005 on Windows. Epic 1.005 and Steam Deck are unverified.
 
-[b]Vortex[/b]
-With reFramework installed, use Mod Manager Download, enable retroFITS, and deploy.
+[b]Saving[/b]  •  Save in-game to keep your appearance selections. Modular part settings are shared across saves. Back up [b]%LOCALAPPDATA%\retroFITS\ShopOwnership[/b] with your saves.
 
-[b]Manual[/b]
-Install the current reFramework 1.1.0 download or later. Extract the archive into the game folder containing [b]End[/b]. The only file is [b]End\Mods\retroFITS\D3DCompiler_43.dll[/b]. The manifest and licenses are embedded in the DLL.
-
-For standalone use, extract only the retroFITS DLL beside [b]ff7rebirth_.exe[/b]. No additional loader is required.
-
-[b]Uninstallation[/b]
-Close Rebirth. Uninstall through Vortex or remove the managed [b]End\Mods\retroFITS[/b] package. For standalone installs remove only the retroFITS DLL you added beside the executable.
-
-[b]Saving and removal[/b]  •  Save in-game to keep your appearance selections. Modular part settings are shared across saves. Back up [b]%LOCALAPPDATA%\retroFITS\ShopOwnership[/b] with your saves. To uninstall, close the game and remove the retroFITS DLL or uninstall it through your mod manager. Loose replacements may resume replacing stock outfits.
+[b]Uninstalling[/b]  •  Close the game. Uninstall retroFITS through Vortex or remove [b]End\Mods\retroFITS[/b]. Loose replacements may resume replacing stock outfits.
 
 [size=5][color=#69E6FF][b]For mod authors[/b][/color][/size]
 
 [b]Already using Dresscode?[/b] retroFITS reads supported cooked outfit and weapon registrations automatically. Try your pack in the appearance menu first. Add a profile to customize an existing registration or to register your own assets directly.
 
-[b]Where the profile goes[/b]  •  Ship a UTF-8 file named [b]retroFITS.json[/b] beside your [b].uplugin[/b]. Use [b]"schemaVersion": 1[/b] and include an [b]outfits[/b] array, a [b]weapons[/b] array, or both. For a standalone registration, include the cooked IoStore pack in [b]Content\Paks[/b]. You can also distribute a separate profile at [b]End\Mods\.retroprofiles\PluginName.json[/b], using the filename of the .uplugin without its extension.
+[b]Where the profile goes[/b]  •  Ship a UTF-8 file named [b]retroFITS.json[/b] beside your [b].uplugin[/b]. Use [b]"schemaVersion": 1[/b] and include an [b]outfits[/b] array, a [b]weapons[/b] array, or both. When registering your own assets, include the cooked IoStore pack in [b]Content\Paks[/b]. You can also distribute a separate profile at [b]End\Mods\.retroprofiles\PluginName.json[/b], using the filename of the .uplugin without its extension.
 
 [b]Adding an outfit[/b]
 [list]
