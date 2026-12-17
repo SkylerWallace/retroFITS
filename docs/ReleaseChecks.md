@@ -1,3 +1,20 @@
+# retroFITS 2.0.0 single-DLL release checks
+
+The reissued ZIP matches candidate 2 byte for byte. The standalone DLL and
+the only file in the ZIP have the same SHA-256. The manifest and three
+license resources match their source files.
+
+| File | SHA-256 |
+| --- | --- |
+| D3DCompiler_43.dll | `A04B5AA2412882A82B31287BA178FDD4418E204FC32616FF8AA18C15EF3EC584` |
+| retroFITS.zip | `5896AEB4B8839045516AF71B5E5F692014DFB0E5ADFA9D1CD8607222841531D3` |
+
+All nine import checks passed, along with the cache, roster, save state,
+weapon, preferences, and portrait tests. Steam 1.005 (build 23447986)
+reached the title screen with the reissued reFramework 1.1.0 DLL. The
+framework started retroFITS from `End/Mods/retroFITS` with no external
+manifest. This run did not cover gameplay, Steam 1.004, or Epic.
+
 # retroFITS 1.3.0 release checks
 
 Candidate 1 was built from `fb853e4` with the 1.3.0 version and packaging updates. The final package uses the tested DLL without recompilation. All three ZIP entries matched their source files.

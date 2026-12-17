@@ -8,7 +8,7 @@
 
 ## Install
 
-**With [reFramework](https://github.com/SkylerWallace/reFramework/releases/latest)** — Download [retroFITS.zip](https://github.com/SkylerWallace/retroFITS/releases/download/v2.0.0/retroFITS.zip). Install with Vortex or extract into your FINAL FANTASY VII REBIRTH game folder. The DLL and manifest belong together in `End\Mods\retroFITS`. Leave reFramework's DLL in `End\Binaries\Win64`.
+**With [reFramework](https://github.com/SkylerWallace/reFramework/releases/latest)** — Download [retroFITS.zip](https://github.com/SkylerWallace/retroFITS/releases/download/v2.0.0/retroFITS.zip). Install with Vortex or extract into your FINAL FANTASY VII REBIRTH game folder. The only file is `End\Mods\retroFITS\D3DCompiler_43.dll`. It embeds the manifest and licenses. Use the current reFramework 1.1.0 download or later. If your framework ZIP included a separate notices file, download it again for embedded manifest support. Leave reFramework's DLL in `End\Binaries\Win64`.
 
 **Standalone** — Download only [D3DCompiler_43.dll](https://github.com/SkylerWallace/retroFITS/releases/download/v2.0.0/D3DCompiler_43.dll) and place it beside `ff7rebirth_.exe`. Use one installation method at a time.
 

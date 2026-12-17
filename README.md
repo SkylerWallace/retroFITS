@@ -10,7 +10,7 @@ retroFITS adds outfit and weapon customization to FINAL FANTASY VII REBIRTH. Ope
 
 ## Install
 
-**With [reFramework](https://github.com/SkylerWallace/reFramework/releases/latest)** — Install `retroFITS.zip` with Vortex or extract it into your game folder. Keep the DLL and `reFramework.json` together in `End\Mods\retroFITS`. Open **Options → Mods → retroFITS → Outfit Editor**.
+**With [reFramework](https://github.com/SkylerWallace/reFramework/releases/latest)** — Install `retroFITS.zip` with Vortex or extract it into your game folder. Use the current reFramework 1.1.0 download or later. The ZIP contains only `End\Mods\retroFITS\D3DCompiler_43.dll`, with the manifest and licenses embedded. Open **Options → Mods → retroFITS → Outfit Editor**.
 
 **Standalone** — Download the [individual DLL](https://github.com/SkylerWallace/retroFITS/releases/latest/download/D3DCompiler_43.dll) and place it beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Use only one installation method. Never overwrite reFramework's DLL.
 

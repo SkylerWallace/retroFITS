@@ -1,6 +1,9 @@
 #include <winver.h>
 #include "Version.h"
 
+REFRAMEWORK_MANIFEST RCDATA "reFramework.json"
+REFRAMEWORK_LICENSE RCDATA "src\\third_party\\reFramework\\LICENSE"
+REBIRTH_ADDR_LICENSE RCDATA "src\\third_party\\rebirth_addr\\LICENSE"
 MESH_COMPATIBILITY_LICENSE RCDATA "MeshCompatibility.LICENSE"
 LOVELESS_CLOUD  RCDATA "src\\portraits\\loveless\\Cloud.png"
 LOVELESS_BARRET RCDATA "src\\portraits\\loveless\\Barret.png"

@@ -17,10 +17,12 @@ Close Rebirth and choose one installation. Back up existing loaders and
 retroFITS.ini. The archive contains one DLL that works in either location.
 
 With reFramework on Steam 1.004 or 1.005
-Install reFramework with native End\Mods support. Extract the End
-folder into the game directory. Keep D3DCompiler_43.dll and reFramework.json
-together in End\Mods\retroFITS. Leave the
-reFramework DLL beside the game executable. Launch the game. The Default
+Install the current reFramework 1.1.0 download or later. If your copy
+shipped with a separate ThirdPartyNotices.txt, download reFramework again
+for embedded manifest support. Extract the End folder into the game
+directory. The only file is End\Mods\retroFITS\D3DCompiler_43.dll.
+The DLL includes the manifest and licenses. Keep reFramework's own DLL
+beside the game executable. Launch the game. The Default
 profile starts retroFITS before outfit packs. Configure it in Options >
 Mods > retroFITS. To update, close the game and replace the nested package.
 The next launch uses the update. If you turned off retroFITS, it
