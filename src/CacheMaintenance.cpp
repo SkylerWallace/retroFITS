@@ -50,7 +50,7 @@ struct Handle {
 };
 
 // The path must be one exact archive. Never adopt a folder by prefix, recurse
-// into a subdirectory or delete files named by the contents of a record.
+// into a subdirectory, or delete files named by the contents of a record.
 struct Archive {
     Path slot;
     std::vector<Path> files;
@@ -156,7 +156,7 @@ bool SourcePath(const Path& relative) {
            (relative.extension() == L".utoc" || relative.extension() == L".rfutoc");
 }
 
-// Each checksummed record is bound to its own name, target and NTFS file
+// Each checksummed record is bound to its own name, target, and NTFS file
 // identities. Source paths are only used to check existence, never to delete.
 struct Owner {
     Path source, companion;

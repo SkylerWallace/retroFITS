@@ -28,6 +28,7 @@ struct RelatedCode {
 };
 
 constexpr RelatedCode kRelatedCode105[] = {
+    {Binding::calculateAffinities, "PE8 ?? ?? ?? ?? C5 FA 10 45 1C 8B 45 18 48 8D 4D 20 41 BF 04 00 00 00 89 86 54 01 00 00 C5 FA 11 86 58 01 00 00|@1|?48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56|Tt"},
     {Binding::findNamedTextWidget, "PE8 ?? ?? ?? ?? 4C 8B F0 48 85 C0 74 ?? 48 8B C8 E8 ?? ?? ?? ?? 8A 54 24 21|@1|?48 89 5C 24 18 48 89 74 24 20 57|Tt"},
     {Binding::findNamedPanel, "PE8 ?? ?? ?? ?? 48 85 C0 74 ?? C5 F8 2F B0 1C 01 00 00|@1|?48 89 5C 24 18 48 89 74 24 20 57|Tt"},
     {Binding::lookupMateria, "PE8 ?? ?? ?? ?? 48 8B 5C 24 28 48 85 DB 74 ?? E8 ?? ?? ?? ?? 44 8B 83 44 01 00 00|@1|?48 89 5C 24 10 48 89 6C 24 18|Tt"},

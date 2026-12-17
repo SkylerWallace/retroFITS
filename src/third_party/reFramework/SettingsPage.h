@@ -66,6 +66,19 @@ typedef struct RF_SettingsPageV2 {
     int (*pending)(void);
 } RF_SettingsPageV2;
 
+// Optional V2 extension. Set base.base.size to sizeof(RF_StyledSettingsPage).
+// A host that declines it can still be offered a plain V2 descriptor.
+enum { RF_ROW_LIVE = 1, RF_ROW_DIVIDER_BEFORE = 2, RF_ROW_SWITCH = 4 };
+typedef struct RF_RowStyle {
+    const wchar_t* icon; // optional native: catalog key, valid through emit
+    uint32_t flags;      // RF_ROW_LIVE requires saved == active on a value row
+} RF_RowStyle;
+typedef struct RF_StyledSettingsPage {
+    RF_SettingsPageV2 base;
+    // Called synchronously during emit with a zero-initialized style.
+    void (*style)(const wchar_t* path, const wchar_t* id, RF_RowStyle* out);
+} RF_StyledSettingsPage;
+
 typedef int (*RF_RegisterPage)(const RF_SettingsPage* page);
 int RF_RegisterSettingsPage(const RF_SettingsPage* page);
 

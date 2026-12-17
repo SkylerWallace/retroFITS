@@ -1,4 +1,4 @@
-// Included beside the native FIT definitions. No world, save slot or
+// Included beside the native FIT definitions. No world, save slot, or
 // character model needs to be loaded to browse these pages at the title.
 namespace fitPages {
 using namespace outfit_editor;
@@ -16,7 +16,7 @@ Store& Preferences() {
     static const bool reported=[] {
         if (!store.valid) Log("Outfit Editor preferences unavailable. Keeping the original FIT definitions.\r\n");
         else if (!store.active.empty()) Log(("Outfit Editor loaded " + std::to_string(store.active.size()) +
-            " staged values.\r\n").c_str());
+            " saved values.\r\n").c_str());
         return true;
     }();
     (void)reported;
@@ -107,18 +107,25 @@ int Describe(const wchar_t* route, RF_EmitRow emit, void* context) noexcept {
             if (!link(L"stats",L"Stats",L"Change percentage modifiers for this FIT.") ||
                 !link(L"materia",L"Materia",L"Set fixed Materia without changing inventory or AP.") ||
                 !link(L"passives",L"Combat Passives",L"Choose effects for this FIT in battle.") ||
-                !link(L"progression",L"Rarity & Progression",L"Set rarity, AP costs and Materia for each rank. Earned AP is preserved.")) return 0;
+                !link(L"progression",L"Rarity & Progression",L"Set rarity, AP costs, and Materia for each rank. Earned AP is preserved.")) return 0;
         } else {
             const auto prefix=std::wstring(route)+L"/";
             const bool progression=page.category==L"progression";
             RankPlan plan;
             if (progression && !plan.Read(*page.base,prefs.saved,page.path)) return 0;
             auto fields=progression ? ProgressionControls(*page.base,plan.start,plan.cap) : Controls(*page.base,page.category);
+            const bool materia=page.category==L"materia" || RankPage(page.category);
+            std::array<int,8> links{};
+            if (materia && !LinkStates(*page.base,prefs.saved,page.path,page.category,links)) return 0;
             for (auto& field:fields) {
                 std::vector<const wchar_t*> labels;
                 for (auto& choice:field.choices) labels.push_back(choice.label.c_str());
                 RF_TreeRow row{field.id.c_str(),field.label.c_str(),field.help.c_str(),field.kind,
                     uint32_t(labels.size()),labels.data(),field.initial,field.Index(prefs.saved,prefix),field.Index(prefs.active,prefix)};
+                if (materia && field.kind==RF_NODE_CHECK) {
+                    const auto left=2*(field.id.back()-L'1');
+                    row.saved=row.active=links[left]!=0 && links[left]==links[left+1];
+                }
                 if (std::any_of(field.choices.begin(),field.choices.end(),[](const auto& c){return c.icon != nullptr;})) {
                     std::vector<const wchar_t*> icons;
                     for (const auto& choice:field.choices) icons.push_back(choice.icon);
@@ -138,11 +145,36 @@ int Describe(const wchar_t* route, RF_EmitRow emit, void* context) noexcept {
     } catch (...) { return 0; }
 }
 
+// Native previews and gameplay callbacks borrow pointers into Effects. Keep
+// published versions stable and invalidate only the edited catalog entry.
+struct FitCache {
+    std::mutex mutex;
+    std::map<const Effects*,const Effects*> resolved;
+    std::deque<Effects> snapshots;
+    std::array<std::atomic<std::uint64_t>,kPlayerCount> revisions{};
+};
+
+FitCache& Cache() {
+    static FitCache cache;
+    return cache;
+}
+
 int Edit(const wchar_t* route,const wchar_t* id,int index) noexcept {
     try {
         if (!route) return 0;
         Page page(route);
-        return page.base && Change(Preferences(),*page.base,page.path,page.category,id,index);
+        if (!page.base) return 0;
+        auto& prefs=Preferences();
+        auto& cache=Cache();
+        const std::lock_guard lock(cache.mutex);
+        const auto before=prefs.revision;
+        if (!Change(prefs,*page.base,page.path,page.category,id,index)) return 0;
+        if (prefs.revision!=before) {
+            cache.resolved.erase(page.base);
+            ++cache.revisions[page.player];
+            Log("Outfit Editor applied a live change.\r\n");
+        }
+        return 1;
     } catch (...) { return 0; }
 }
 
@@ -161,25 +193,28 @@ bool Register(const RF_DualHost* host) {
         page.base.version=RF_SETTINGS_PAGE_V2;
         return page;
     }();
-    enabled=host->registerPage(&descriptor.base)!=0;
+    static const RF_StyledSettingsPage styled=[] {
+        RF_StyledSettingsPage page{descriptor,Style};
+        page.base.base.size=sizeof(page);
+        return page;
+    }();
+    enabled=host->registerPage(&styled.base.base) || host->registerPage(&descriptor.base);
     return enabled || host->registerPage(&fitsSettings::page);
 }
 
-// Cache by the immutable catalog entry. Only the startup snapshot is used
-// in gameplay. Later edits are staged until a fresh process.
 const Effects* Resolve(const Effects* base, int player, std::string_view id) {
     const auto& prefs=Preferences();
-    if (!prefs.valid || prefs.active.empty() || player<0 || player>=kPlayerCount) return base;
-    static std::mutex mutex;
-    const std::lock_guard lock(mutex);
-    static std::map<const Effects*,Effects> resolved;
-    auto found=resolved.find(base);
-    if (found!=resolved.end()) return &found->second;
+    if (!prefs.valid || player<0 || player>=kPlayerCount) return base;
+    auto& cache=Cache();
+    const std::lock_guard lock(cache.mutex);
+    if (prefs.active.empty()) return base;
+    auto found=cache.resolved.find(base);
+    if (found!=cache.resolved.end()) return found->second;
     const auto path=std::wstring(player_roster::characters[player].profile)+L"/"+std::wstring(id.begin(),id.end());
-    auto fit=*base;
     const auto first=prefs.active.lower_bound(path+L"/");
     if (first==prefs.active.end() || first->first.compare(0,path.size()+1,path+L"/")!=0)
-        return &resolved.emplace(base,std::move(fit)).first->second;
+        return cache.resolved.emplace(base,base).first->second;
+    auto fit=*base;
     try {
         if (!Apply(fit,prefs.active,path)) throw std::invalid_argument("incompatible FIT");
         const auto linked=std::count_if(fit.materia.begin(),fit.materia.end(),
@@ -191,8 +226,9 @@ const Effects* Resolve(const Effects* base, int player, std::string_view id) {
             " effects=" + std::to_string(fit.passives.effects.size()) + "\r\n").c_str());
     } catch (...) {
         Log("Ignoring incompatible Outfit Editor overrides.\r\n");
-        fit=*base;
+        return cache.resolved.emplace(base,base).first->second;
     }
-    return &resolved.emplace(base,std::move(fit)).first->second;
+    cache.snapshots.push_back(std::move(fit));
+    return cache.resolved.emplace(base,&cache.snapshots.back()).first->second;
 }
 }

@@ -17,14 +17,18 @@ settings API. Older hosts retain the original preferences page.
 
 - **Stats** has 12 percentage sliders from -90% to +100%. An authored
   value outside this range remains available as the default.
-- **Materia** has eight searchable slots and four links. Choose a non-summon
-  Materia and level, Empty to remove it, or the default to follow the
-  authored rank. Each rank must have unique Materia. For example, put
-  Magnify in slot 1 and Fire in slot 2, then set Link 1 to **Slots 1 + 2**.
-  Pick **Unlinked** to remove a preset pair. Explicit pairs take precedence
-  over inherited pairs. Two explicit pairs cannot use the same slot.
+- **Materia** groups eight searchable slots into four pairs. **Linked** affects
+  only the two slots above it. For example, put Magnify in slot 1, put Fire
+  in slot 2, and turn on **Linked**. Reset the switch to inherit the FIT's
+  pairing again. A rank-specific switch overrides the general setting.
+  Choose a non-summon Materia and level, **Empty** to remove it, or the
+  default to follow the authored rank. Each rank must have unique Materia.
   Empty slots keep their numbers. A pair activates only at ranks where
   both partners are present. Native Materia compatibility still applies.
+  Pair **Elemental (Weapon)** with Fire to add fire damage to attacks,
+  or **Elemental (Armor)** with Fire to reduce, nullify, or absorb fire
+  damage at levels 1, 2, and 3 respectively. Turn on **Linked** in either case.
+  An Elemental pair on real equipment takes priority on that side only.
 - **Combat Passives** includes opening statuses and the documented
   [accessory effects](PlayerPassiveCatalog.md#outfit-editor-coverage).
 - **Rarity & Progression** sets the starting rank from Common (1) to
@@ -35,7 +39,7 @@ settings API. Older hosts retain the original preferences page.
   Each AP setting is the **additional** cost from the previous rank.
   A Rare FIT with costs of 25 and 50 reaches rank 4 at 25 AP and rank 5
   at 75 AP. Searchable cost presets range from 1 to 50,000 AP. Added
-  steps use 500, 1,000, 2,000 and 4,000 AP by step unless overridden.
+  steps use 500, 1,000, 2,000, and 4,000 AP by step unless overridden.
   Earned AP is preserved and evaluated against the new thresholds.
 - **Rank N Materia** inside Rarity & Progression overrides the general
   Materia and links for that rank only. Higher ranks resume their own
@@ -43,8 +47,12 @@ settings API. Older hosts retain the original preferences page.
   their settings until reset. Inventory and the family's shared AP are
   unchanged.
 
-Changes take effect after a game restart and apply across saves and
-reFramework loadouts. Only the equipped FIT supplies effects. Appearance
+Stats, Materia, links, and combat passives apply without restarting, including
+resets and rank-specific Materia. Battle-start statuses trigger in the next
+battle. Restart for rarity, maximum rank, and AP costs. Until then the current
+rank plan determines which Materia are active.
+
+Changes apply across saves and reFramework loadouts. Only the equipped FIT supplies effects. Appearance
 overrides remain cosmetic. Infantry helmet variants share a definition.
 Imported FITs use stable outfit keys under the character.
 
@@ -59,7 +67,7 @@ files and save slots untouched.
 
 Modded outfits appear in **FITS → Outfit Appearance** and ordinary changing rooms by default. Set `"equippable": true` beside `match` or `registration` to include the outfit in the FITS equipment list and enable **Equip FIT** in changing rooms. Set the flag on each variant you want available as equipment. The appearance menu keeps all unlocked, visible variants. Vanilla outfits are unchanged.
 
-An omitted flag inherits the previous layer, or defaults to false. An external profile can set `false` to disable the author's opt-in. Portraits, stats and acquisition rules alone leave a mod cosmetic. Existing unlocks still apply. When a previously equipped mod becomes cosmetic, its appearance is retained if available and there is no separate override. The current equipment supplies all gameplay effects.
+An omitted flag inherits the previous layer, or defaults to false. An external profile can set `false` to disable the author's opt-in. Portraits, stats, and acquisition rules alone leave a mod cosmetic. Existing unlocks still apply. When a previously equipped mod becomes cosmetic, its appearance is retained if available and there is no separate override. The current equipment supplies all gameplay effects.
 
 ## Choose how to register the outfit
 
@@ -103,7 +111,7 @@ A dual-support profile can add FITS effects to Tifa's existing `Example Jacket` 
       "rarity": 3,
       "stats": { "magic": { "percent": 10 }, "defense": { "percent": -5 } },
       "materia": [
-        { "id": "M_SUP_002", "level": 2, "link": 1 },
+        { "id": "M_SUP_002", "level": 2, "link": 1, "slot": "armor" },
         { "id": "M_MAG_004", "level": 2, "link": 1 }
       ]
     }
@@ -451,8 +459,8 @@ Highlight any FIT to open the detail panel. Vanilla outfits use their
 changing-room portraits. FITS Info lists the signed modifiers and fixed
 materia. The Attributes panel shows projected values in the game's comparison
 colors. The filled stars in FITS Info indicate each fixed materia's level. If the panel is unavailable,
-a confirmation dialog presents the same details. These values are a preview
-until gameplay application is available. The metadata layer makes no
+a confirmation dialog presents the same details. Equip the FIT and enable
+modifiers to apply its effects. The metadata layer makes no
 changes to vanilla inventory, materia slots, or saved games. Existing pack files and their compatibility
 caches remain independent from the metadata.
 
@@ -466,6 +474,12 @@ through 4. Omit `link` for an unlinked slot. A player replacing the materia
 array can define new pairs. Link assignments are visible in FITS Info and
 part of the outfit preview. Alternate vanilla FITS have built-in presets,
 including Barret's linked rank 2 pair.
+
+Only Elemental (`M_SUP_002`) accepts `slot`. Set it to `"weapon"` (the
+default) or `"armor"` on the support Materia. The partner can be Fire,
+Ice, Lightning, Wind, Fire and Ice, or Lightning and Wind. Either order
+works. The same rules apply in a rank's `materia` array. The FIT uses a
+temporary pair during stat calculation and leaves equipped sockets alone.
 
 The equipment menu shows an **Enable Modifiers** or **Disable Modifiers**
 prompt while FITS is focused. The setting applies to all outfits for the
@@ -581,7 +595,7 @@ Add a `modular` object to an outfit entry to choose which slots appear or give t
 
 The `modular.id` and option IDs identify saved selections in `retroFITS.ini`. Reuse these IDs across variants when they share the same choices. Keep material IDs stable when adding or reordering colors. A profile can use `"modular": null` to disable customization. The settings affect appearance and leave FIT ownership and equipment effects to the outfit's existing profile.
 
-Both **FITS** and **Outfit Appearance** use the same families, variants and modular settings. Confirm a Shown/Hidden row to toggle the part in place. Confirm a palette to open its choices, move through the list to preview, and use Back to restore the committed value. These settings apply to the visible model. An appearance override leaves the equipped FIT's progression, Materia and modifiers intact. **Match Equipped Outfit** clears the override for that character.
+Both **FITS** and **Outfit Appearance** use the same families, variants, and modular settings. Confirm a Shown/Hidden row to toggle the part in place. Confirm a palette to open its choices, move through the list to preview, and use Back to restore the committed value. These settings apply to the visible model. An appearance override leaves the equipped FIT's progression, Materia, and modifiers intact. **Match Equipped Outfit** clears the override for that character.
 
 retroFITS applies appearance settings to the gameplay model as its field outfit finishes loading. The optional `competingController` property identifies a Blueprint actor from the same outfit mount whose tick would otherwise reapply the original pack's appearance. Omit it for packs without their own wardrobe controller.
 

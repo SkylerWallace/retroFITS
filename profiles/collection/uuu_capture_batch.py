@@ -186,7 +186,7 @@ def main():
                         help='Calibrate using the center of the visible Load pose button in game client pixels')
     args=parser.parse_args()
     if args.settle < 0 or args.min_bones < 0 or (args.limit is not None and args.limit<1):
-        parser.error('Invalid timing, bone count or limit')
+        parser.error('Invalid timing, bone count, or limit')
     cfg=json.loads(args.config.read_text(encoding='utf-8-sig'))
     if args.editor_origin is not None:
         x, y = args.editor_origin
@@ -209,7 +209,7 @@ def main():
     if args.plan:return
     label=args.outfit or input('Outfit name: ').strip()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}',label):
-        raise ValueError('Use an outfit label containing only letters, numbers, underscores or hyphens')
+        raise ValueError('Use an outfit label containing only letters, numbers, underscores, or hyphens')
     run=datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     output=args.output/label/run;output.mkdir(parents=True)
     report=[]

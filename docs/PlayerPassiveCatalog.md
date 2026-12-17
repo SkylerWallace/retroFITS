@@ -26,8 +26,8 @@ Each checkbox requests the whole effect set for its accessory. Ordinary
 base stats are configured separately under Stats.
 
 Run `tests/Preferences.cmd` to check catalog coverage, unique source
-assignments, schema IDs and editor persistence. Registration alone cannot
-verify individual triggers, stacking, resistances or earring abilities.
+assignments, schema IDs, and editor persistence. Registration alone cannot
+verify individual triggers, stacking, resistances, or earring abilities.
 Use the following in-game checks before claiming combat parity.
 
 ## Candidates for FIT testing

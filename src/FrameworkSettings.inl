@@ -65,7 +65,7 @@ constexpr RF_PageField fields[] = {
     {L"forcePortraits", L"Force In-Game Portraits", L"Use in-game screenshots instead of Dresscode portraits.",
      RF_PAGE_TOGGLE | RF_PAGE_RESTART, toggle, 2, 0},
     {L"unlockModdedOutfits", L"Unlock All Modded Outfits",
-     L"Appearance Only unlocks looks. Appearance & Stats also bypasses chest, shop and quest requirements for equipment.",
+     L"Appearance Only unlocks looks. Appearance & Stats also bypasses chest, shop, and quest requirements for equipment.",
      RF_PAGE_DROPDOWN | RF_PAGE_CONFIRM_NONDEFAULT, unlockModes, 3, 0},
     {L"clear", L"Clear In-Game Screenshot Cache",
      L"Rebuild generated portraits. Old files are removed on restart. Included artwork is kept.",

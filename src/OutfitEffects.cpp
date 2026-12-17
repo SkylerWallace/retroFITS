@@ -199,9 +199,11 @@ std::vector<Materia> ReadMateria(const JsonArray& values) {
     std::array<int, 5> links{};
     for (const auto& value : values) {
         const auto item = value.GetObject();
-        CheckKeys(item, L"id", L"level", L"link");
+        CheckKeys(item, L"id", L"level", L"link", L"slot");
         auto id = Text(item, L"id", 48);
         Require(!id.empty() && id.find_first_of(L"\r\n\t") == std::wstring::npos, "invalid materia id");
+        // Older sidecars use the display name. Normalize before checking pairs and duplicates.
+        if (_wcsicmp(id.c_str(), L"Fire") == 0) id = L"M_MAG_004";
         const int level = Integer(item.GetNamedNumber(L"level"), 1, 5);
         Require(std::none_of(materia.begin(), materia.end(),
             [&](const auto& materia) { return materia.id == id; }), "duplicate materia id");
@@ -209,7 +211,14 @@ std::vector<Materia> ReadMateria(const JsonArray& values) {
         if (link) {
             ++links[link];
         }
-        materia.push_back({std::move(id), level, link});
+        bool armor = false;
+        if (item.HasKey(L"slot")) {
+            const auto slot = Text(item, L"slot", 6);
+            Require(id == elementalId && (slot == L"weapon" || slot == L"armor"),
+                    "slot must be weapon or armor on Elemental Materia");
+            armor = slot == L"armor";
+        }
+        materia.push_back({std::move(id), level, link, armor});
     }
     Require(std::all_of(links.begin(), links.end(), [](int count) { return count == 0 || count == 2; }),
             "each fixed materia link must contain exactly two entries");
@@ -468,7 +477,7 @@ JsonObject ReadProfile(const fs::path& path) {
     CheckKeys(file, L"$schema", L"schemaVersion", L"outfits", L"weapons", L"weaponSkins");
     Require(file.GetNamedNumber(L"schemaVersion") == 1, "schemaVersion must be 1");
     Require(file.HasKey(L"outfits") || file.HasKey(L"weapons") || file.HasKey(L"weaponSkins"),
-            "expected outfits, weapons or weaponSkins");
+            "expected outfits, weapons, or weaponSkins");
     Require(!file.HasKey(L"weapons") || !file.HasKey(L"weaponSkins"), "choose one weapon array per sidecar");
     return file;
 }

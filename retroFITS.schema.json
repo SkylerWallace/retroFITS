@@ -540,13 +540,19 @@
             "minimum": 1,
             "maximum": 5
           },
+          "slot": {
+            "enum": ["weapon", "armor"],
+            "description": "Choose the effect of linked Elemental Materia. Defaults to weapon."
+          },
           "link": {
             "type": "integer",
             "minimum": 1,
             "maximum": 4,
             "description": "Give exactly two entries the same link number to make a pair."
           }
-        }
+        },
+        "if": { "required": ["slot"] },
+        "then": { "properties": { "id": { "const": "M_SUP_002" } } }
       }
     },
 

@@ -12,7 +12,7 @@ Use these IDs in the [weapon sidecar](WeaponProfiles.md). Each of the seven perm
 
 ## Weapons and abilities
 
-An ability is a battle command. Its proficiency bonus rewards a particular action. [Abilities.csv](weapon-catalog/Abilities.csv) lists all 49 commands, bonus conditions and learning counters. Copy the entire ability ID, including suffixes such as `_ATB_1` or `_0`.
+An ability is a battle command. Its proficiency bonus rewards a particular action. [Abilities.csv](weapon-catalog/Abilities.csv) lists all 49 commands, bonus conditions, and learning counters. Copy the entire ability ID, including suffixes such as `_ATB_1` or `_0`.
 
 The last two columns show the weapon's own ATK and MATK at levels 1 and 9. They exclude equipped skills and character stats. Level 1 is a data baseline. Some weapons first become available much later.
 
@@ -203,10 +203,10 @@ Each stock weapon starts with two skills and gains one per level. Slots determin
 
 ## Data and scope
 
-The IDs and English names come from the Steam 1.005 game tables `Item`, `Equipment`, `BattleAbility`, `WeaponUpgrade`, `SkillEffectTextInfo` and the US text resources. These catalogs cover the seven permanent party members. The lists exclude equipment for guests and transformations.
+The IDs and English names come from the Steam 1.005 game tables `Item`, `Equipment`, `BattleAbility`, `WeaponUpgrade`, `SkillEffectTextInfo`, and the US text resources. These catalogs cover the seven permanent party members. The lists exclude equipment for guests and transformations.
 
 - Each skill ID refers to a selectable upgrade node. The parent core supplies the unlock level. The [raw upgrade table](PlayerWeaponUpgradeEffects.csv) also includes automatic upgrades, which are excluded from the skill list.
-- The skill CSV includes the internal effect type, raw parameter and optional name references for comparison. The raw parameter can represent a flat amount, a percentage, a duration or an internal value. A blank cell means the row has no entry in that field. Use the effect summary for the player-facing meaning.
-- ATK, MATK and materia layouts are calculated from base equipment and cumulative automatic upgrade rows. The skill slot counts come from each weapon's slot limits. These are stock data values, independent of the player's current save.
+- The skill CSV includes the internal effect type, raw parameter, and optional name references for comparison. The raw parameter can represent a flat amount, a percentage, a duration, or an internal value. A blank cell means the row has no entry in that field. Use the effect summary for the player-facing meaning.
+- ATK, MATK, and materia layouts are calculated from base equipment and cumulative automatic upgrade rows. The skill slot counts come from each weapon's slot limits. These are stock data values, independent of the player's current save.
 
 The Final Fantasy Wiki explains [how weapon skills work](https://finalfantasy.fandom.com/wiki/Final_Fantasy_VII_Rebirth_weapon_skills) and provides a [Buster Sword upgrade table](https://finalfantasy.fandom.com/wiki/Buster_Sword_%28VII_Rebirth%29) for comparison. Some guides abbreviate the English names. For instance, the level 2 Buster Sword skill appears here under its game text label, **Powerful Punisher**.

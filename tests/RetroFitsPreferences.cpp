@@ -78,5 +78,5 @@ int wmain(int argc, wchar_t** argv) {
     wchar_t help[256]{};
     assert(page.fields[6].action(1,L"folder",help,256)==1 && *help);
     assert(page.fields[7].action(1,nullptr,nullptr,0)==0);
-    puts("Paired retroFITS INI persistence, stale edit, read-only and reset passed");
+    puts("Paired retroFITS INI persistence, stale edit, read-only, and reset passed");
 }

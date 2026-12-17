@@ -1,5 +1,6 @@
 // Instruction signatures for the Rebirth 1.005 layout.
 // Branch displacements and RIP-relative operands are masked.
+{Binding::calculateAffinitiesSite, "E8 ?? ?? ?? ?? C5 FA 10 45 1C 8B 45 18 48 8D 4D 20 41 BF 04 00 00 00 89 86 54 01 00 00 C5 FA 11 86 58 01 00 00"},
 {Binding::growNativeArray, "48 89 5C 24 08 48 89 74 24 10 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 63 79 08 48 8B D9 33 F6 8D 48 E4 48 8B D7 39 73 0C 0F 85 ?? ?? ?? ?? 48 3B D1 48 0F 47 CA 4C 8B 0D ?? ?? ?? ?? 48 C1 E1 03"},
 {Binding::growSpellList, "48 89 5C 24 08 48 89 74 24 10 57 B8 20 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 33 F6 48 63 DA 48 8B F9 85 D2 74 ?? 48 8B 0D ?? ?? ?? ?? 4C 8B CB 49 C1 E1 03 48 85 C9 74 ?? 48 8B 01 4C 8B 50 38 48 8D 05 ?? ?? ?? ?? 4C 3B D0 0F 85 ?? ?? ?? ?? 49 81 F9 00 00 02 00 77 ?? 49 8D 41 0F 48 C1 E8 04 48 8D 15 ?? ?? ?? ?? 8D 4E 49 0F B6 84 10 60 07 10 09 2B C8 44 0F B7 8C 4A A0 84 F3 08 49 C1 E1 04 49 C1 E9 03 B8 FF FF FF 7F 41 3B D9 44 0F 4F C8 41 8B D9 3B 5F 0C 74 ?? 89 5F 0C 48 8B 0F 48 85 C9 75 ??"},
 {Binding::destroyString, "B8 28 00 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 09 48 85 C9 75 ?? 48 83 C4 28 C3 48 83 C4 28 E9 ?? ?? ?? ?? CC B8 28 00 00 00"},

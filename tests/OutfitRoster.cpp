@@ -462,6 +462,15 @@ int main() {
     const auto caitAsset = outfits[2].AppearanceAsset();
     assert(outfits[2].player == player_roster::caitSith);
     std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
+        {"match":{"character":"caitSith","name":"Fit"},
+         "materia":[{"id":"M_SUP_002","slot":"armor","level":1,"link":1},{"id":"Fire","level":2,"link":1}],
+         "progression":[{"totalAp":100,"materia":[{"id":"M_SUP_002","slot":"weapon","level":2}]}]}
+    ]})";
+    const auto elemental = outfit_effects::Load({}, file, outfits, log);
+    assert(elemental[2].materia.size()==2 && elemental[2].materia[0].armorVariant);
+    assert(elemental[2].materia[1].id==L"M_MAG_004");
+    assert(elemental[2].progression.size()==1 && !elemental[2].progression[0].materia->front().armorVariant);
+    std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
         {"match":{"character":"caitSith","name":"Fit"},"moogleMesh":"/Test/Mog.Mog"}
     ]})";
     outfit_effects::Load({}, file, outfits, log);

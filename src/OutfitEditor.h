@@ -1,6 +1,7 @@
 #pragma once
 #include "OutfitEffects.h"
 #include "MateriaCatalog.h"
+#include "PlayerRoster.h"
 #include "third_party/reFramework/SettingsPage.h"
 #include <fstream>
 #include <map>
@@ -12,7 +13,7 @@ using Values = std::map<std::wstring, std::wstring>;
 namespace fs = std::filesystem;
 
 // Only stable ASCII identifiers and signed integer values are persisted.
-// Never edit an installed sidecar, a deployment receipt or a save slot.
+// Never edit an installed sidecar, a deployment receipt, or a save slot.
 inline std::wstring Wide(const std::string& s) { return {s.begin(), s.end()}; }
 inline bool Read(const fs::path& file, Values& result) {
     if (!fs::exists(file)) return true;
@@ -34,6 +35,7 @@ struct Store {
     fs::path file;
     Values active, saved;
     bool valid{}, pending{};
+    std::uint64_t revision{};
     explicit Store(const fs::path& path) : file(path) {
         try {
             if (file.empty() || !Read(file, saved)) return;
@@ -41,7 +43,7 @@ struct Store {
             valid = true;
         } catch (...) {}
     }
-    bool Save(const Values& next) {
+    bool Save(Values next, Values live) {
         Values disk;
         if (!valid || !Read(file, disk) || disk != saved) return false;
         if (next == saved) return true;
@@ -65,7 +67,11 @@ struct Store {
             DeleteFileW(temp.c_str());
             return false;
         }
-        saved = next;
+        saved.swap(next);
+        if (active != live) {
+            active.swap(live);
+            ++revision;
+        }
         pending = active != saved;
         return true;
     }
@@ -106,6 +112,48 @@ inline bool RankPage(std::wstring_view category) {
     constexpr std::wstring_view prefix = L"progression/rank";
     return category.size() == prefix.size()+1 && category.substr(0,prefix.size()) == prefix &&
            category.back() >= L'1' && category.back() <= L'5';
+}
+
+inline void Style(const wchar_t* route, const wchar_t* id, RF_RowStyle* out) noexcept {
+    static constexpr const wchar_t* portraits[] = {
+        L"native:U_Icon_Chara_00", L"native:U_Icon_Chara_01", L"native:U_Icon_Chara_02",
+        L"native:U_Icon_Chara_03", L"native:U_Icon_Chara_04", L"native:U_Icon_Chara_05",
+        L"native:U_Icon_Chara_06", L"native:U_Icon_Chara_07", L"native:U_Icon_Chara_08"
+    };
+    static_assert(std::size(portraits)==player_roster::outfitCount);
+    static constexpr const wchar_t* icons[] = {
+        L"native:U_Icon_PhysicalAttack", L"native:U_Icon_MagicalAttack",
+        L"native:U_Icon_PhysicalDefense", L"native:U_Icon_MagicalDefense",
+        L"native:U_Icon_Strength", L"native:U_Icon_MagicalPower",
+        L"native:U_Icon_Vitality", L"native:U_Icon_Mind",
+        L"native:U_Icon_Luck", L"native:U_Icon_Quick",
+        L"native:U_Icon_CoreSkill_HPUp", L"native:U_Icon_CoreSkill_MPUp"
+    };
+    static_assert(std::size(icons)==std::size(stats));
+    const std::wstring_view path(route), key(id);
+    if (path.empty()) {
+        for (size_t i=0; i<std::size(portraits); ++i)
+            if (key==player_roster::characters[i].profile) out->icon=portraits[i];
+        return;
+    }
+    auto first=path.find(L'/');
+    if (first==path.npos) return;
+    auto second=path.find(L'/',first+1);
+    if (second==path.npos) return;
+    const auto category=path.substr(second+1);
+    if (category==L"stats") {
+        out->flags=RF_ROW_LIVE;
+        for (size_t i=0;i<std::size(stats);++i) {
+            std::string_view name(stats[i].key);
+            if (std::equal(name.begin(),name.end(),key.begin(),key.end())) out->icon=icons[i];
+        }
+    } else if (category==L"passives") {
+        out->flags=RF_ROW_LIVE;
+    } else if (category==L"materia" || RankPage(category)) {
+        out->flags=RF_ROW_LIVE;
+        if (key==L"3" || key==L"5" || key==L"7") out->flags|=RF_ROW_DIVIDER_BEFORE;
+        if (key.substr(0,4)==L"link") out->flags|=RF_ROW_SWITCH;
+    }
 }
 
 inline int StartingRank(const Effects& fit) {
@@ -184,59 +232,61 @@ inline std::vector<Control> Controls(const Effects& base, const std::wstring& ca
         std::vector<Option> options{{L"inherit", inherit}, {L"none", L"Empty"}};
         for (const auto& m : materia_catalog::entries) {
             if (m.type == 4) continue; // Summon sockets are separate.
-            for (int level = 1; level <= m.maxLevel; ++level)
-                options.push_back({m.id + std::wstring(L".") + std::to_wstring(level),
-                    m.searchName + std::wstring(L" Lv. ") + std::to_wstring(level), MateriaIcon(m.type)});
+            for (int level = 1; level <= m.maxLevel; ++level) {
+                const auto value = m.id + std::wstring(L".") + std::to_wstring(level);
+                const auto suffix = L" Lv. " + std::to_wstring(level);
+                if (m.id == elementalId) {
+                    options.push_back({value, L"Elemental (Weapon)" + suffix, MateriaIcon(m.type)});
+                    options.push_back({value + L".armor", L"Elemental (Armor)" + suffix, MateriaIcon(m.type)});
+                } else {
+                    options.push_back({value, m.searchName + suffix, MateriaIcon(m.type)});
+                }
+            }
         }
-        for (int i = 0; i < 8; ++i) {
+        auto addSlot = [&](int i) {
             auto slot = std::to_wstring(i + 1);
-            result.push_back({slot, L"Slot " + slot,
+            result.push_back({slot, L"Materia " + slot,
                 specific ? L"Override this slot only at this rank. Each Materia can appear only once." :
                            L"Override this slot at every rank. Each Materia can appear only once.",
                 RF_NODE_SEARCH, options});
-            if (specific || size_t(i) >= base.materia.size()) continue;
+            if (specific || size_t(i) >= base.materia.size()) return;
             const auto& original = base.materia[i];
             for (const auto& m : materia_catalog::entries) {
                 if (m.id != original.id) continue;
                 result.back().choices[0].icon = MateriaIcon(m.type);
-                result.back().choices[0].label = L"Default (" + std::wstring(m.searchName) +
+                const auto side = original.id != elementalId ? L"" : original.armorVariant ? L" Armor" : L" Weapon";
+                result.back().choices[0].label = L"Default (" + std::wstring(m.searchName) + side +
                         L" Lv. " + std::to_wstring(original.level) + L")";
             }
-        }
+        };
         // A single selection sets both ends. There is never a half-saved pair.
         for (int link = 1; link <= 4; ++link) {
-            auto number = std::to_wstring(link);
-            std::wstring inherited;
-            for (size_t i = 0; i < base.materia.size(); ++i) {
-                if (base.materia[i].link != link) continue;
-                if (!inherited.empty()) inherited += L" + ";
-                inherited += std::to_wstring(i + 1);
-            }
-            Control row{L"link" + number, L"Link " + number,
-                L"Select two slots. Each slot can be in one pair. The link works at ranks where both slots are filled.",
-                RF_NODE_SEARCH, {{L"inherit", specific || inherited.empty() ? inherit : L"Default (" + inherited + L")"},
-                                 {L"none", L"Unlinked"}}};
-            for (int left = 1; left < 8; ++left) {
-                for (int right = left + 1; right <= 8; ++right) {
-                    auto a = std::to_wstring(left), b = std::to_wstring(right);
-                    row.choices.push_back({a + L"-" + b, L"Slots " + a + L" + " + b});
-                }
-            }
-            result.push_back(std::move(row));
+            addSlot(2*link-2);
+            addSlot(2*link-1);
+            const size_t right=2*link-1;
+            const bool linked=right<base.materia.size() && base.materia[right].link &&
+                base.materia[right].link==base.materia[right-1].link;
+            result.push_back(Check(L"link"+std::to_wstring(link),L"Linked",
+                L"Link the two Materia above. Both slots must contain compatible Materia for the effect to work.",linked));
         }
     }
     return result;
 }
 
-// Address the original eight slots before empty entries are compacted. Explicit
-// pairs take priority over rank defaults. Two explicit pairs cannot share a slot.
+// Address the original eight slots before empty entries are compacted.
+// Preserve earlier explicit slot pairs until a switch changes their endpoints.
 inline bool ConfigureLinks(std::array<int, 8>& links, const Values& values, const std::wstring& prefix) {
     std::array<int, 8> selected{};
+    std::array<int, 4> switches{};
     for (int link = 1; link <= 4; ++link) {
         auto it = values.find(prefix + L"link" + std::to_wstring(link));
         if (it == values.end()) continue;
-        std::replace(links.begin(), links.end(), link, 0);
         const auto& pair = it->second;
+        if (pair==L"0" || pair==L"1") {
+            switches[link-1]=pair==L"1" ? 1 : -1;
+            continue;
+        }
+        std::replace(links.begin(), links.end(), link, 0);
         if (pair == L"none") continue;
         if (pair.size() != 3 || pair[1] != L'-' || pair[0] < L'1' || pair[2] > L'8' || pair[0] >= pair[2])
             return false;
@@ -246,6 +296,20 @@ inline bool ConfigureLinks(std::array<int, 8>& links, const Values& values, cons
     }
     for (size_t i = 0; i < links.size(); ++i)
         if (selected[i]) links[i] = selected[i];
+    for (size_t pair=0;pair<switches.size();++pair) {
+        if (!switches[pair]) continue;
+        const auto left=pair*2, right=left+1;
+        links[left]=links[right]=0;
+        if (switches[pair]<0) continue;
+        // Authors can use an arbitrary link ID for an unrelated pair.
+        int id=int(pair)+1;
+        if (std::find(links.begin(),links.end(),id)!=links.end()) {
+            for (id=1;id<=4;++id)
+                if (std::count(links.begin(),links.end(),id)<2) break;
+            std::replace(links.begin(),links.end(),id,0);
+        }
+        links[left]=links[right]=id;
+    }
     return true;
 }
 
@@ -267,12 +331,17 @@ inline bool ApplySlots(std::vector<Materia>& slots, const Values& values, const 
             auto split = found->second.find(L'.');
             if (split == std::wstring::npos) return false;
             const auto id = found->second.substr(0, split);
-            const auto level = found->second.substr(split + 1);
+            auto level = found->second.substr(split + 1);
+            const auto suffix = level.find(L'.');
+            const bool armor = suffix != std::wstring::npos;
+            if (armor) {
+                if (id != elementalId || level.substr(suffix) != L".armor") return false;
+                level.resize(suffix);
+            }
             bool valid = false;
             for (const auto& m : materia_catalog::entries) {
                 if (m.id != id || m.type == 4 || level.size() != 1 || level[0] < L'1' || level[0] > L'0' + m.maxLevel) continue;
-                next.push_back({id, level[0] - L'0', links[i],
-                                i < slots.size() && slots[i].armorVariant});
+                next.push_back({id, level[0] - L'0', links[i], armor});
                 valid = true;
                 break;
             }
@@ -309,6 +378,33 @@ struct RankPlan {
         return true;
     }
 };
+
+// Resolve the displayed switch against the same authored rank and overrides
+// used in gameplay. Preserve the switch position even with one empty slot.
+inline bool LinkStates(const Effects& base,const Values& values,const std::wstring& path,
+                       const std::wstring& category,std::array<int,8>& links) {
+    const auto* slots=&base.materia;
+    const bool specific=RankPage(category);
+    if (specific) {
+        RankPlan plan;
+        if (!plan.Read(base,values,path)) return false;
+        const int steps=category.back()-L'0'-plan.start;
+        for (int step=0;step<steps && size_t(step)<base.progression.size();++step)
+            if (base.progression[step].materia) slots=&*base.progression[step].materia;
+    }
+    if (slots->size()>links.size()) return false;
+    links.fill(0);
+    for (size_t i=0;i<slots->size();++i) links[i]=(*slots)[i].link;
+    Values overrides;
+    for (int pair=1;pair<=4;++pair) {
+        const auto key=L"link"+std::to_wstring(pair);
+        auto entry=values.end();
+        if (specific) entry=values.find(path+L"/"+category+L"/"+key);
+        if (entry==values.end()) entry=values.find(path+L"/materia/"+key);
+        if (entry!=values.end()) overrides.emplace(key,entry->second);
+    }
+    return ConfigureLinks(links,overrides,L"");
+}
 
 inline bool ApplyProgression(Effects& fit, const Values& values, const std::wstring& path) {
     const auto prefix = path + L"/progression/";
@@ -405,10 +501,30 @@ inline bool Change(Store& store, const Effects& base, const std::wstring& path,
         auto rows = category == L"progression" ? ProgressionControls(base,plan.start,plan.cap) : Controls(base,category);
         auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& r){return r.id == id;});
         if (row == rows.end() || index < -1 || index >= int(row->choices.size())) return false;
-        if (index == -1 || index == int(row->initial)) next.erase(prefix + id);
+        const bool linkSwitch=(category==L"materia" || RankPage(category)) && row->kind==RF_NODE_CHECK;
+        if (index == -1 || (!linkSwitch && index == int(row->initial))) next.erase(prefix + id);
         else next[prefix + id] = row->choices[index].value;
     }
     auto check = base;
-    return Apply(check, next, path) && store.Save(next);
+    if (!Apply(check,next,path)) return false;
+
+    // Keep the current rank plan until restart. Per-rank Materia are live
+    // even when the user is also staging an AP or rarity change.
+    auto live=store.active;
+    for (const auto& section : {L"/stats/", L"/passives/", L"/materia/", L"/progression/rank"}) {
+        const auto scope=path+section;
+        auto endOfScope=[&](auto it,auto end) {
+            return it==end || it->first.compare(0,scope.size(),scope)!=0;
+        };
+        for (auto it=live.lower_bound(scope); !endOfScope(it,live.end());)
+            it=live.erase(it);
+        for (auto it=next.lower_bound(scope); !endOfScope(it,next.end()); ++it)
+            live.insert(*it);
+    }
+    if (live!=next) {
+        check=base;
+        if (!Apply(check,live,path)) return false;
+    }
+    return store.Save(std::move(next),std::move(live));
 }
 }

@@ -11,12 +11,15 @@
 #include "third_party/reFramework/RetroFitsPair.h"
 #include "FitsOptions.h"
 #include <functional>
+#include <atomic>
+#include <deque>
 #include <memory>
 #include "CustomModelImport.h"
 #include "ModContainers.h"
 #include "ModularNativeBindings.h"
 #include "NativePortrait.h"
 #include "OutfitEffects.h"
+#include "FitElemental.h"
 #include "OutfitEditor.h"
 #include "OutfitRefresh.h"
 #include "Loveless.h"
@@ -4303,7 +4306,7 @@ std::uint8_t FieldOutfitRebuildComparison() {
     if (current == player) {
         Log("FITS requested native field actor rebuild for unchanged vanilla outfit\r\n");
         // The caller compares this byte with the job's player before queuing
-        // removal. Leave the actual player, outfit slot and save state intact.
+        // removal. Leave the actual player, outfit slot, and save state intact.
         return kPlayerCount;
     }
     return current;
@@ -4372,7 +4375,7 @@ bool SetLiveBodyMesh(void* actor, void* mesh) {
 }
 
 // Cait and his moogle are separate EndPlayerCharacter instances. Only
-// Cait owns the wardrobe, equipment, modular settings and save identity.
+// Cait owns the wardrobe, equipment, modular settings, and save identity.
 std::array<TrackedFitActor, 2> moogleActors{};
 
 bool IsMoogleClass(void* type) {
@@ -5151,7 +5154,7 @@ void SetupCategory(void* window, void* row, int index) {
 
     const auto player = SelectedPlayer(window);
     if (const auto gear = guest_equipment::LockedGearName(player, index); gear.data) {
-        // Labels only. Preserve the native lock, icons, stats and inventory.
+        // Labels only. Preserve the native lock, icons, stats, and inventory.
         if (auto* label = Field<void*>(row, 0x3C8)) SetText(label, gear);
     }
     if (index == kWeapon && player_roster::IsGuest(player)) {
@@ -7191,7 +7194,7 @@ void BackFromAppearance(void* window);
 
 // Alphreid shares Cloud's spine but omits C_Weapon_a/b, so the inherited
 // Attach_Weapon01 resolves to the mesh origin. Rebind only a sheathed sword
-// to the shared spine. Native draws, visibility and subsequent swaps stay intact.
+// to the shared spine. Native draws, visibility, and subsequent swaps stay intact.
 void AttachAlphreidSword(void* body, void* root) {
     static const auto spine = CostumeSpec("C_Spine_d");
     unreal::Call bone(body, "GetBoneIndex");
@@ -8138,8 +8141,8 @@ outfit_effects::MenuOrder OutfitOrder(const OutfitChoice& choice, void* textWidg
             costume && costume->isDefault, OutfitFavorite(FavoriteKey(choice))};
 }
 
-// Resolve game text once per row. Keep choices, families and item IDs together
-// when ordering the picker, its submenus and the native changing room.
+// Resolve game text once per row. Keep choices, families, and item IDs together
+// when ordering the picker, its submenus, and the native changing room.
 template<class Row, class Order>
 void SortOutfitRows(std::vector<Row>& rows, Order order) {
     struct Entry {
@@ -8386,7 +8389,7 @@ void SetOutfitListOptions(void* window, OutfitDialog options) {
         return;
     }
     // Keep synthetic actions outside the catalog so they cannot enter a
-    // variant family, the equipment state or an ownership record.
+    // variant family, the equipment state, or an ownership record.
     OutfitChoice action{};
     lstrcpynW(action.label, outfitList.appearance ? kMatchOutfit : kOutfitAppearance, ARRAYSIZE(action.label));
     if (outfitList.appearance) {
@@ -8521,7 +8524,7 @@ bool ToggleOutfitFavorite(const OutfitChoice& choice) {
 }
 
 // The menu footer is a separate UMG window. Its EndTextBlock handles input
-// changes, remapped button glyphs and the localized navigation instructions.
+// changes, remapped button glyphs, and the localized navigation instructions.
 std::wstring_view FooterText(void* label, int offset) {
     const auto text = Field<GameArray<wchar_t>>(label, offset);
     if (!text.data || text.count <= 1 || text.count > 4096 || text.data[text.count - 1]) return {};
@@ -9569,8 +9572,8 @@ std::wstring OutfitEffectText(const OutfitChoice& choice, std::uint8_t player, v
             if (known) {
                 text.append(found->maxLevel - level, L'\u2606');
             }
-            if (materia.armorVariant) {
-                text += L"  (Armor)";
+            if (materia.id == outfit_effects::elementalId) {
+                text += materia.armorVariant ? L"  (Armor)" : L"  (Weapon)";
             }
             if (materia.link) {
                 text += L"  [Link " + std::to_wstring(materia.link) + L"]";
@@ -9853,7 +9856,7 @@ void* CreateEquipmentWidget(void* window, void* model) {
 }
 
 // UE4.26 FGeometry. Tick-space render transforms include the desktop origin,
-// menu scale and row movement. The equipment list and titles are axis aligned.
+// menu scale, and row movement. The equipment list and titles are axis aligned.
 struct PickerGeometry {
     Size size;
     float layoutScale;
@@ -10709,7 +10712,7 @@ bool UpdateOutfitEffectsPanel(void* window, int index) {
             description = L"Return to the equipped outfit's appearance.";
         }
         if (!portrait.Selected()) portrait = equipped;
-        description += L"\n\nStats, Materia and AP stay with the equipped FIT";
+        description += L"\n\nStats, Materia, and AP stay with the equipped FIT";
         if (!name.empty()) description += L" (" + name + L")";
         description += L".";
     } else {
@@ -10810,7 +10813,7 @@ bool ConfirmOutfitAppearance(std::uint8_t player, const OutfitChoice& choice) {
     if (!StageOutfitAppearance(player, choice)) return false;
     if (!changed) return true;
     // Rebuild both actors using the current costume slot. The FIT, its
-    // progression and any native story costume remain equipped.
+    // progression, and any native story costume remain equipped.
     RefreshOutfitModel(player);
     Log(choice.Selected() ? "Confirmed outfit appearance\r\n" : "Matching equipped outfit\r\n");
     return true;
@@ -11409,7 +11412,7 @@ changing_room::Row* BoothRowAt(void* menu, int index) {
     return &changingRoom.rows[index];
 }
 
-// The changing room owns Txt_Guide. It rebuilds Confirm, Back and the
+// The changing room owns Txt_Guide. It rebuilds Confirm, Back, and the
 // Beachwear prompts as it moves between character and outfit selection.
 void UpdateBoothGuide(void* menu) {
     auto& room = changingRoom;
@@ -11614,7 +11617,7 @@ void FocusChangingRoomOutfit(void* list, int axis, int index, std::uint8_t input
 
 void* CreateBoothFavoriteStar(void* menu, void* row, void* billboard) {
     // Attach to the portrait's canvas, outside the billboard. Image scaling,
-    // missing artwork and the equipped badge must not move or hide the star.
+    // missing artwork, and the equipped badge must not move or hide the star.
     auto canvasFor = [](void* widget) -> void* {
         for (int depth = 0; widget && depth < 6; ++depth) {
             auto* slot = Field<void*>(widget, 0x28);
@@ -11651,7 +11654,7 @@ void* CreateBoothFavoriteStar(void* menu, void* row, void* billboard) {
 
 void UpdateBoothFavoriteStar(void* menu, void* row, void* billboard, bool favorite) {
     if (!row) return;
-    // Rows are recycled on scroll, reorder and character changes. Reuse a
+    // Rows are recycled on scroll, reorder, and character changes. Reuse a
     // single hit-test-invisible label per live row, never one per outfit.
     struct Badge { std::uint64_t row{}, star{}; };
     static std::vector<Badge> badges;
@@ -11764,7 +11767,7 @@ void HighlightChangingRoomOutfit(void* menu, int index) {
                     [](auto i) { return importedEffects[i].equippable && IsCustomOutfitUnlocked(i); })) {
         details = L"Choose a variant to equip a FIT or change only your appearance.";
     } else if (!BoothCanEquip(*row, choice)) {
-        details = L"Appearance only. Stats, Materia and AP stay with your equipped FIT.";
+        details = L"Appearance only. Stats, Materia, and AP stay with your equipped FIT.";
         const auto description = DescribeOutfit(choice, body);
         if (!description.empty()) details += L"\n\n" + description;
     } else {
@@ -12346,34 +12349,50 @@ void CollectStatsWithFitMateria(void* combined, void* armorStats) {
     }
 }
 
-bool ApplyLinkedFitMateria(void* context, const outfit_effects::Materia& left,
-                           const outfit_effects::Materia& right) {
+bool LoadFitRecord(fit_elemental::Record& bytes, const outfit_effects::Materia& entry) {
+    const auto* row = FindMateria(entry.id);
+    if (!row || entry.level <= 0) return false;
+    const std::wstring_view id(row->id);
+    std::string asciiId(id.size(), '\0');
+    std::transform(id.begin(), id.end(), asciiId.begin(),
+        [](wchar_t ch) { return static_cast<char>(ch); });
+    const auto name = CostumeSpec(asciiId.c_str());
     using LookupMateria = void*(*)(void*, std::uint64_t);
     const auto lookup = ResolveNamedCall<LookupMateria, kNamedLookupMateria>();
-    alignas(16) std::array<std::array<std::byte, 0x140>, 2> records{};
+    alignas(8) std::array<std::byte, 0x20> accessor{};
+    lookup(accessor.data(), name);
+    if (!Field<void*>(accessor.data(), 8)) return false;
+    auto* record = bytes.data();
+    ResolveNamedCall<void*(*)(void*), kNamedConstructMateriaRecord>()(record);
+    std::memcpy(record + 0x120, accessor.data() + 8, 0x11);
+    std::memcpy(record + 0xDC, &name, sizeof(name));
+    const auto rank = (std::min)(entry.level, static_cast<int>(row->maxLevel));
+    std::memcpy(record + 0xE8, &rank, sizeof(rank));
+    std::memset(record + 0xEC, 0, 8); // No level bonus or inherited support flags.
+    return true;
+}
+
+void CollectFitAffinities(fit_elemental::Affinities* result) {
+    const auto calculate = At<void(*)(fit_elemental::Affinities*)>(Binding::calculateAffinities);
+    calculate(result);
+    if (!result->weapon || result->armor != result->weapon + (0x12A0 - 0x638)) return;
+    auto* character = result->weapon - 0x638;
+    const auto player = Field<std::uint8_t>(character, 0xC);
+    const bool preview = fitStatComparison.character == character;
+    if (player >= kPlayerCount || (!preview && (Field<std::uint8_t>(character, 0) != 0 ||
+        (legacyRuntime && FitPreviewPlayerState(player) != character)))) return;
+    const auto fit = preview ? *fitStatComparison.choice : ActiveFit(player);
+    if (const auto* slots = ActiveFitMateria(fit, player))
+        fit_elemental::Apply(*result, *slots, LoadFitRecord, calculate);
+}
+
+bool ApplyLinkedFitMateria(void* context, const outfit_effects::Materia& left,
+                           const outfit_effects::Materia& right) {
+    alignas(16) std::array<fit_elemental::Record, 2> records{};
     const outfit_effects::Materia* entries[] = {&left, &right};
     for (std::size_t i = 0; i < records.size(); ++i) {
-        const auto& entry = *entries[i];
-        const auto* row = FindMateria(entry.id);
-        if (!row || entry.level <= 0) {
-            return false;
-        }
-        const std::wstring_view id(row->id);
-        std::string asciiId(id.size(), '\0');
-        std::transform(id.begin(), id.end(), asciiId.begin(),
-            [](wchar_t ch) { return static_cast<char>(ch); });
-        const auto name = CostumeSpec(asciiId.c_str());
-        alignas(8) std::array<std::byte, 0x20> accessor{};
-        lookup(accessor.data(), name);
-        if (!Field<void*>(accessor.data(), 8)) {
-            return false;
-        }
+        if (!LoadFitRecord(records[i], *entries[i])) return false;
         auto* record = records[i].data();
-        ResolveNamedCall<void*(*)(void*), kNamedConstructMateriaRecord>()(record);
-        std::memcpy(record + 0x120, accessor.data() + 8, 0x11);
-        std::memcpy(record + 0xDC, &name, sizeof(name));
-        const auto rank = (std::min)(entry.level, static_cast<int>(row->maxLevel));
-        std::memcpy(record + 0xE8, &rank, sizeof(rank));
         // Native Magnify marks the linked spell source with bit 5.
         const std::uint32_t flags = entries[1 - i]->id == L"M_SUP_001" ? 0x20 : 0;
         std::memcpy(record + 0xF0, &flags, sizeof(flags));
@@ -12449,7 +12468,8 @@ void RefreshFitMateria() {
         auto* state = static_cast<std::byte*>(manager) + 0x88 + player * 0x8BA0;
         // Cloud's story can change the definition without changing his equipped ID.
         const outfit_effects::RefreshInputs inputs{state, fitMateriaGeneration, revision,
-            fit.spec, fit.custom, fit.custom ? 0 : CloudFitSpec(fit.spec)};
+            fit.spec, fit.custom, fit.custom ? 0 : CloudFitSpec(fit.spec),
+            fitPages::Cache().revisions[player].load()};
         if (previous.inputs.Unchanged(inputs)) continue;
 
         const auto* entries = ActiveFitMateria(fit, player);
@@ -12893,6 +12913,7 @@ bool InstallFitsPreview104() {
         std::memcmp(At<const void*>(Binding::setOwnedPickerText), setterPrefix, sizeof(setterPrefix))) return false;
     std::vector<Patch> patches = {
         EquipmentPatch({Binding::collectMateriaStatsSite, Binding::mergeArmorStats}, reinterpret_cast<const void*>(CollectStatsWithFitMateria)),
+        EquipmentPatch({Binding::calculateAffinitiesSite, Binding::calculateAffinities}, reinterpret_cast<const void*>(CollectFitAffinities)),
         EquipmentPatch({Binding::calculateStatsSite, Binding::calculateCharacterStats}, reinterpret_cast<const void*>(CalculateCharacterStatsWithFits)),
         EquipmentPatch({Binding::mergeDerivedStatsSite, Binding::mergeDerivedStats}, reinterpret_cast<const void*>(MergeFitDerivedStats)),
         EquipmentPatch(kEquipment.setupCategory, reinterpret_cast<const void*>(SetupCategory)),
@@ -13078,7 +13099,7 @@ bool Install() {
 }
 
 bool InstallZackGearLocks() {
-    // The two slot handlers, quick removal and the party-wide editor share
+    // The two slot handlers, quick removal, and the party-wide editor share
     // the same per-player materia query. Intercept its final flag read only.
     const auto slotCheck = [](std::uintptr_t wrapper, const ImageSection& code,
                               const ImageSection&) -> std::uintptr_t {
@@ -13118,8 +13139,8 @@ bool InstallZackGearLocks() {
 
 bool InstallGuestEquipmentAccess() {
     // Both Steam layouts use the same three calls for the lock animation,
-    // opening the category and confirming an item. Leave all other callers
-    // (including Materia, armor/accessory removal and story checks) alone.
+    // opening the category, and confirming an item. Leave all other callers
+    // (including Materia, armor/accessory removal, and story checks) alone.
     auto* setup = At<std::uint8_t*>(kEquipment.setupCategory.target) + 0x101;
     auto* press = At<std::uint8_t*>(kEquipment.pressCategory.target) + 0x6E;
     auto* confirm = At<std::uint8_t*>(kEquipment.pressPicker.target) + 0x8E;
@@ -13615,6 +13636,7 @@ bool InstallRebirth105() {
         EquipmentPatch({Binding::buildMainMenuSpellsWithFitsSite, Binding::buildMainMenuSpells}, reinterpret_cast<const void*>(BuildMainMenuSpellsWithFits)),
         EquipmentPatch({Binding::collectAbilitiesWithFitMateriaSite, Binding::collectNativeAbilities}, reinterpret_cast<const void*>(CollectAbilitiesWithFitMateria)),
         EquipmentPatch({Binding::collectStatsWithFitMateriaSite, Binding::mergeArmorStats}, reinterpret_cast<const void*>(CollectStatsWithFitMateria)),
+        EquipmentPatch({Binding::calculateAffinitiesSite, Binding::calculateAffinities}, reinterpret_cast<const void*>(CollectFitAffinities)),
         EquipmentPatch({Binding::calculateCharacterStatsWithFitsSite, Binding::calculateCharacterStats}, reinterpret_cast<const void*>(CalculateCharacterStatsWithFits)),
         EquipmentPatch({Binding::mergeFitDerivedStatsSite, Binding::mergeDerivedStats}, reinterpret_cast<const void*>(MergeFitDerivedStats)),
         EquipmentPatch({Binding::openNewGameOptionsSite, Binding::openNewGameOptions}, reinterpret_cast<const void*>(OpenNewGameOptions)),

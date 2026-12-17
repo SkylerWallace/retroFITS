@@ -59,7 +59,7 @@ inline std::wstring Donor(const std::wstring& mesh, const std::vector<std::wstri
 namespace weapon_looks {
 
 // One per player. The catalog only grows during registration. Retain an
-// index, never a pointer to a skin, actor or component that could be replaced.
+// index, never a pointer to a skin, actor, or component that could be replaced.
 class SelectionCache {
     std::string look, item;
     std::size_t catalogSize{};

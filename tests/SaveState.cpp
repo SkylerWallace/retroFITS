@@ -17,6 +17,9 @@ static void CheckEffectRefresh() {
     const outfit_effects::RefreshInputs applied{&first, 1, EffectRevision(), 10, 0, 10};
     auto next = applied;
     assert(applied.Unchanged(next));
+    ++next.editorRevision;
+    assert(applied.SameCharacter(next) && !applied.Unchanged(next));
+    next = applied;
     next.storySpec = 12; // Same native outfit, different flashback definition.
     assert(!applied.Unchanged(next));
     next = applied;
@@ -153,7 +156,7 @@ int main() {
         assert(Read<unsigned>(bytes+0xb3a68+127*96+16) == SkillKey(row.unique, 3));
         assert(!inventory.Contains(1801));
     }
-    // Equipment, visible variants and temporary previews are independent.
+    // Equipment, visible variants, and temporary previews are independent.
     {
         using namespace outfit_appearance;
         Wardrobe<player_roster::outfitCount> wardrobe;

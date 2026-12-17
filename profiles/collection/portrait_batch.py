@@ -192,7 +192,7 @@ def stage_portrait(profile, staged, spec, outfit, portrait, field="portrait"):
     if not selector or not {"character", "name"} <= selector.keys() or not any(
         selector.get(field) for field in ("asset", "mesh", "actor")
     ):
-        raise ValueError("Sidecar staging needs an exact character, name and registered asset.")
+        raise ValueError("Sidecar staging needs an exact character, name, and registered asset.")
     filename = source.relative_to(profile)
     sidecar = staged.setdefault(filename, read_json(source))
     matches = []

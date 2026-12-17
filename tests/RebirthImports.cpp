@@ -69,7 +69,7 @@ int wmain(int argc, wchar_t** argv) {
     HidD_GetHidGuid(&hid);
     assert(hid.Data1 == 0x4d1e55b2);
     // Invalid indices and null outputs exercise the ordinal imports without
-    // activating controllers, speakers or microphones.
+    // activating controllers, speakers, or microphones.
     XINPUT_STATE state{};
     XINPUT_VIBRATION vibration{};
     assert(XInputGetState(XUSER_MAX_COUNT, &state) != ERROR_SUCCESS);

@@ -242,9 +242,9 @@ Discovery::Discovery(const Path& slot, const Path& pak, const Path& data, const 
     : file(slot.parent_path() / L".discovery" / (slot.filename().wstring() + L".rfi")),
       source{pak, data, toc}, sourceStamp(Triple(source)) {}
 
-// The slot already includes the game target, source names, sizes, write times
+// The slot already includes the game target, source names, sizes, write times,
 // and rig recipe. Retain cooked registrations only. Player effects, portraits,
-// unlocks and profile edits are resolved afresh for every run.
+// unlocks, and profile edits are resolved afresh for every run.
 Lookup Discovery::Read(const Path& prepared, mod_containers::Report& report) const {
     if (sourceStamp.empty()) return Lookup::Miss;
     const auto data = ReadRecord(file, MaxRecord);

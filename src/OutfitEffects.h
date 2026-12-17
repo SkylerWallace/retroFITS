@@ -95,6 +95,8 @@ inline constexpr Stat stats[] = {
     {"maxHP", L"Max HP"}, {"maxMP", L"Max MP"},
 };
 
+inline constexpr std::wstring_view elementalId = L"M_SUP_002";
+
 struct Materia {
     std::wstring id;
     int level;
@@ -290,7 +292,7 @@ struct Effects {
     }
 };
 
-// Acquisition is independent of visibility, equipment eligibility and story restrictions.
+// Acquisition is independent of visibility, equipment eligibility, and story restrictions.
 // The live override never grants ownership or changes the pack's requirements.
 template<class Owned, class Opened, class Cleared>
 bool IsOutfitUnlocked(const std::vector<Effects>& effects, std::size_t index, bool unlockAll,

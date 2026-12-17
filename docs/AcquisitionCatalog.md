@@ -1,6 +1,6 @@
 # Rebirth acquisition ID catalog
 
-Stock PC build 1.005. IDs retain their original spelling and case. This catalog was extracted from the installed game’s IoStore packages. It covers the native treasure, shop and side quest registries, including records shipped for testing.
+Stock PC build 1.005. IDs retain their original spelling and case. This catalog was extracted from the installed game’s IoStore packages. It covers the native treasure, shop, and side quest registries, including records shipped for testing.
 
 | Registry | Records |
 | --- | ---: |
@@ -571,7 +571,7 @@ The Cave of the Gi and Nibelheim guide entries list Mega-Potion where the candid
 
 ### Resident entries without a field placement
 
-These state entries have no matching row in the shipped field treasure tables. Their location, type and availability are unverified.
+These state entries have no matching row in the shipped field treasure tables. Their location, type, and availability are unverified.
 
 | Placement ID |
 | --- |

@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
-    $version = '1.3.0'
+    $version = '2.0.0'
     $candidateName = "$version-rc.$Candidate"
     if ($Final) {
         # Promote the tested binary without relinking it.
@@ -55,7 +55,7 @@ try {
     }
     $name = if ($Final) { $version } else { $candidateName }
     $folder = New-Item -Force -ItemType Directory "build/releases/$name"
-    $archive = Join-Path $folder.FullName "retroFITS-$name.zip"
+    $archive = Join-Path $folder.FullName "retroFITS.zip"
     & "$PSScriptRoot\PackageDual.ps1" -Binary $dll.FullName -Archive $archive
     Copy-Item -LiteralPath $dll.FullName -Destination $folder.FullName
     Get-FileHash $archive,(Join-Path $folder.FullName $dll.Name) |

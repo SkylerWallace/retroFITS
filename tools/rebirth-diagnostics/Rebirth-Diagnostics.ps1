@@ -223,7 +223,7 @@ function Invoke-RebirthDiagnostics {
     $modified = 0
 
     # Limit traversal to the game tree and familiar root mod folders.
-    # Skip generated state, inactive copies, save data and installer metadata.
+    # Skip generated state, inactive copies, save data, and installer metadata.
     $rootFolders = @('End','Engine','Mods','Plugins','Scripts','Binaries','ShaderInjector','reshade-shaders','UE4SS')
     $ignoreDir = '^(?:retroFITS-(?:auto-stock-smoke|startup-smoke-held)|\.retrocache|\.retroprofiles|\.stockfits|\.stockweapons|\.git|\.vortex|Saved|SaveGames?|SaveData|Screenshots?|Logs?|Crash(?:es)?|(?:Crash)?Dumps?|ShaderTargets|UncapturedPSOs|(?:D3D|DX|Shader|Pipeline)?Caches?|Temp|__pycache__|Profiles?|.*[._ -]backups?(?:[._ -].*)?|(?:parked|backups?|disabled|_backup)(?:[._ -].*)?|.*\.(?:bak|old|disabled))$'
     $ignoreFile = '^(?:__folder_managed_by_vortex|vortex\.deployment\..*|Rebirth-Diagnostics(?:-\d+)?\.txt|Rebirth-Diagnostics\.ps1|\.retrofits-portrait-demo\.json|.*\.(?:vortex_backup|bak|backup|old|disabled|off|tmp|dmp|log|sav|ushaderprecache)|.*\.before-.*|.*_Fingerprint\.json)$'
@@ -310,12 +310,12 @@ function Invoke-RebirthDiagnostics {
         if (!$known) {
             'Unrecognized executable. Added means absent from both Steam inventories. Stock comparisons skipped.'
         } elseif ($FullScan) {
-            'Checks stock paths, sizes and SHA-256 for matching sizes.'
+            'Checks stock paths, sizes, and SHA-256 for matching sizes.'
         } else {
             'Checks stock paths and sizes. Same-size changes outside executable code require -FullScan.'
         }
         'Files on disk may be disabled or unused. Review names before sharing.'
-        'Scope | Game root files, End, Engine and known mod folders. Common caches, backups, logs and saves excluded.'
+        'Scope | Game root files, End, Engine, and known mod folders. Common caches, backups, logs, and saves excluded.'
         "Added | $added"
         "Modified | $(if ($known) { $modified } else { 'not checked' })"
         "Missing | $(if ($known -and !$skipped) { $missing.Count } else { 'not checked' })"
@@ -358,7 +358,7 @@ function Invoke-RebirthDiagnostics {
     Write-Host 'Review the report before sharing. Nothing was uploaded.'
 }
 
-# Local Steam inventories, depot 2909401. Each row contains a relative path, bytes and SHA-256.
+# Local Steam inventories, depot 2909401. Each row contains a relative path, bytes, and SHA-256.
 # 1.004 uses the 1.005 inventory with the changes below. A size of -1 removes a path.
 function Get-Steam105Inventory {
 @'

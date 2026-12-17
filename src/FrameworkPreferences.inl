@@ -21,7 +21,7 @@ int ReadFitsFlags() noexcept {
     } catch (...) { return -1; }
 }
 
-// Avoid reading the INI for each variant, shop product or reward check.
+// Avoid reading the INI for each variant, shop product, or reward check.
 int& LiveFitsFlags() {
     static int flags = ReadFitsFlags();
     return flags;

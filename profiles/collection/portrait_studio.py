@@ -483,7 +483,7 @@ def render_studio(model, job, destination, draft):
         if obj.type == 'MESH' and obj != mesh:
             obj.hide_render = True
             obj.hide_set(True)
-    # Keep the calibrated camera, lights, world and native framing.  A small
+    # Keep the calibrated camera, lights, world, and native framing.  A small
     # per-outfit exposure correction can compensate for different materials.
     scene.view_settings.exposure += float(studio.get('exposureOffset', 0))
     framing = None

@@ -14,6 +14,7 @@ struct RefreshInputs {
     std::uint64_t spec{};
     std::size_t custom{};
     std::uint64_t storySpec{};
+    std::uint64_t editorRevision{};
 
     bool SameCharacter(const RefreshInputs& other) const {
         return playerState == other.playerState && generation == other.generation;
@@ -21,7 +22,8 @@ struct RefreshInputs {
 
     bool Unchanged(const RefreshInputs& other) const {
         return SameCharacter(other) && effectRevision == other.effectRevision &&
-            spec == other.spec && custom == other.custom && storySpec == other.storySpec;
+            spec == other.spec && custom == other.custom && storySpec == other.storySpec &&
+            editorRevision == other.editorRevision;
     }
 };
 
