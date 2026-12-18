@@ -19,6 +19,12 @@ struct Choice {
     bool Same(const Choice& other) const { return custom == other.custom && spec == other.spec; }
 };
 
+// Tifa's standard body depends on the separate glove weapon for its hands.
+inline bool NeedsStandardGloves(const Choice& visible, std::uint64_t standardSpec,
+                               bool usesStandardMesh) {
+    return visible.custom ? usesStandardMesh : visible.spec && visible.spec == standardSpec;
+}
+
 // The save reader runs before the new world's inventory and flags are
 // available. Keep the selection inert until a character or menu needs it.
 struct RestoredFit {

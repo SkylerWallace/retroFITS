@@ -1,4 +1,4 @@
-retroFITS 2.0.0 for FINAL FANTASY VII REBIRTH
+retroFITS 2.0.1 for FINAL FANTASY VII REBIRTH
 Supports Steam for Windows 1.004 and 1.005 (build 23447986).
 The same DLL includes support for Epic 1.005 on Windows.
 The Epic version has not been verified for this release.

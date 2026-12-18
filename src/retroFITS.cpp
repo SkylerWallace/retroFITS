@@ -4485,6 +4485,24 @@ void* SpawnPartyActor(void* world, void* type, const void* position, const void*
         return recordActor(stock());
     }
     const auto appearance = LoadOutfitAppearance(*custom);
+    // The costume actor controls glove visibility. Use the standard actor
+    // for Pride of Seventh Heaven without changing the equipped costume slot.
+    if (player == player_roster::tifa && appearance.mesh &&
+        outfit_appearance::NeedsStandardGloves(*custom, CostumeSpec("PC0002_00_Tifa_Standard"),
+            Field<std::uint64_t>(appearance.mesh, 0x18) == CostumeSpec("PC0002_00")) &&
+        Field<std::uint64_t>(type, 0x18) != CostumeSpec("PC0002_00_Tifa_Standard_C") &&
+        CompatibleBodyMesh(DefaultBodyMesh(type), appearance.mesh)) {
+        const auto target = legacy ? mesh_compatibility::Target::Rebirth104
+                                   : mesh_compatibility::Target::Rebirth105;
+        auto* standard = custom_model_import::LoadNativeClass(
+            L"/Game/BluePrint/Character/Player/PC0002_00_Tifa_Standard.PC0002_00_Tifa_Standard_C", target);
+        if (standard && Field<std::uint64_t>(standard, 0x18) == CostumeSpec("PC0002_00_Tifa_Standard_C") &&
+            CompatibleBodyMesh(DefaultBodyMesh(standard), appearance.mesh)) {
+            type = standard;
+        } else {
+            Log("Tifa standard glove actor unavailable. Keeping the equipped costume actor.\r\n");
+        }
+    }
     auto* defaults = Field<void*>(type, 0x118);
     auto* component = defaults ? Field<void*>(defaults, 0x288) : nullptr;
     const auto meshOffset = legacy ? 0x518 : 0x508;
@@ -5946,12 +5964,23 @@ bool PreviewValue(const OutfitChoice& choice, int row, int value) {
     return true;
 }
 
+void PreviewPaletteValue(int row, int value) {
+    if (value == outfitList.modularChoiceValue) return;
+    const auto& choice = outfitList.modularFit;
+    const auto player = Player(choice);
+    if (player >= kPlayerCount) return;
+    const bool restoring = value == MenuValue(row);
+    if (!PreviewValue(choice, row, value) && !restoring) return;
+    outfitList.modularChoiceValue = value;
+    // A live material swap can leave the previous tint visible even when
+    // GetMaterial reports the saved material. Rebuild on hover-back or cancel.
+    if (restoring) QueueMenuPreview(player, EquippedSpec(player));
+}
+
 void CancelChoice() {
     const int row = std::exchange(outfitList.modularChoiceRow, -1);
     if (row < 0 || row >= OptionCount()) return;
-    const auto player = Player(outfitList.modularFit);
-    if (player < kPlayerCount && outfitList.modularChoiceValue != MenuValue(row) &&
-        !PreviewValue(outfitList.modularFit, row, MenuValue(row))) QueueMenuPreview(player, EquippedSpec(player));
+    PreviewPaletteValue(row, MenuValue(row));
 }
 
 bool SaveChoice(const OutfitChoice& choice, int row, int next) {
@@ -5960,9 +5989,19 @@ bool SaveChoice(const OutfitChoice& choice, int row, int next) {
     const auto& profile = *Profile(choice);
     const auto& option = profile.options[row];
     if (next < 0 || next >= (option.materials.empty() ? 2 : static_cast<int>(option.materials.size()))) return false;
+    // The palette cursor can move before the preview actor is ready. Always
+    // synchronize the displayed material on commit, including Original (0).
+    // Booth changes also arrive here without a prior palette preview.
+    if (!PreviewValue(choice, row, next)) return false;
+    if (!option.materials.empty() && outfitList.modularChoiceRow == row &&
+        outfitList.modularFit.Same(choice)) {
+        outfitList.modularChoiceValue = next;
+        // An existing preview can retain a palette override even when the slot
+        // reports the stock material. Recreate it through the outfit-row path.
+        // The queued job runs after the palette closes and reads the saved value.
+        QueueMenuPreview(player, EquippedSpec(player));
+    }
     if (next == Value(profile, option)) return true;
-    // A booth goes straight to SaveChoice without a palette preview.
-    if (option.materials.empty() && !PreviewValue(choice, row, next)) return false;
     const auto key = SettingKey(profile, option);
     const auto id = option.materials.empty() ? (next ? L"hidden" : L"shown") : option.materials[next].id;
     savedValues[key] = id;
@@ -5987,9 +6026,6 @@ bool SaveChoice(const OutfitChoice& choice, int row, int next) {
 }
 
 bool ConfirmChoice(int row, int next) {
-    if (!MenuOptions()[row].materials.empty() &&
-        (outfitList.modularChoiceRow != row || outfitList.modularChoiceValue != next) &&
-        !PreviewValue(outfitList.modularFit, row, next)) return false;
     return SaveChoice(outfitList.modularFit, row, next);
 }
 }
@@ -9197,11 +9233,8 @@ void SelectEquipmentPickerRow(void* window, int index) {
     outfitList.hintsDirty = true;
     const int choosing = outfitList.modularChoiceRow;
     if (choosing >= 0) {
-        if (index >= 0 && index < modular_outfit::ChoiceCount(choosing) &&
-            index != outfitList.modularChoiceValue &&
-            modular_outfit::PreviewValue(outfitList.modularFit, choosing, index)) {
-            outfitList.modularChoiceValue = index;
-        }
+        if (index >= 0 && index < modular_outfit::ChoiceCount(choosing))
+            modular_outfit::PreviewPaletteValue(choosing, index);
         return;
     }
     if (modular_outfit::Row(index) >= 0) return;

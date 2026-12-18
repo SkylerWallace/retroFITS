@@ -1,3 +1,7 @@
+# retroFITS 2.0.1
+
+Both fixes were verified in game on the local build. The public DLL and ZIP match candidate 1 by SHA-256.
+
 # retroFITS 2.0.0 single-DLL release checks
 
 The reissued ZIP matches candidate 2 byte for byte. The standalone DLL and

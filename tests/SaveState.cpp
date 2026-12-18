@@ -156,6 +156,27 @@ int main() {
         assert(Read<unsigned>(bytes+0xb3a68+127*96+16) == SkillKey(row.unique, 3));
         assert(!inventory.Contains(1801));
     }
+    // A nonstandard FIT stays equipped while the standard appearance supplies gloves.
+    {
+        using namespace outfit_appearance;
+        Wardrobe<player_roster::outfitCount> wardrobe;
+        const auto player = player_roster::tifa;
+        const Choice standard{200}, beach{208, 1};
+        const auto gloves = [&](bool menu) {
+            return NeedsStandardGloves(wardrobe.Visible(player, beach, menu), standard.spec, false);
+        };
+        assert(!gloves(false));
+        wardrobe.PreviewLook(player, standard);
+        assert(gloves(true) && !gloves(false));
+        wardrobe.Confirm(player, standard);
+        assert(gloves(true) && gloves(false));
+        wardrobe.PreviewLook(player, {});
+        assert(!gloves(true) && gloves(false));
+        wardrobe.Confirm(player, {});
+        assert(!gloves(true) && !gloves(false));
+        assert(NeedsStandardGloves(Choice{0, 0, 1}, standard.spec, true));
+        assert(!NeedsStandardGloves(Choice{0, 0, 1}, standard.spec, false));
+    }
     // Equipment, visible variants, and temporary previews are independent.
     {
         using namespace outfit_appearance;
