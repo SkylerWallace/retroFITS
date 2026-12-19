@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include "third_party/rebirth_addr/rebirth_addr.h"
 
 namespace modular_native {
 
@@ -14,6 +15,7 @@ struct Section {
 struct Bindings {
     const void* processEvent = nullptr;
     const void* objectChunks = nullptr;
+    bool hooked = false;
 };
 
 // Patterns describe instruction sequences, with rel32 displacements masked.
@@ -60,12 +62,29 @@ inline Bindings Resolve(Section text, Section data) {
         return table >= start && table - start <= data.size - 32 && table % alignof(void*) == 0 &&
             count == table + 0x14 ? table : std::uintptr_t{};
     });
-    const auto dispatch = FindUniqueTarget(text, processEvent, [](const std::byte* entry) {
+    if (!chunks) return {};
+    auto dispatch = FindUniqueTarget(text, processEvent, [](const std::byte* entry) {
         return reinterpret_cast<std::uintptr_t>(entry);
     });
-    if (!chunks || !dispatch ||
-        RipTarget(reinterpret_cast<const std::byte*>(dispatch) + 62) != chunks + 0x14) return {};
-    return {reinterpret_cast<const void*>(dispatch), reinterpret_cast<const void*>(chunks)};
+    const bool hooked = !dispatch;
+    if (hooked) {
+        // Only accept the game's named entry when a detour replaced its
+        // prologue. Call through the hook and retain the body and table checks.
+        constexpr auto name = "ue.UObject.ProcessEvent";
+        if (rebirth_addr::resolve(name).status != rebirth_addr::Status::CheckFailed) return {};
+        const auto callable = rebirth_addr::resolve(name, true);
+        const auto base = reinterpret_cast<std::uintptr_t>(text.data);
+        constexpr auto length = sizeof(processEvent) / sizeof(processEvent[0]);
+        if (!callable || text.size < length || callable.address < base ||
+            callable.address - base > text.size - length) return {};
+        dispatch = callable.address;
+        const auto* entry = reinterpret_cast<const unsigned char*>(dispatch);
+        // The stack probe call follows the register saves and frame size.
+        for (std::size_t i = 17; i < length; ++i)
+            if (processEvent[i] >= 0 && entry[i] != processEvent[i]) return {};
+    }
+    if (RipTarget(reinterpret_cast<const std::byte*>(dispatch) + 62) != chunks + 0x14) return {};
+    return {reinterpret_cast<const void*>(dispatch), reinterpret_cast<const void*>(chunks), hooked};
 }
 
 }

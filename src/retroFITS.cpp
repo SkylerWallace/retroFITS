@@ -5445,6 +5445,7 @@ const modular_native::Bindings& Native() {
                 (header->Characteristics & IMAGE_SCN_MEM_WRITE)) data = section;
         }
         const auto resolved = modular_native::Resolve(text, data);
+        if (resolved.hooked) Log("FITS using existing ProcessEvent hook\r\n");
         Log(resolved.processEvent ? "FITS verified modular native bindings\r\n" :
             "FITS modular options unavailable because native bindings could not be verified\r\n");
         return resolved;
