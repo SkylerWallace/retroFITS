@@ -1,4 +1,4 @@
-retroFITS 2.0.1 for FINAL FANTASY VII REBIRTH
+retroFITS for FINAL FANTASY VII REBIRTH
 Supports Steam for Windows 1.004 and 1.005 (build 23447986).
 The same DLL includes support for Epic 1.005 on Windows.
 The Epic version has not been verified for this release.
@@ -13,21 +13,20 @@ Common game locations
 
 Installation
 
-Close Rebirth and choose one installation. Back up existing loaders and
-retroFITS.ini. The archive contains one DLL that works in either location.
+retroFITS requires reLink (formerly reFramework). Get the latest version at
+https://github.com/SkylerWallace/reFramework/releases/latest
 
-With reFramework on Steam 1.004 or 1.005
-Install the current reFramework 1.1.0 download or later. If your copy
-shipped with a separate ThirdPartyNotices.txt, download reFramework again
-for embedded manifest support. Extract the End folder into the game
-directory. The only file is End\Mods\retroFITS\D3DCompiler_43.dll.
-The DLL includes the manifest and licenses. Keep reFramework's own DLL
-beside the game executable. Launch the game. The Default
-profile starts retroFITS before outfit packs. Configure it in Options >
-Mods > retroFITS. To update, close the game and replace the nested package.
-The next launch uses the update. If you turned off retroFITS, it
-stays off. Remove packs that need conversion before disabling the loader
-or removing its nested package.
+1. Close Rebirth. If you're updating, remove the previous retroFITS package.
+   Keep retroFITS.ini, your profiles, and your outfit packs.
+2. Install reLink first. Its DLL belongs beside ff7rebirth_.exe at
+   End\Binaries\Win64\D3DCompiler_43.dll.
+3. Install retroFITS.zip with Vortex and deploy it, or extract it into
+   the game folder that contains End. The ZIP contains one file,
+   End\Mods\retroFITS\D3DCompiler_43.dll, with the manifest and licenses
+   embedded. Keep both DLLs in their own folders.
+4. Launch Rebirth. Open Options > Mods > retroFITS for settings and the
+   Outfit Editor. The Default profile starts retroFITS before outfit packs.
+   If you disabled retroFITS, it stays off after an update.
 
 Upgrading from the previous layout
 Move End\Binaries\Win64\reFramework\Mods\retroFITS outside the game
@@ -35,25 +34,9 @@ before installing the new ZIP. If Vortex manages the old package,
 uninstall it through Vortex and deploy the new one. Two copies with the
 same ID prevent both from starting. Keep retroFITS.ini and the framework
 DLL beside ff7rebirth_.exe.
-
-Standalone
-Extract only the nested D3DCompiler_43.dll into End\Binaries\Win64 beside
-ff7rebirth_.exe or use the individual GitHub DLL. No manifest is needed.
-Remove the previous installation before switching modes. Never overwrite
-another loader or keep an extra active copy under an alternate filename.
-
-Alternate filenames on Windows (retroFITS 1.1.0 or later)
-If Vortex manages retroFITS, disable it and deploy that change first.
-Extract the Nexus archive to a temporary folder or use the GitHub DLL.
-Rename only the retroFITS DLL to d3d9.dll. If that name is already taken,
-choose an unused name from the following alternatives.
-  d3d11.dll    dxgi.dll       dsound.dll    winmm.dll
-  xinput1_3.dll               hid.dll       dwmapi.dll
-Copy it into End\Binaries\Win64 beside ff7rebirth_.exe.
-Never overwrite another mod's DLL. Keep only one copy of retroFITS.
-If the game fails to start or another mod stops working, try a different
-unused name.
-Version 1.0.0 requires the default filename.
+Move older profiles into End\Mods\.retroprofiles and keep one copy of
+each additive outfit under End\Mods. Use the updated package layout for
+stock replacements and conversion recipes.
 
 Outfit downloads are optional. Extract the archive before installing it.
 Vortex and manual installs both use End\Mods.
@@ -90,7 +73,7 @@ stock outfit in the FITS list.
 
 Using FITS
 
-With reFramework, open Options > Mods > retroFITS > Outfit Editor.
+Open Options > Mods > retroFITS > Outfit Editor.
 Choose a character and FIT to edit stats, Materia, links, and combat
 passives without restarting. Opening effects apply in the next battle.
 Restart for rarity, maximum rank, or AP cost changes.
@@ -257,14 +240,9 @@ Review local paths before sharing logs.
 The compatibility converter accepts unsigned, unencrypted, single-partition
 Unreal Engine 4 IoStore packs with the supported legacy single-LOD mesh layout.
 
-To uninstall standalone, close Rebirth and remove only the retroFITS DLL you added.
-To update, close Rebirth and replace it using the same filename you chose.
-When updating an older install, move profiles into End\Mods\.retroprofiles and
-keep one copy of each additive outfit under End\Mods. Use the updated
-package layout for stock replacements and standalone conversion recipes.
-The generated End\Mods\.retrocache can be rebuilt on the next launch.
+To uninstall, close Rebirth and remove any outfit packs that need conversion.
+Uninstall retroFITS through Vortex and deploy, or remove End\Mods\retroFITS
+for a manual install. Leave reLink's DLL in place. You can keep your settings
+and profiles. The game can rebuild End\Mods\.retrocache with retroFITS installed.
 
-retroFITS uses Rebirth's native menu widgets and existing Windows
-runtime dependencies. It does not require a separate mod loader.
-It logs startup and FITS menu events to
-%TEMP%\retroFITS.log.
+retroFITS logs startup and FITS menu events to %TEMP%\retroFITS.log.

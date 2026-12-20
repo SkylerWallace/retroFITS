@@ -61,6 +61,7 @@ The release passed all nine import tests, the cache, roster, save state, and wea
 
 ## Outfit lists
 
+- [ ] On Steam 1.004 and 1.005, use a save with Hellhound unlocked, no custom outfits, and no Elemental pair on Red XIII's armor. With modifiers enabled, highlight Hellhound in FITS without confirming. Alternate between Standard and Hellhound, then cancel. Equip Hellhound and verify fire resistance. Switch to Standard and select Hellhound as a Dress only. Verify that the appearance changes without granting fire resistance.
 - [ ] On Steam 1.004 and 1.005, compare short, exact-fit, and long names in FITS, Outfit Appearance, and variant lists. Check a favorite, a localized name, and an imported name longer than 63 characters. Verify normal text size and three literal periods on overflowing names.
 - [ ] Highlight a long name with the keyboard and controller. After half a second, only the highlighted name should scroll. Check both ends of the scroll, move the highlight and verify the previous name resets immediately. Mouse hover alone should have no effect.
 - [ ] Sort, favorite, scroll through recycled rows, and change characters while a name scrolls. Check clipping at different resolutions and verify stock equipment labels after closing FITS.

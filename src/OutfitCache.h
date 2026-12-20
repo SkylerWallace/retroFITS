@@ -49,6 +49,7 @@ public:
     bool IsRepairing() const { return repairing; }
     void Invalid(const std::string& reason);
     Path Stage();
+    void RenameStagedArchive(const Path& source) const;
     void Publish(const Path& output);
 private:
     Trace& trace;

@@ -102,10 +102,9 @@ Path Entry::Stage() {
     return staging;
 }
 
-// A newly closed directory can briefly be held without delete sharing.
-// Keep retries local to publication, bounded, and never replace a competing
-// entry. A persistent failure still takes the normal rollback/skip path.
-static std::error_code RenameSlot(const Path& from, const Path& to) {
+// A newly written file or directory can briefly be held without delete
+// sharing. Bound the wait and never replace a competing entry.
+static std::error_code RenameWithRetry(const Path& from, const Path& to) {
     for (unsigned attempt = 0;; ++attempt) {
         if (MoveFileW(from.c_str(), to.c_str())) return {};
         const auto code = GetLastError();
@@ -114,6 +113,18 @@ static std::error_code RenameSlot(const Path& from, const Path& to) {
             return {static_cast<int>(code), std::system_category()};
         }
         Sleep(5u << attempt); // 5 + 10 + 20 + 40 ms at most per rename
+    }
+}
+
+void Entry::RenameStagedArchive(const Path& source) const {
+    if (staging.empty()) throw std::logic_error("Archive has no staging directory");
+    const auto output = staging / L"output";
+    for (const auto* ext : {L".pak", L".utoc", L".ucas"}) {
+        const auto from = output / source.filename().replace_extension(ext);
+        const auto to = output / toc.filename().replace_extension(ext);
+        if (from == to) continue;
+        if (auto error = RenameWithRetry(from, to))
+            throw fs::filesystem_error("Could not rename staged archive", from, to, error);
     }
 }
 
@@ -133,12 +144,12 @@ void Entry::Publish(const Path& output) {
             (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
             throw std::runtime_error("Cache entry is not a replaceable directory");
         }
-        if (auto error = RenameSlot(slot, previous)) {
+        if (auto error = RenameWithRetry(slot, previous)) {
             throw fs::filesystem_error("Could not park previous cache", slot, previous, error);
         }
     }
-    if (auto error = RenameSlot(output, slot)) {
-        if (repairing && RenameSlot(previous, slot)) {
+    if (auto error = RenameWithRetry(output, slot)) {
+        if (repairing && RenameWithRetry(previous, slot)) {
             trace.Record("old cache retained at " + previous.u8string());
         }
         throw fs::filesystem_error("Could not publish cache", output, slot, error);
@@ -380,11 +391,7 @@ custom_model_import::ImportedContainer PrepareStockPack(
     if (bundled) WriteStockResource(recipe, stock.bundledRecipe);
     auto report = custom_model_import::PrepareStockFitRebirth105(stock.source, recipe, output, rig, fresh);
     // Deployment tools can rename the loose source to set load priority.
-    for (const auto* ext : {L".pak", L".utoc", L".ucas"}) {
-        const auto from = stock.source.filename().replace_extension(ext);
-        const auto to = entry.toc.filename().replace_extension(ext);
-        if (from != to) fs::rename(output / from, output / to);
-    }
+    entry.RenameStagedArchive(stock.source);
     if (bundled) WriteStockResource(output / L"retroFITS.json", stock.bundledProfile);
     auto result = catalog(report);
     trace.conversion = "converted";

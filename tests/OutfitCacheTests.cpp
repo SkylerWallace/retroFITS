@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include "../src/OutfitCache.h"
+#include "../src/CacheWarmup.h"
 #include "../src/CacheMaintenance.h"
 #include "../src/Startup.h"
 
@@ -592,6 +593,32 @@ static void CheckMaintenance(const Path& end) {
     assert(ReadBytes(profile) == Bytes({9}) && ReadBytes(extra.parent_path() / "notes.bak") == Bytes({1}));
 }
 
+static void CheckStagedRename(const Path& root) {
+    Trace trace(Log, L"Generated", root / "Original.utoc");
+    Entry entry(root / "published/Generated.utoc", trace);
+    const auto output = entry.Stage() / "output";
+    Fixture(output / "Original.utoc");
+    HANDLE file = CreateFileW((output / "Original.ucas").c_str(), GENERIC_READ, FILE_SHARE_READ,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    assert(file != INVALID_HANDLE_VALUE);
+    std::thread release([file] { Sleep(20); CloseHandle(file); });
+    try {
+        entry.RenameStagedArchive(root / "Original.utoc");
+    } catch (...) {
+        release.join();
+        throw;
+    }
+    release.join();
+    entry.RenameStagedArchive(entry.toc);
+    mod_containers::ValidateCache(output / entry.toc.filename());
+    Fixture(output / "Second.utoc");
+    bool collision = false;
+    try { entry.RenameStagedArchive("Second.utoc"); }
+    catch (const fs::filesystem_error&) { collision = true; }
+    assert(collision && fs::exists(output / "Second.pak"));
+    mod_containers::ValidateCache(output / entry.toc.filename());
+}
+
 static void CheckTemporaryLock(const Path& root) {
     Trace trace(Log, L"Temporary", root / "Temporary.utoc");
     Entry entry(root / "published/Temporary.utoc", trace);
@@ -637,6 +664,54 @@ static void CheckWarnings(const Path& folder) {
     mod_containers::ValidateCache(b);
 }
 
+static void CheckWarmup(const fs::path& end) {
+    constexpr auto gib = 1024ull * 1024 * 1024;
+    assert(warmup::Width(16, 16 * gib, 30) == 8);
+    assert(warmup::Width(6, 16 * gib, 30) == 6);
+    assert(warmup::Width(1, 16 * gib) == 1);
+    assert(warmup::Width(4, gib - 1) == 0);
+    assert(warmup::Width(warmup::Processors(0x55), 16 * gib, 30) == 4);
+    assert(warmup::Processors(std::uintptr_t{1} << 63) == 1);
+    assert(warmup::Processors(0) == 0);
+    assert(warmup::Width(4, 3 * gib, 30) == 3);
+    assert(warmup::Width(4, 16 * gib, 1) == 1);
+    assert(warmup::Width(4, 16 * gib, 0) == 0);
+    assert(warmup::Width(16, gib, 30) == 1);
+    assert(warmup::Width(16, 16 * gib, 2) == 2);
+    auto pack = [](const fs::path& folder, const char* name, uint64_t id) {
+        fs::create_directories(folder);
+        const auto file = folder / name;
+        std::ofstream(fs::path(file).replace_extension(".pak")) << "pak";
+        std::ofstream(fs::path(file).replace_extension(".ucas")) << "data";
+        char header[64] = "-==--==--==--==-";
+        std::memcpy(header + 56, &id, sizeof(id));
+        std::ofstream(fs::path(file).replace_extension(".utoc"), std::ios::binary).write(header, 64);
+    };
+    const auto plugin = end / "Mods/Example";
+    pack(plugin / "Content/Paks/WindowsNoEditor", "example", 1);
+    std::ofstream(plugin / "Example.uplugin") << "{}";
+    const auto loose = end / "Content/Paks/~mods";
+    pack(loose, "first", 2);
+    pack(loose / "copies", "duplicate", 2);
+    pack(loose, "disabled", 3);
+    pack(loose, "missing", 4);
+    fs::remove(loose / "missing.ucas");
+    const auto permit = [](const wchar_t* file) -> int { return fs::path(file).stem() != L"disabled"; };
+    const auto legacy = warmup::Candidates(end, false, permit);
+    assert(legacy.size() == 1 && legacy.front().plugin == L"Example");
+    const auto packs = warmup::Candidates(end, true, permit);
+    assert(packs.size() == 2 && warmup::Candidates(end, true, nullptr).size() == 3);
+    std::atomic<unsigned> calls{};
+    auto failed = warmup::Run(packs, 2, [&](const warmup::Pack& job) {
+        ++calls;
+        if (job.plugin.empty()) throw std::runtime_error("Simulated conversion failure");
+    });
+    assert(calls == 2 && failed == 1);
+    const auto before = warmup::Inventory(packs);
+    std::ofstream(fs::path(packs.front().pak).replace_extension(".ucas"), std::ios::app) << "changed";
+    assert(before.empty() || warmup::Inventory(packs) != before);
+}
+
 int wmain(int argc, wchar_t** argv) {
     CheckTiara(5);
     CheckTiara(6);
@@ -644,6 +719,7 @@ int wmain(int argc, wchar_t** argv) {
         ("retrofits-cache-test-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
     assert(fs::create_directory(folder));
     CheckCache(folder / "104", Target::Rebirth104);
+    CheckWarmup(folder / "warmup");
     CheckCache(folder / "105", Target::Rebirth105);
     CheckPrefixReuse(folder / "prefix");
     CheckStock(folder / "stock");
@@ -651,6 +727,7 @@ int wmain(int argc, wchar_t** argv) {
     CheckMigration(folder / "migration");
     CheckMaintenance(folder / "maintenance");
     CheckTemporaryLock(folder / "temporary");
+    CheckStagedRename(folder / "rename");
     CheckWarnings(folder / "duplicates");
     fs::remove_all(folder);
     std::cout << "Outfit cache tests passed\n";

@@ -10,32 +10,16 @@ retroFITS adds outfit and weapon customization to FINAL FANTASY VII REBIRTH. Ope
 
 ## Install
 
-**With [reFramework](https://github.com/SkylerWallace/reFramework/releases/latest)** — Install `retroFITS.zip` with Vortex or extract it into your game folder. Use the current reFramework 1.1.0 download or later. The ZIP contains only `End\Mods\retroFITS\D3DCompiler_43.dll`, with the manifest and licenses embedded. Open **Options → Mods → retroFITS → Outfit Editor**.
+**[reLink](https://github.com/SkylerWallace/reFramework/releases/latest) is required.** Install the latest version before retroFITS.
 
-**Standalone** — Download the [individual DLL](https://github.com/SkylerWallace/retroFITS/releases/latest/download/D3DCompiler_43.dll) and place it beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Use only one installation method. Never overwrite reFramework's DLL.
-
-**If another mod uses `D3DCompiler_43.dll`, leave it in place.** Check the filename options below before extracting or deploying retroFITS.
-
-<details>
-<summary>Alternate DLL filenames for Windows (retroFITS 1.1.0 or later)</summary>
-
-Use **one** of these names in `End\Binaries\Win64` beside `ff7rebirth_.exe`.
-
-- `D3DCompiler_43.dll` — default and the only supported name for 1.0.0.
-- `d3d9.dll` — use this if another mod needs the default name.
-- `d3d11.dll`, `dxgi.dll`, `dsound.dll`, `winmm.dll`, `xinput1_3.dll`, `hid.dll`, or `dwmapi.dll` — other options if the first two are taken.
-
-1. Close Rebirth. If Vortex manages retroFITS, disable retroFITS and deploy that change first.
-2. Extract the Nexus archive to a temporary folder or use the standalone GitHub DLL. Rename **only the retroFITS DLL** to an unused name above, then copy it into `End\Binaries\Win64`.
-3. Keep just one copy of retroFITS. Use the same filename when updating or uninstalling.
-
-If the game fails to start or another mod stops working, try a different unused name. Never overwrite another mod's files.
-
-</details>
+1. Close Rebirth. If you're upgrading, remove the old retroFITS package first. Keep your settings and outfit packs.
+2. Install reLink. Its `D3DCompiler_43.dll` belongs in `End\Binaries\Win64`.
+3. Install `retroFITS.zip` with Vortex or extract it into the game folder that contains `End`. The ZIP contains only `End\Mods\retroFITS\D3DCompiler_43.dll`. Keep both DLLs in their own folders.
+4. Launch Rebirth and open **Options → Mods → retroFITS** for settings and the **Outfit Editor**.
 
 **Upgrading from the previous layout** — Close the game and move the old `End\Binaries\Win64\reFramework\Mods\retroFITS` folder outside the game before installing. For Vortex, uninstall the old package through Vortex and deploy the new one. Keep the framework DLL and `retroFITS.ini` beside the game executable. Duplicate mod IDs block startup of both copies.
 
-Launch the game. In the Default profile retroFITS starts before outfit packs on the first launch and after updates. Configure it under **Options → Mods → retroFITS**. To update, close the game and replace the nested package. If you turned off **retroFITS**, it stays off. Remove packs that require conversion before disabling or uninstalling the loader.
+In the Default profile, retroFITS starts before outfit packs on the first launch and after updates. If you turned off **retroFITS**, it stays off. Remove packs that require conversion before disabling or uninstalling the loader.
 
 See the [installation and troubleshooting guide](docs/Install.txt) for updates, removal, and outfit pack layout.
 
@@ -165,6 +149,6 @@ Leave original loose archives in place. Automatic import on 1.005 uses the archi
 
 Install Visual Studio 2022 or Visual Studio Build Tools with the **Desktop development with C++** workload and a Windows SDK, plus Rust with the Windows MSVC toolchain. Run `Build.cmd` from Command Prompt. The build uses the static MSVC runtime and produces `build\D3DCompiler_43.dll` with the [native portrait worker](tools/in-game-portraits/headless/README.md).
 
-Runtime source lives in `src/`, user and author documentation in `docs/`, and Collection profiles and tooling in `profiles/collection/`. Keep local builds, research, and release archives in the ignored `build/` directory. See [Release packaging](docs/Release.md) for the standalone DLL release.
+Runtime source lives in `src/`, user and author documentation in `docs/`, and Collection profiles and tooling in `profiles/collection/`. Keep local builds, research, and release archives in the ignored `build/` directory. See [Release packaging](docs/Release.md) for instructions on preparing `retroFITS.zip`.
 
 The mesh converter includes code from [FFVII-Rebirth-Mesh-Patcher](https://github.com/nikolaybutnik/FFVII-Rebirth-Mesh-Patcher). See [MeshCompatibility.LICENSE](MeshCompatibility.LICENSE).

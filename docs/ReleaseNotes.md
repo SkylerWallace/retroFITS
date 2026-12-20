@@ -1,8 +1,19 @@
-# retroFITS 2.0.2
+# retroFITS 2.0.3
+
+- Fixed a crash when highlighting **Red XIII's Hellhound FIT**, even before equipping it. The preview now uses the game's Materia loader to calculate fire resistance from the linked Elemental and Fire Materia.
+- Reduced startup work when looking up game functions and preparing the outfit cache.
+
+With the latest reLink, retroFITS can prepare multiple outfit packs at once when building the cache. It limits parallel work based on the processors available to the game, free memory, and the number of eligible packs. Unchanged collections skip the parallel pass.
 
 ## Installation and compatibility
 
+**[reLink](https://github.com/SkylerWallace/reFramework/releases/latest) is required.** Install the latest reLink first, then install `retroFITS.zip` with Vortex or extract it into the game folder. See the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt) for upgrades and troubleshooting. See the [mesh compatibility license](https://github.com/SkylerWallace/retroFITS/blob/main/MeshCompatibility.LICENSE).
+
 Shader Injector 2.2.1 can crash at startup with Async Shader Compile 0.7.0. reLink warns about this combination under **Options → Mods → Compatibility**. Shader Injector 3.0.0 is expected to fix the conflict. On older versions, try the [temporary workaround](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt). Disable only Shader Injector, let retroFITS finish preparing outfits at the title menu, quit normally, and re-enable Shader Injector. Keep the same profile and cache. You may need to repeat this after adding or updating outfit packs.
+
+# retroFITS 2.0.2
+
+Improved compatibility with mods that hook ProcessEvent before retroFITS starts, allowing modular outfit functionality to initialize.
 
 # retroFITS 2.0.1
 
@@ -13,11 +24,9 @@ Shader Injector 2.2.1 can crash at startup with Async Shader Compile 0.7.0. reLi
 
 ## Install
 
-**With [reFramework](https://github.com/SkylerWallace/reFramework/releases/latest)** — Download [retroFITS.zip](https://github.com/SkylerWallace/retroFITS/releases/download/v2.0.1/retroFITS.zip). Install with Vortex or extract into your FINAL FANTASY VII REBIRTH game folder. The only file is `End\Mods\retroFITS\D3DCompiler_43.dll`. It embeds the manifest and licenses. Use the current reFramework 1.1.0 download or later. If your framework ZIP included a separate notices file, download it again for embedded manifest support. Leave reFramework's DLL in `End\Binaries\Win64`.
+**[reLink](https://github.com/SkylerWallace/reFramework/releases/latest) is required.** Close the game and remove the previous retroFITS package. Install the latest reLink, then install [retroFITS.zip](https://github.com/SkylerWallace/retroFITS/releases/download/v2.0.1/retroFITS.zip) with Vortex or extract it into the game folder. Leave reLink in `End\Binaries\Win64` and retroFITS in `End\Mods\retroFITS`.
 
-**Standalone** — Download only [D3DCompiler_43.dll](https://github.com/SkylerWallace/retroFITS/releases/download/v2.0.1/D3DCompiler_43.dll) and place it beside `ff7rebirth_.exe`. Use one installation method at a time.
-
-Close the game and remove your previous retroFITS loader before switching methods. Keep your settings and outfit packs. See the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/v2.0.1/docs/Install.txt) and [mesh compatibility license](https://github.com/SkylerWallace/retroFITS/blob/v2.0.1/MeshCompatibility.LICENSE).
+Keep your settings and outfit packs. See the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt) and [mesh compatibility license](https://github.com/SkylerWallace/retroFITS/blob/v2.0.1/MeshCompatibility.LICENSE).
 
 # retroFITS 1.3.0
 
@@ -37,11 +46,11 @@ During the LOVELESS performance, retroFITS now leaves stage costumes and scripte
 
 ## Installing or updating
 
-Close Rebirth and replace your existing retroFITS DLL using the same filename. For a new install, place `D3DCompiler_43.dll` beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Keep only one copy of retroFITS. You can leave your profiles and cache in place.
+For current installations, follow the [retroFITS installation guide](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt).
 
-All nine supported DLL filenames passed startup checks on Steam for Windows 1.004 and 1.005 (build 23447986). In-game verification of the new LOVELESS controls and Chapter 12 behavior is pending. Epic 1.005 and Steam Deck remain unverified.
+Startup checks passed on Steam for Windows 1.004 and 1.005 (build 23447986). In-game verification of the new LOVELESS controls and Chapter 12 behavior is pending. Epic 1.005 and Steam Deck remain unverified.
 
-**Known startup conflict** — Shader Injector combined with a game-local D3D12 wrapper can cause a fatal error. If affected, try disabling the wrapper through your mod manager. Leave Windows system files alone.
+**Known startup conflict** — Shader Injector combined with a game-local D3D12 wrapper can cause a fatal error. See the [current installation guide](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt) for affected versions and troubleshooting.
 
 [Installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.3.0/docs/Install.txt) · [Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.3.0/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.3.0/MeshCompatibility.LICENSE)
 
@@ -80,9 +89,9 @@ Mod authors can add [`moogleMesh` to an outfit profile](https://github.com/Skyle
 
 ## Installing or updating
 
-Close Rebirth and replace your existing retroFITS DLL using the same filename. For a new install, place `D3DCompiler_43.dll` beside `ff7rebirth_.exe` in `End\Binaries\Win64`. Keep only one copy of retroFITS. You can leave the cache and profiles in place.
+For current installations, follow the [retroFITS installation guide](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt).
 
-Startup passed with all nine supported DLL filenames on Steam for Windows 1.004 and 1.005 (build 23447986). Gameplay checks for the new menus and moogle pairings are pending. Epic 1.005 and Steam Deck remain unverified.
+Startup checks passed on Steam for Windows 1.004 and 1.005 (build 23447986). Gameplay checks for the new menus and moogle pairings are pending. Epic 1.005 and Steam Deck remain unverified.
 
 [Installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/Install.txt) · [Verification details](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/ReleaseChecks.md) · [Mesh converter license](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/MeshCompatibility.LICENSE)
 
@@ -106,7 +115,6 @@ Your character's default outfit stays first, followed by starred outfits and var
 - Outfit previews request the highest available texture detail to reduce blur on modded portraits.
 - More wardrobe controls are recognized, including parts that use material indices. Confirming a variant keeps it selected while you adjust its options.
 - On 1.005, compatible loose weapon replacements in `~mods` appear as separate choices in **Weapon Appearance**.
-- Windows users can choose from eight alternate DLL filenames if another mod already uses the default.
 
 <details>
 <summary>Guest characters (story spoilers)</summary>
@@ -119,9 +127,7 @@ While exploring as Zack, press **Menu** and select **Materia & Equipment**. If M
 
 ## Installing or updating
 
-Close Rebirth. Download **D3DCompiler_43.dll** below and place it in `End\Binaries\Win64` beside `ff7rebirth_.exe`. To update, replace your existing retroFITS DLL and keep your packs and saves.
-
-**If another mod uses that filename**, leave it in place. Rename the downloaded retroFITS DLL to `d3d9.dll` if available, or choose an unused name from the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/v1.2.0/docs/Install.txt). Keep only one copy of retroFITS.
+For current installations, follow the [retroFITS installation guide](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt).
 
 Tested on Steam for Windows 1.004 and 1.005 (build 23447986). Epic 1.005 and Steam Deck are unverified for this release. Outfit and weapon packs are separate downloads.
 

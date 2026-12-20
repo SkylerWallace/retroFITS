@@ -18,12 +18,15 @@
 #include "ModContainers.h"
 #include "ModularNativeBindings.h"
 #include "NativePortrait.h"
+#include "NativeRegistrations.h"
+#include "OptionalBindings.h"
 #include "OutfitEffects.h"
 #include "FitElemental.h"
 #include "OutfitEditor.h"
 #include "OutfitRefresh.h"
 #include "Loveless.h"
 #include "OutfitCache.h"
+#include "CacheWarmup.h"
 #include "CacheMaintenance.h"
 #include "CacheLocation.h"
 #include "Startup.h"
@@ -111,17 +114,9 @@ T At(Binding binding) {
 
 using ObjectSetter = void(*)(void*, void*);
 
-struct ImageSection {
-    std::uintptr_t start{};
-    std::size_t size{};
+using native_registration::ImageSection;
 
-    bool Contains(std::uintptr_t address, std::size_t length) const {
-        return address >= start && length <= size && address - start <= size - length;
-    }
-};
-
-template<class Match>
-std::uintptr_t FindRegisteredNative(std::string_view name, std::size_t wrapperSize, Match match) {
+native_registration::Image NativeImage() {
     const auto* pe = ImageAt<const IMAGE_NT_HEADERS64*>(ImageAt<const IMAGE_DOS_HEADER*>(0)->e_lfanew);
     auto* header = IMAGE_FIRST_SECTION(pe);
     ImageSection code, readOnly;
@@ -130,27 +125,12 @@ std::uintptr_t FindRegisteredNative(std::string_view name, std::size_t wrapperSi
         if (std::memcmp(header->Name, ".text\0", 6) == 0) code = section;
         if (std::memcmp(header->Name, ".rdata\0", 7) == 0) readOnly = section;
     }
-    if (!code.start || !readOnly.start) return 0;
+    return {code, readOnly};
+}
 
-    std::uintptr_t resolved{};
-    for (std::size_t i = 0; i + 2 * sizeof(std::uintptr_t) <= readOnly.size;
-         i += sizeof(std::uintptr_t)) {
-        const auto* entry = reinterpret_cast<const std::byte*>(readOnly.start + i);
-        std::uintptr_t registeredName, wrapper;
-        std::memcpy(&registeredName, entry, sizeof(registeredName));
-        if (!readOnly.Contains(registeredName, name.size() + 1)) continue;
-        const auto* candidateName = reinterpret_cast<const char*>(registeredName);
-        if (candidateName[name.size()] || std::memcmp(candidateName, name.data(), name.size()) != 0) {
-            continue;
-        }
-        std::memcpy(&wrapper, entry + sizeof(registeredName), sizeof(wrapper));
-        if (!code.Contains(wrapper, wrapperSize)) continue;
-        const auto target = match(wrapper, code, readOnly);
-        if (!target) continue;
-        if (resolved && resolved != target) return 0;
-        resolved = target;
-    }
-    return resolved;
+template<class Match>
+std::uintptr_t FindRegisteredNative(std::string_view name, std::size_t wrapperSize, Match match) {
+    return native_registration::LookupPass::Find(NativeImage(), name, wrapperSize, match);
 }
 
 ObjectSetter MaterialPackSetter() {
@@ -594,15 +574,6 @@ constexpr NamedNativeCall kNamedLookupAccessoryEffects104{
     {0x93, 0x66, 0x0A, 0x00, 0x48, 0x8B, 0x55, 0xD0, 0x48, 0x8D, 0x4D, 0xD8, 0xE8}, {0x48, 0x8B, 0x4D},
     [] { return Binding::lookupAccessoryEffects; },
     0, {}, 0, {}, 0, Binding::lookupAccessoryEffects,
-};
-
-constexpr NamedNativeCall kNamedLookupMateria{
-    "OnMateriaEditListSetupItem", 0x1DB,
-    {0x19, 0x3E, 0xCC, 0xFC, 0x48, 0x8B, 0x55, 0x7F, 0x48, 0x8D, 0x4D, 0xCF, 0xE8}, {0x48, 0x8B, 0x55},
-    [] { return Binding::lookupMateria; },
-    0, {},
-    0, {}, 0,
-    Binding::lookupMateria,
 };
 
 constexpr NamedNativeCall kNamedReserveShopProductNames{
@@ -2778,10 +2749,7 @@ std::filesystem::path PrepareLooseStockOutfits(const std::filesystem::path& toc,
         const auto output = entry.Stage() / L"output";
         registrations = custom_model_import::PrepareAutomaticStockFitRebirth105(toc, output, plugin, recognized);
         if (!registrations.empty()) {
-            for (const auto* extension : {L".pak", L".utoc", L".ucas"}) {
-                auto filename = toc.filename().replace_extension(extension);
-                fs::rename(output / filename, output / (plugin + extension));
-            }
+            entry.RenameStagedArchive(toc);
             std::ofstream report(output / L"appearances.tsv", std::ios::binary);
             for (const auto& registration : registrations) {
                 report << unsigned(registration.player) << (registration.weapon ? "\tW\t" : "\tO\t")
@@ -2825,7 +2793,7 @@ struct PendingArchive {
     std::function<void()> accepted;
 };
 
-int PrepareLooseArchive(const RF_Request& request, PendingArchive& pending) {
+int PrepareLooseFiles(const RF_Request& request, PendingArchive& pending, bool warmup) {
     namespace fs = std::filesystem;
     const auto pak = request.source;
     const bool useIoStore = request.ioStore != 0;
@@ -2953,6 +2921,7 @@ int PrepareLooseArchive(const RF_Request& request, PendingArchive& pending) {
             }
         }
     } catch (const std::exception& failure) {
+        if (warmup) throw;
         if (trace.source.empty()) trace = outfit_cache::Trace(Log, {}, fs::path(pak));
         trace.Record(std::string("loose preparation failed: ") + failure.what());
         if (managed || trace.required || localStockReplacement || automaticStockReplacement || weaponReplacement)
@@ -2968,6 +2937,66 @@ int PrepareLooseArchive(const RF_Request& request, PendingArchive& pending) {
         looseStockAppearances.push_back({std::move(plugin), std::move(author), std::move(outfits), std::move(weapons)});
     };
     return RF_REPLACE;
+}
+
+outfit_cache::warmup::Permit canPrepareArchive{};
+
+void WarmOutfitCache() noexcept {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        // A failed scan should fall back once, not retry on every mount.
+        try {
+            namespace fs = std::filesystem;
+            namespace warmup = outfit_cache::warmup;
+            if (!canPrepareArchive) return;
+            DWORD_PTR processMask{}, systemMask{};
+            MEMORYSTATUSEX memory{};
+            memory.dwLength = sizeof(memory);
+            if (!GetProcessAffinityMask(GetCurrentProcess(), &processMask, &systemMask) ||
+                !GlobalMemoryStatusEx(&memory)) return;
+            const auto processors = warmup::Processors(processMask);
+            if (warmup::Width(processors, memory.ullAvailPhys) < 2) return;
+            wchar_t executable[MAX_PATH]{};
+            const auto length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
+            if (!length || length >= MAX_PATH) return;
+            const auto bin = fs::path(executable).parent_path();
+            const auto start = GetTickCount64();
+            const auto end = bin.parent_path().parent_path();
+            const auto packs = warmup::Candidates(end, !legacyRuntime, canPrepareArchive);
+            const auto width = warmup::Width(processors, memory.ullAvailPhys, packs.size());
+            if (width < 2) return;
+            const auto cache = fits_cache::ArchiveRoot(end / L"Mods");
+            const auto hint = cache / L".discovery" / (legacyRuntime ? L"parallel104" : L"parallel105");
+            const auto inventory = warmup::Inventory(packs);
+            if (!inventory.empty() && inventory == startup::records::ReadRecord(hint, inventory.size())) return;
+
+            const auto target = legacyRuntime ? mesh_compatibility::Target::Rebirth104 :
+                                                mesh_compatibility::Target::Rebirth105;
+            const auto failed = warmup::Run(packs, width, [&](const warmup::Pack& pack) {
+                if (pack.plugin.empty()) {
+                    const auto name = pack.pak.filename();
+                    const RF_Request request{sizeof(RF_Request), RF_LOOSE_ARCHIVE, 0, 1,
+                                             pack.pak.c_str(), name.c_str(), 0};
+                    PendingArchive pending;
+                    // Never invoke the acceptance callback during cache preparation.
+                    PrepareLooseFiles(request, pending, true);
+                } else {
+                    const auto toc = fs::path(pack.pak).replace_extension(L".utoc");
+                    outfit_cache::Trace trace(Log, pack.plugin, toc);
+                    outfit_cache::PrepareInstalledPack(cache, toc, pack.plugin, trace, target);
+                }
+            });
+            if (!inventory.empty() && !failed) startup::records::Publish(hint, inventory);
+            Log(("Parallel outfit cache pass packs=" + std::to_string(packs.size()) +
+                 " workers=" + std::to_string(width) + " retries=" + std::to_string(failed) +
+                 " elapsed_ms=" + std::to_string(GetTickCount64() - start) + "\r\n").c_str());
+        } catch (...) { Log("Parallel cache pass unavailable. Continuing ordinary archive preparation.\r\n"); }
+    });
+}
+
+int PrepareLooseArchive(const RF_Request& request, PendingArchive& pending) {
+    WarmOutfitCache();
+    return PrepareLooseFiles(request, pending, false);
 }
 
 std::wstring NativeOutfitKey(const std::filesystem::path& path) {
@@ -3008,6 +3037,7 @@ void ApplyOutfitFamilyEffects(const std::vector<dresscode_catalog::Outfit>& outf
 
 template<mesh_compatibility::Target target>
 int PreparePluginArchive(const NativePakPath* filename, PendingArchive& pending) {
+    WarmOutfitCache();
     namespace fs = std::filesystem;
 
     std::wstring key;
@@ -12391,15 +12421,12 @@ bool LoadFitRecord(fit_elemental::Record& bytes, const outfit_effects::Materia& 
     std::transform(id.begin(), id.end(), asciiId.begin(),
         [](wchar_t ch) { return static_cast<char>(ch); });
     const auto name = CostumeSpec(asciiId.c_str());
-    using LookupMateria = void*(*)(void*, std::uint64_t);
-    const auto lookup = ResolveNamedCall<LookupMateria, kNamedLookupMateria>();
-    alignas(8) std::array<std::byte, 0x20> accessor{};
-    lookup(accessor.data(), name);
-    if (!Field<void*>(accessor.data(), 8)) return false;
     auto* record = bytes.data();
     ResolveNamedCall<void*(*)(void*), kNamedConstructMateriaRecord>()(record);
-    std::memcpy(record + 0x120, accessor.data() + 8, 0x11);
-    std::memcpy(record + 0xDC, &name, sizeof(name));
+    // Elemental reads the Materia row's level data even during a FIT preview.
+    // Let the game populate the complete record, including its typed accessor.
+    ResolveNamedCall<void(*)(void*, std::uint64_t), kNamedLoadMateriaRecord>()(record, name);
+    if (!Field<void*>(record, 0x120)) return false;
     const auto rank = (std::min)(entry.level, static_cast<int>(row->maxLevel));
     std::memcpy(record + 0xE8, &rank, sizeof(rank));
     std::memset(record + 0xEC, 0, 8); // No level bonus or inherited support flags.
@@ -13086,11 +13113,9 @@ std::uint8_t SelectMenu() {
     return mainMenu;
 }
 
-bool Install() {
+bool Install(const rebirth_addr::Result& site) {
     // Patch only the Options button's route selection, leaving every other
     // consumer of the field flags and stfComn_Release_MainMenu unchanged.
-    const auto site = rebirth_addr::run_rule(
-        "PE8 ?? ?? ?? ?? 88 83 BC 03 00 00 84 C0 74 09 33 D2 B1 01 E8 ?? ?? ?? ??|Tt");
     if (!site) return false;
     const auto route = DirectCallTarget(site.address);
     const auto check = route + 0x128;
@@ -13132,7 +13157,7 @@ bool Install() {
 }
 }
 
-bool InstallZackGearLocks() {
+bool InstallZackGearLocks(const rebirth_addr::Result& remove) {
     // The two slot handlers, quick removal, and the party-wide editor share
     // the same per-player materia query. Intercept its final flag read only.
     const auto slotCheck = [](std::uintptr_t wrapper, const ImageSection& code,
@@ -13158,9 +13183,6 @@ bool InstallZackGearLocks() {
     materia.expected[0] = 0xE9;
 
     // Armor and accessory quick removal bypass the normal category press.
-    const auto remove = rebirth_addr::run_rule(
-        "P83 F8 FF 0F 84 ?? ?? ?? ?? 8A CB E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? "
-        "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 8A ?? 8A CB E8|Tt");
     if (!remove) return false;
     Patch patches[]{
         materia,
@@ -13200,24 +13222,7 @@ bool InstallGuestEquipmentAccess() {
     return InstallCheckedCalls(patches);
 }
 
-bool InstallGuestCategoryHover() {
-    // Both button delegates independently choose BtnHover or its disabled
-    // counterpart. The reverse animation has a different call site on 1.005.
-    constexpr auto enter =
-        "PE8 ?? ?? ?? ?? 48 8B CB 84 C0 74 0E E8 ?? ?? ?? ?? "
-        "48 8B 15 ?? ?? ?? ?? EB 0C E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? C5 FA 10 05 ?? ?? ?? ?? "
-        "C5 FA 11 44 24 28 41 B9 01 00 00 00 C7 44 24 20 00 00 00 00 C5 E8 57 D2 48 8B C8 E8|+11|Tt";
-    constexpr auto leave104 =
-        "PE8 ?? ?? ?? ?? 48 8B CB 84 C0 74 0E E8 ?? ?? ?? ?? "
-        "48 8B 15 ?? ?? ?? ?? EB 0C E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? C5 FA 10 05 ?? ?? ?? ?? "
-        "C5 FA 11 44 24 28 41 B9 01 00 00 00 C7 44 24 20 01 00 00 00 C5 E8 57 D2 48 8B C8 E8|+11|Tt";
-    constexpr auto leave105 =
-        "PE8 ?? ?? ?? ?? 48 8B CB 84 C0 74 0E E8 ?? ?? ?? ?? "
-        "48 8B 15 ?? ?? ?? ?? EB 0C E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? C5 FA 10 05 ?? ?? ?? ?? "
-        "41 B9 01 00 00 00 48 8B C8 C5 FA 11 44 24 28 C5 E8 57 D2 44 89 4C 24 20 E8|+11|Tt";
-    const char* rules[]{enter, legacyRuntime ? leave104 : leave105};
-    rebirth_addr::Result sites[2];
-    rebirth_addr::run_rules(rules, std::size(rules), sites);
+bool InstallGuestCategoryHover(const std::array<rebirth_addr::Result, 2>& sites) {
     const auto setup = At<std::uintptr_t>(kEquipment.setupCategory.target) + 0x101;
     if (!rebirth_addr::pattern_at(setup - 0x42, "48 8B 15") ||
         !rebirth_addr::pattern_at(setup - 0x33, "48 8B 15")) return false;
@@ -13256,13 +13261,9 @@ ScreenshotNotification* ShowScreenshotNotification(void* manager, ScreenshotNoti
     return result;
 }
 
-bool InstallScreenshotNotificationHook() {
+bool InstallScreenshotNotificationHook(const rebirth_addr::Result& site) {
     // Start at the localized success text and verify the AddNotification call
     // after the screenshot has been written. Other Slate notifications bypass this site.
-    const auto site = rebirth_addr::run_rule(
-        "WHighResScreenshotSavedAs|R|-3|?4C 8D 0D ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 15"
-        "|+C2|?E8 ?? ?? ?? ?? 4C 8D 45 E0 48 8B C8 48 8D 54 24 40 E8 ?? ?? ?? ?? 48 8D 4C 24 40 E8"
-        "|+11|Tt");
     if (!site) return false;
     const auto target = DirectCallTarget(site.address);
     if (!rebirth_addr::pattern_at(target, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 B8 60 00 00 00 E8"
@@ -13299,11 +13300,8 @@ void RequestPortraitScreenshot(const GameArray<wchar_t>* name, bool showUi, bool
     requestGameScreenshot(name, showUi, false);
 }
 
-bool InstallPortraitScreenshotPathHook() {
+bool InstallPortraitScreenshotPathHook(const rebirth_addr::Result& site) {
     // FViewport::Draw reads the high-res filename length before this RequestScreenshot call.
-    const auto site = rebirth_addr::run_rule(
-        "PE8 ?? ?? ?? ?? 48 8D 4C 24 40 83 78 50 01 41 0F 9E C0 33 D2 "
-        "E8 ?? ?? ?? ?? 48 8B 4C 24 40 48 85 C9 74 05 E8 ?? ?? ?? ?? 48 8B CB E8|Tt");
     if (!site) return false;
     const auto config = DirectCallTarget(site.address);
     const auto request = site.address + 0x14;
@@ -13332,11 +13330,9 @@ bool FilterPortraitInput(void* handler, Args... args) {
     return reinterpret_cast<Callback>(originalSlateInput[static_cast<std::size_t>(input)])(handler, args...);
 }
 
-bool InstallPortraitInputHooks() {
+bool InstallPortraitInputHooks(const rebirth_addr::Result& table) {
     // The FSlateApplication constructor stores this FGenericApplicationMessageHandler vtable.
     // The Windows input gate handles keyboard and mouse. Controller events bypass that gate.
-    const auto table = rebirth_addr::run_rule(
-        "P48 8D 05 ?? ?? ?? ?? 41 83 C8 FF 48 89 86 18 01 00 00 4C 89 A6 20 01 00 00|@3|Tr");
     if (!table) return false;
     const struct {
         std::size_t offset;
@@ -13435,26 +13431,30 @@ bool Install(const RF_DualHost* host = nullptr) {
         if (BindAddressMap(layout, Log, hosted)) {
             if (host && (!fitPages::Register(host) || !ConnectFramework(host->archives)))
                 return false;
+            native_registration::LookupPass registrations(NativeImage());
             modular_outfit::Available();
             if (!(legacy ? InstallRebirth104() : InstallRebirth105())) return false;
-            if (!legacy || fitsEquip104Installed) {
-                if (InstallGuestEquipmentAccess()) {
+            const bool equipment = !legacy || fitsEquip104Installed;
+            const bool guest = equipment && InstallGuestEquipmentAccess();
+            const auto optional = optional_bindings::Resolve(legacy, guest);
+            if (equipment) {
+                if (guest) {
                     Log("Zack and Sephiroth Weapon and FITS access enabled\r\n");
-                    const bool locked = InstallZackGearLocks();
+                    const bool locked = InstallZackGearLocks(optional.quickRemove);
                     Log(locked ? "Zack materia and gear removal locked\r\n" : "Zack gear lock checks failed\r\n");
-                    Log(locked && zack_menu::Install() ? "Zack field menu enabled\r\n"
+                    Log(locked && zack_menu::Install(optional.fieldMenu) ? "Zack field menu enabled\r\n"
                                              : "Zack field menu checks did not match, retaining native routing\r\n");
-                    Log(InstallGuestCategoryHover() ? "Guest Weapon and FITS hover animations enabled\r\n"
+                    Log(InstallGuestCategoryHover(optional.hover) ? "Guest Weapon and FITS hover animations enabled\r\n"
                                                     : "Guest hover checks did not match. Keeping native animations.\r\n");
                 } else {
                     Log("Guest equipment checks did not match. Keeping native restrictions.\r\n");
                 }
             }
-            Log(InstallPortraitScreenshotPathHook() ? "Portrait screenshot path hook installed\r\n"
+            Log(InstallPortraitScreenshotPathHook(optional.path) ? "Portrait screenshot path hook installed\r\n"
                                                      : "Portrait screenshot path hook unavailable on this build\r\n");
-            Log(InstallScreenshotNotificationHook() ? "Portrait screenshot popup hook installed\r\n"
+            Log(InstallScreenshotNotificationHook(optional.notification) ? "Portrait screenshot popup hook installed\r\n"
                                                      : "Portrait screenshot popup hook unavailable on this build\r\n");
-            Log(InstallPortraitInputHooks() ? "Portrait input guard installed\r\n"
+            Log(InstallPortraitInputHooks(optional.input) ? "Portrait input guard installed\r\n"
                                              : "Portrait input guard unavailable on this build\r\n");
             return true;
         }
@@ -13747,6 +13747,11 @@ extern "C" __declspec(dllexport) int RF_StartDual(const RF_DualHost* host) {
     if (hosted || RF_IsStandalone(retrofitsModule) || !host || host->size < sizeof(*host) ||
         host->version != RF_DUAL_V1 || !host->module || !host->registerPage || !host->archives) return 0;
     const auto module = static_cast<HMODULE>(host->module);
+    // The host chooses whether to request parallel preparation and approves
+    // each candidate separately. Older hosts use the ordinary mount path.
+    const auto warm = reinterpret_cast<int(*)()>(GetProcAddress(module, "RF_UseParallelOutfitCache"));
+    if (warm && warm())
+        canPrepareArchive = reinterpret_cast<decltype(canPrepareArchive)>(GetProcAddress(module, "RF_CanPrepareRetroFITS"));
     connectEquipment = reinterpret_cast<decltype(connectEquipment)>(GetProcAddress(module,"RF_ConnectRetroFITS"));
     layoutRoom = reinterpret_cast<decltype(layoutRoom)>(GetProcAddress(module,"RF_LayoutRetroFITSRoom"));
     if (!connectEquipment || !layoutRoom) return 0;

@@ -9,7 +9,7 @@ Both files use [retroFITS.schema.json](../retroFITS.schema.json).
 retroFITS applies the bundled profile first, then the matching file in
 `.retroprofiles`.
 
-## Player overrides in reFramework
+## Player overrides in reLink
 
 Use **Options > Mods > retroFITS > Outfit Editor**, then pick a character
 and an equippable FIT. This requires the matching builds with the V2
@@ -52,7 +52,7 @@ resets and rank-specific Materia. Battle-start statuses trigger in the next
 battle. Restart for rarity, maximum rank, and AP costs. Until then the current
 rank plan determines which Materia are active.
 
-Changes apply across saves and reFramework loadouts. Only the equipped FIT supplies effects. Appearance
+Changes apply across saves and reLink loadouts. Only the equipped FIT supplies effects. Appearance
 overrides remain cosmetic. Infantry helmet variants share a definition.
 Imported FITs use stable outfit keys under the character.
 
