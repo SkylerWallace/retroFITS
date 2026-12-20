@@ -195,6 +195,33 @@ disable those replacements to isolate the problem. If retroFITS skips a
 recognized loose outfit after a failed conversion, %TEMP%\retroFITS.log
 identifies the archive and preparation error.
 
+Shader Injector 2.2.1 and Async Shader Compile 0.7.0 can crash together
+during startup. Shader Injector 3.0.0 is expected to fix this conflict.
+Update to 3.0.0 or later when available.
+
+Temporary workaround for older versions of Shader Injector
+
+1. Close the game and disable only Shader Injector in your mod manager.
+   Leave Async Shader Compile, reLink, retroFITS, and your outfit packs
+   enabled.
+2. Launch the game with your usual profile. If Startup Recovery appears,
+   choose Retry Loadout and confirm the restart while Shader Injector
+   stays disabled. Safe Mode skips the mods that build the outfit cache.
+3. Wait for outfit preparation to finish and the title menu with Options
+   to appear. Quit the game normally.
+4. Re-enable Shader Injector and launch again with the same profile.
+   Keep the outfit cache intact.
+
+Using cached outfits can shorten startup, but this workaround depends
+on timing. If you add or update outfit packs or clear the cache, you
+may need to repeat these steps. If crashes continue, leave Shader
+Injector disabled until you can update.
+
+reLink warns about the known pair under Options > Mods > Compatibility
+and in %TEMP%\reFramework-Settings-<process ID>.log. reLink leaves both
+graphics DLLs unchanged. If the game crashes before you can open Options,
+save ShaderInjector.log before relaunching and check the recovery message.
+
 retroFITS checks cached outfit packs as it loads them. If a cached pack
 is missing a file or fails validation, retroFITS tries to rebuild that
 entry from the installed mod. You can keep your cache and profiles when

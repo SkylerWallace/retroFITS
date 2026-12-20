@@ -41,6 +41,7 @@ See the [installation and troubleshooting guide](docs/Install.txt) for updates, 
 
 ## Compatibility
 
+- **Shader Injector 2.2.1 and Async Shader Compile 0.7.0** — This combination can crash during startup. Shader Injector 3.0.0 is expected to fix the issue. On older versions, try [building the outfit cache with Shader Injector disabled](docs/Install.txt) before enabling it again.
 - **Game versions** — Tested on Steam for Windows **1.004** and **1.005** (build **23447986**). The same DLL includes support for Epic Games Store **1.005**, which has not been verified for this release.
 - **Dresscode** — retroFITS reads Dresscode outfit registrations, including meshes, Blueprint appearances, portraits, and variants, directly from supported packs. Dresscode with Reunion Mod Loader and FFVIIHook can also run alongside retroFITS on 1.005. [Dresscode](https://www.nexusmods.com/finalfantasy7rebirth/mods/1062) · [Reunion Mod Loader](https://www.nexusmods.com/finalfantasy7rebirth/mods/1061)
 - **Selectable outfit mods** — Install supported IoStore plugins in `End\Mods` through Vortex or manually. These include Dresscode outfit plugins and outfits supplied with retroFITS profiles. retroFITS converts supported meshes when the source pack and game use different mesh formats, then caches the compatible copy. [Outfit mod formats and layout](#outfit-mods)

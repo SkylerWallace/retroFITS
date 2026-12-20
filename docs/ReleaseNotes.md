@@ -1,3 +1,9 @@
+# retroFITS 2.0.2
+
+## Installation and compatibility
+
+Shader Injector 2.2.1 can crash at startup with Async Shader Compile 0.7.0. reLink warns about this combination under **Options → Mods → Compatibility**. Shader Injector 3.0.0 is expected to fix the conflict. On older versions, try the [temporary workaround](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt). Disable only Shader Injector, let retroFITS finish preparing outfits at the title menu, quit normally, and re-enable Shader Injector. Keep the same profile and cache. You may need to repeat this after adding or updating outfit packs.
+
 # retroFITS 2.0.1
 
 ## Fixes
