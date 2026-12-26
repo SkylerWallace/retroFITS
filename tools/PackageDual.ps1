@@ -9,7 +9,7 @@ try {
     $imageText = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($dll.FullName))
     if (!$imageText.Contains("RF_StartDual"+[char]0)) { throw 'Expected a dual-mode retroFITS build' }
     foreach ($source in 'reFramework.json','MeshCompatibility.LICENSE',
-             'src/third_party/rebirth_addr/LICENSE','src/third_party/reFramework/LICENSE') {
+             'src/third_party/nlohmann/LICENSE.MIT','src/third_party/rebirth_addr/LICENSE','src/third_party/reFramework/LICENSE') {
         $bytes = [IO.File]::ReadAllBytes((Get-Item -LiteralPath $source).FullName)
         if (!$bytes.Length -or !$imageText.Contains([Text.Encoding]::Latin1.GetString($bytes))) {
             throw "Missing or outdated embedded resource for $source"

@@ -102,6 +102,15 @@ int main() {
     auto weapon = [&](const std::string& extra) {
         return R"({"schemaVersion":1,"weapons":[{)" + fields + "," + extra + "}]}";
     };
+    Write(author, "\xef\xbb\xbf" R"({"schemaVersion":1,"weapons":[{"id":"test","name":"\u96ea\ud83c\udf1f","character":"cloud","mesh":"/Test/Sword.Sword"}]})");
+    auto unicode = LoadWeaponSkins(author, Log);
+    assert(unicode && unicode->size() == 1 && unicode->front().name == L"\u96ea\U0001f31f");
+    for (const auto& bad : {weapon(R"("attack":true)"), weapon(R"("skills":{})"),
+                            weapon(R"("attack":1)") + std::string("\0junk", 5),
+                            weapon(R"("family":"\ud800")")}) {
+        Write(author, bad);
+        assert(!LoadWeaponSkins(author, Log));
+    }
     Write(author, R"({"schemaVersion":1,"weaponSkins":[{)" + fields + R"(,"baseMeshes":["WE0000_00"]}]})");
     rows = resolve();
     assert(rows.size() == 1 && rows[0].id == "test" && rows[0].baseMeshes.at(0) == "WE0000_00");

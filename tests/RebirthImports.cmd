@@ -12,6 +12,13 @@ call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 exit /b 1
 if not exist build\import-tests mkdir build\import-tests
 pushd build\import-tests || exit /b 1
+dumpbin /nologo /imports ..\D3DCompiler_43.dll > retroFITS.imports || exit /b 1
+findstr /i /c:"api-ms-win-core-winrt" /c:"RoGetActivationFactory" /c:"RoInitialize" retroFITS.imports
+if errorlevel 2 exit /b 1
+if not errorlevel 1 (
+    echo Unexpected Windows Runtime dependency in retroFITS.
+    exit /b 1
+)
 cl /nologo /std:c++17 /EHsc /MT /W4 /UNDEBUG ..\..\tests\NativeRegistrations.cpp /Fe:NativeRegistrations.exe || exit /b 1
 NativeRegistrations.exe || exit /b 1
 rem Rebirth imports D3DDisassemble by name. The modern SDK targets compiler 47.

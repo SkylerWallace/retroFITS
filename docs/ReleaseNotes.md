@@ -1,3 +1,14 @@
+# retroFITS 2.0.4
+
+- **Steam Deck and Linux.** Fixed a Proton compatibility issue affecting outfit and weapon profiles and portrait generation. retroFITS now reads and writes JSON without relying on Windows Runtime.
+- **Update both mods.** Install [reLink 2.1.3 or later](https://github.com/SkylerWallace/reLink/releases/latest) first. It fixes a related issue that could hide Load Order and prevent retroFITS from starting. A player confirmed the paired test builds work on Proton.
+
+## Installation and compatibility
+
+Close Rebirth and install both ZIPs in the game folder that contains `End`. On Proton, we recommend manual extraction. Keep both DLLs in their separate folders, and keep your existing settings and outfit packs. See the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/v2.0.4/docs/Install.txt) for upgrades and troubleshooting.
+
+Check **Options → Mods → Load Order** at the title screen. In **Materia & Equipment**, select a character to see **FITS**.
+
 # retroFITS 2.0.3
 
 - Fixed a crash when highlighting **Red XIII's Hellhound FIT**, even before equipping it. The preview now uses the game's Materia loader to calculate fire resistance from the linked Elemental and Fire Materia.

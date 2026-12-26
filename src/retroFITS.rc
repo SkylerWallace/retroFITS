@@ -2,6 +2,7 @@
 #include "Version.h"
 
 REFRAMEWORK_MANIFEST RCDATA "reFramework.json"
+JSON_LICENSE RCDATA "src\\third_party\\nlohmann\\LICENSE.MIT"
 REFRAMEWORK_LICENSE RCDATA "src\\third_party\\reFramework\\LICENSE"
 REBIRTH_ADDR_LICENSE RCDATA "src\\third_party\\rebirth_addr\\LICENSE"
 MESH_COMPATIBILITY_LICENSE RCDATA "MeshCompatibility.LICENSE"

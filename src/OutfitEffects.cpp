@@ -1,9 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <roapi.h>
-#include <winrt/Windows.Foundation.Collections.h>
-#include <winrt/Windows.Data.Json.h>
+#include "Json.h"
 #include "OutfitEffects.h"
 #include "PlayerRoster.h"
 #include "ChestCatalog.h"
@@ -19,26 +17,11 @@
 namespace outfit_effects {
 namespace {
 
-using namespace winrt;
-using namespace winrt::Windows::Data::Json;
+using namespace portable_json;
 namespace fs = std::filesystem;
 
 constexpr std::size_t kMaxFileBytes = 256 * 1024;
 using player_roster::characters;
-
-struct Apartment {
-    HRESULT result = RoInitialize(RO_INIT_MULTITHREADED);
-    Apartment() {
-        if (result != RPC_E_CHANGED_MODE) {
-            check_hresult(result);
-        }
-    }
-    ~Apartment() {
-        if (SUCCEEDED(result)) {
-            RoUninitialize();
-        }
-    }
-};
 
 void Require(bool condition, const char* message) {
     if (!condition) {
@@ -47,9 +30,10 @@ void Require(bool condition, const char* message) {
 }
 
 template<typename... Keys>
-void CheckKeys(const JsonObject& object, Keys... keys) {
-    for (const auto& entry : object) {
-        Require(((entry.Key() == keys) || ...), "unknown property");
+void CheckKeys(const Json& object, Keys... keys) {
+    for (const auto& entry : object.items()) {
+        const auto key = utf::Wide(entry.key());
+        Require(((key == keys) || ...), "unknown property");
     }
 }
 
@@ -58,14 +42,14 @@ int Integer(double number, int min, int max) {
     return static_cast<int>(number);
 }
 
-std::wstring Text(const JsonObject& object, const wchar_t* key, std::size_t maximum) {
-    const auto value = object.GetNamedString(key);
+std::wstring Text(const Json& object, const wchar_t* key, std::size_t maximum) {
+    const auto value = JsonText(object.at(utf::Bytes(key)));
     Require(value.size() <= maximum && std::wstring_view(value).find(L'\0') == std::wstring_view::npos, "invalid text length or null character");
     return std::wstring(value);
 }
 
-std::string AssetPath(const JsonObject& object, const wchar_t* key) {
-    auto path = to_string(Text(object, key, 1024));
+std::string AssetPath(const Json& object, const wchar_t* key) {
+    auto path = utf::Bytes(Text(object, key, 1024));
     const auto dot = path.find('.');
     const auto slash = path.rfind('/');
     const auto root = path.find('/', 1);
@@ -79,7 +63,7 @@ std::string AssetPath(const JsonObject& object, const wchar_t* key) {
     return path;
 }
 
-std::uint8_t ProfilePlayer(const JsonObject& object, bool weapon = false) {
+std::uint8_t ProfilePlayer(const Json& object, bool weapon = false) {
     const auto character = Text(object, L"character", 16);
     const auto count = weapon ? player_roster::weaponAppearanceCount : std::size(characters);
     for (std::uint8_t player = 0; player < count; ++player) {
@@ -88,16 +72,16 @@ std::uint8_t ProfilePlayer(const JsonObject& object, bool weapon = false) {
     throw std::runtime_error(weapon ? "unknown weapon character" : "unknown outfit character");
 }
 
-dresscode_catalog::Outfit ReadRegistration(const JsonObject& registration) {
+dresscode_catalog::Outfit ReadRegistration(const Json& registration) {
     CheckKeys(registration, L"character", L"name", L"mesh", L"actor");
     dresscode_catalog::Outfit outfit{};
     outfit.player = ProfilePlayer(registration);
-    outfit.name = to_string(Text(registration, L"name", 255));
+    outfit.name = utf::Bytes(Text(registration, L"name", 255));
     Require(!outfit.name.empty(), "registered outfit name must not be empty");
-    if (registration.HasKey(L"mesh")) {
+    if (registration.contains("mesh")) {
         outfit.meshPath = AssetPath(registration, L"mesh");
     }
-    if (registration.HasKey(L"actor")) {
+    if (registration.contains("actor")) {
         outfit.actorPath = AssetPath(registration, L"actor");
     }
     Require(!outfit.meshPath.empty() || !outfit.actorPath.empty(), "registration requires mesh or actor");
@@ -106,12 +90,12 @@ dresscode_catalog::Outfit ReadRegistration(const JsonObject& registration) {
     return outfit;
 }
 
-std::size_t Match(const JsonObject& match, const std::vector<dresscode_catalog::Outfit>& outfits) {
+std::size_t Match(const Json& match, const std::vector<dresscode_catalog::Outfit>& outfits) {
     CheckKeys(match, L"character", L"name", L"asset");
     const auto character = Text(match, L"character", 16);
-    const auto name = to_string(Text(match, L"name", 255));
-    const auto asset = match.HasKey(L"asset") ? to_string(Text(match, L"asset", 1024)) : std::string{};
-    Require(!match.HasKey(L"asset") || !asset.empty(), "asset must be a nonempty path");
+    const auto name = utf::Bytes(Text(match, L"name", 255));
+    const auto asset = match.contains("asset") ? utf::Bytes(Text(match, L"asset", 1024)) : std::string{};
+    Require(!match.contains("asset") || !asset.empty(), "asset must be a nonempty path");
     std::size_t selected = outfits.size();
     for (std::size_t i = 0; i < outfits.size(); ++i) {
         const auto& outfit = outfits[i];
@@ -138,8 +122,8 @@ std::string ResolveChestSource(const std::string& source) {
     return std::string(entry->location) + "/" + entry->placement;
 }
 
-std::string ReadSourceId(const winrt::hstring& value) {
-    auto id = to_string(value);
+std::string ReadSourceId(const std::wstring& value) {
+    auto id = utf::Bytes(value);
     Require(!id.empty() && id.size() <= 128 && std::all_of(id.begin(), id.end(), [](char ch) {
         return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
                (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '/';
@@ -147,16 +131,16 @@ std::string ReadSourceId(const winrt::hstring& value) {
     return id;
 }
 
-std::vector<std::string> ReadSources(const JsonObject& source, const wchar_t* key,
+std::vector<std::string> ReadSources(const Json& source, const wchar_t* key,
                                      bool resolveChest = false) {
-    if (!source.HasKey(key)) {
+    if (!source.contains(utf::Bytes(key))) {
         return {};
     }
-    const auto array = source.GetNamedArray(key);
-    Require(array.Size() <= 64, "too many acquisition sources");
+    const auto& array = AsArray(source.at(utf::Bytes(key)));
+    Require(array.size() <= 64, "too many acquisition sources");
     std::vector<std::string> ids;
     for (const auto& value : array) {
-        auto id = ReadSourceId(value.GetString());
+        auto id = ReadSourceId(JsonText(value));
         if (resolveChest) {
             id = ResolveChestSource(id);
         }
@@ -168,22 +152,22 @@ std::vector<std::string> ReadSources(const JsonObject& source, const wchar_t* ke
     return ids;
 }
 
-std::vector<ShopOffer> ReadShopOffers(const JsonObject& source) {
-    if (!source.HasKey(L"shops")) {
+std::vector<ShopOffer> ReadShopOffers(const Json& source) {
+    if (!source.contains("shops")) {
         return {};
     }
-    const auto array = source.GetNamedArray(L"shops");
-    Require(array.Size() <= 64, "too many acquisition sources");
+    const auto& array = AsArray(source.at("shops"));
+    Require(array.size() <= 64, "too many acquisition sources");
     std::vector<ShopOffer> offers;
     for (const auto& value : array) {
         ShopOffer offer{{}, defaultShopPrice};
-        if (value.ValueType() == JsonValueType::String) {
-            offer.id = ReadSourceId(value.GetString());
+        if (value.is_string()) {
+            offer.id = ReadSourceId(JsonText(value));
         } else {
-            const auto entry = value.GetObject();
+            const auto& entry = AsObject(value);
             CheckKeys(entry, L"id", L"gil");
-            offer.id = ReadSourceId(entry.GetNamedString(L"id"));
-            offer.gil = Integer(entry.GetNamedNumber(L"gil"), 1, 99999999);
+            offer.id = ReadSourceId(JsonText(entry.at("id")));
+            offer.gil = Integer(JsonNumber(entry.at("gil")), 1, 99999999);
         }
         Require(std::none_of(offers.begin(), offers.end(), [&](const auto& existing) {
             return _stricmp(existing.id.c_str(), offer.id.c_str()) == 0;
@@ -193,26 +177,26 @@ std::vector<ShopOffer> ReadShopOffers(const JsonObject& source) {
     return offers;
 }
 
-std::vector<Materia> ReadMateria(const JsonArray& values) {
+std::vector<Materia> ReadMateria(const Json& values) {
     std::vector<Materia> materia;
-    Require(values.Size() <= 8, "maximum of eight fixed materia entries");
+    Require(values.size() <= 8, "maximum of eight fixed materia entries");
     std::array<int, 5> links{};
     for (const auto& value : values) {
-        const auto item = value.GetObject();
+        const auto& item = AsObject(value);
         CheckKeys(item, L"id", L"level", L"link", L"slot");
         auto id = Text(item, L"id", 48);
         Require(!id.empty() && id.find_first_of(L"\r\n\t") == std::wstring::npos, "invalid materia id");
         // Older sidecars use the display name. Normalize before checking pairs and duplicates.
         if (_wcsicmp(id.c_str(), L"Fire") == 0) id = L"M_MAG_004";
-        const int level = Integer(item.GetNamedNumber(L"level"), 1, 5);
+        const int level = Integer(JsonNumber(item.at("level")), 1, 5);
         Require(std::none_of(materia.begin(), materia.end(),
             [&](const auto& materia) { return materia.id == id; }), "duplicate materia id");
-        const int link = item.HasKey(L"link") ? Integer(item.GetNamedNumber(L"link"), 1, 4) : 0;
+        const int link = item.contains("link") ? Integer(JsonNumber(item.at("link")), 1, 4) : 0;
         if (link) {
             ++links[link];
         }
         bool armor = false;
-        if (item.HasKey(L"slot")) {
+        if (item.contains("slot")) {
             const auto slot = Text(item, L"slot", 6);
             Require(id == elementalId && (slot == L"weapon" || slot == L"armor"),
                     "slot must be weapon or armor on Elemental Materia");
@@ -225,7 +209,7 @@ std::vector<Materia> ReadMateria(const JsonArray& values) {
     return materia;
 }
 
-std::wstring ModularId(const JsonObject& object, const wchar_t* key) {
+std::wstring ModularId(const Json& object, const wchar_t* key) {
     const auto value = Text(object, key, 64);
     Require(!value.empty() && std::all_of(value.begin(), value.end(), [](wchar_t ch) {
         return (ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') ||
@@ -234,11 +218,11 @@ std::wstring ModularId(const JsonObject& object, const wchar_t* key) {
     return value;
 }
 
-ModularOutfit ReadModular(const JsonObject& data, const dresscode_catalog::Outfit& outfit) {
+ModularOutfit ReadModular(const Json& data, const dresscode_catalog::Outfit& outfit) {
     CheckKeys(data, L"id", L"options", L"competingController");
     ModularOutfit modular;
     modular.id = ModularId(data, L"id");
-    if (data.HasKey(L"competingController")) {
+    if (data.contains("competingController")) {
         modular.competingController = AssetPath(data, L"competingController");
         const auto& appearance = outfit.AppearanceAsset();
         const auto slash = appearance.find('/', 1);
@@ -246,22 +230,22 @@ ModularOutfit ReadModular(const JsonObject& data, const dresscode_catalog::Outfi
             _strnicmp(appearance.c_str(), modular.competingController.c_str(), slash + 1) == 0,
             "modular controller must belong to the outfit's mount");
     }
-    const auto rows = data.GetNamedArray(L"options");
-    Require(rows.Size() > 0 && rows.Size() <= 32, "expected 1 to 32 modular outfit options");
+    const auto& rows = AsArray(data.at("options"));
+    Require(rows.size() > 0 && rows.size() <= 32, "expected 1 to 32 modular outfit options");
     for (const auto& row : rows) {
-        const auto option = row.GetObject();
+        const auto& option = AsObject(row);
         CheckKeys(option, L"id", L"label", L"slot", L"materials");
         ModularOption next{ModularId(option, L"id"), Text(option, L"label", 48),
-                           to_string(Text(option, L"slot", 128)), {}};
+                           utf::Bytes(Text(option, L"slot", 128)), {}};
         Require(!next.label.empty() && !next.slot.empty() &&
             std::none_of(modular.options.begin(), modular.options.end(), [&](const auto& previous) {
                 return previous.id == next.id || _stricmp(previous.slot.c_str(), next.slot.c_str()) == 0;
             }), "empty or duplicate modular outfit option");
-        if (option.HasKey(L"materials")) {
-            const auto materials = option.GetNamedArray(L"materials");
-            Require(materials.Size() >= 2 && materials.Size() <= 32, "expected 2 to 32 modular materials");
+        if (option.contains("materials")) {
+            const auto& materials = AsArray(option.at("materials"));
+            Require(materials.size() >= 2 && materials.size() <= 32, "expected 2 to 32 modular materials");
             for (const auto& value : materials) {
-                const auto material = value.GetObject();
+                const auto& material = AsObject(value);
                 CheckKeys(material, L"id", L"label", L"asset");
                 const auto path = AssetPath(material, L"asset");
                 ModularMaterial choice{ModularId(material, L"id"), Text(material, L"label", 48),
@@ -278,48 +262,48 @@ ModularOutfit ReadModular(const JsonObject& data, const dresscode_catalog::Outfi
     return modular;
 }
 
-void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& result) {
+void Apply(const Json& entry, dresscode_catalog::Outfit& outfit, Effects& result) {
     CheckKeys(entry, L"match", L"registration", L"portrait", L"portraitPose", L"shopPortrait", L"description", L"stats", L"materia",
               L"acquisition", L"rarity", L"displayName", L"hidden", L"beachwear", L"progression", L"family",
               L"passives", L"familyDefault", L"modular", L"generatedPortrait", L"equippable", L"moogleMesh");
-    if (entry.HasKey(L"moogleMesh")) {
+    if (entry.contains("moogleMesh")) {
         Require(outfit.player == player_roster::caitSith, "moogleMesh requires Cait Sith");
-        outfit.moogleMeshPath = entry.GetNamedValue(L"moogleMesh").ValueType() == JsonValueType::Null
+        outfit.moogleMeshPath = entry.at("moogleMesh").is_null()
             ? std::string{} : AssetPath(entry, L"moogleMesh");
     }
-    if (entry.HasKey(L"equippable")) result.equippable = entry.GetNamedBoolean(L"equippable");
-    if (entry.HasKey(L"modular")) {
-        const auto modular = entry.GetNamedValue(L"modular");
+    if (entry.contains("equippable")) result.equippable = entry.at("equippable").get<bool>();
+    if (entry.contains("modular")) {
+        const auto& modular = entry.at("modular");
         result.modularResolved = true;
         result.modular.reset();
-        if (modular.ValueType() != JsonValueType::Null) {
-            result.modular = ReadModular(modular.GetObject(), outfit);
+        if (!modular.is_null()) {
+            result.modular = ReadModular(AsObject(modular), outfit);
         }
     }
-    if (entry.HasKey(L"displayName")) {
-        const auto name = entry.GetNamedValue(L"displayName");
-        result.displayName = name.ValueType() == JsonValueType::Null
+    if (entry.contains("displayName")) {
+        const auto& name = entry.at("displayName");
+        result.displayName = name.is_null()
             ? std::wstring{} : Text(entry, L"displayName", 63);
     }
-    if (entry.HasKey(L"hidden")) {
-        result.hidden = entry.GetNamedBoolean(L"hidden");
+    if (entry.contains("hidden")) {
+        result.hidden = entry.at("hidden").get<bool>();
     }
-    if (entry.HasKey(L"familyDefault")) {
-        result.familyDefault = entry.GetNamedBoolean(L"familyDefault");
+    if (entry.contains("familyDefault")) {
+        result.familyDefault = entry.at("familyDefault").get<bool>();
     }
-    if (entry.HasKey(L"passives")) {
+    if (entry.contains("passives")) {
         result.passives = {};
-        const auto value = entry.GetNamedValue(L"passives");
-        if (value.ValueType() != JsonValueType::Null) {
-            const auto passives = value.GetObject();
+        const auto& value = entry.at("passives");
+        if (!value.is_null()) {
+            const auto& passives = AsObject(value);
             CheckKeys(passives, L"regenOnBattleStart", L"autoLife", L"effects");
-            result.passives.regenOnBattleStart = passives.HasKey(L"regenOnBattleStart") &&
-                passives.GetNamedBoolean(L"regenOnBattleStart");
-            result.passives.autoLife = passives.HasKey(L"autoLife") && passives.GetNamedBoolean(L"autoLife");
-            if (passives.HasKey(L"effects")) {
-                const auto list = passives.GetNamedArray(L"effects");
+            result.passives.regenOnBattleStart = passives.contains("regenOnBattleStart") &&
+                passives.at("regenOnBattleStart").get<bool>();
+            result.passives.autoLife = passives.contains("autoLife") && passives.at("autoLife").get<bool>();
+            if (passives.contains("effects")) {
+                const auto& list = AsArray(passives.at("effects"));
                 for (const auto& entryValue : list) {
-                    const std::wstring id(entryValue.GetString());
+                    const std::wstring id(JsonText(entryValue));
                     Require(std::any_of(std::begin(passiveDefinitions), std::end(passiveDefinitions),
                         [&](const auto& entry) { return id == entry.id; }), "unknown FIT passive");
                     Require(std::find(result.passives.effects.begin(), result.passives.effects.end(), id) ==
@@ -329,35 +313,35 @@ void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& 
             }
         }
     }
-    if (entry.HasKey(L"family")) {
-        const auto family = entry.GetNamedValue(L"family");
-        if (!result.inferredFamilyKey.empty() && !entry.HasKey(L"familyDefault")) {
+    if (entry.contains("family")) {
+        const auto& family = entry.at("family");
+        if (!result.inferredFamilyKey.empty() && !entry.contains("familyDefault")) {
             result.familyDefault = false;
         }
         result.inferredFamilyKey.clear();
         result.family.clear();
-        if (family.ValueType() != JsonValueType::Null) {
+        if (!family.is_null()) {
             result.family = Text(entry, L"family", 63);
             Require(result.family.find_first_of(L"\r\n\t") == std::wstring::npos &&
                     result.family.find_first_not_of(L' ') != std::wstring::npos,
                     "invalid FIT family label");
         }
     }
-    if (entry.HasKey(L"beachwear")) {
-        const auto beachwear = entry.GetNamedValue(L"beachwear");
-        if (beachwear.ValueType() == JsonValueType::Null) {
+    if (entry.contains("beachwear")) {
+        const auto& beachwear = entry.at("beachwear");
+        if (beachwear.is_null()) {
             result.beachwear.reset();
         } else {
-            result.beachwear = Integer(beachwear.GetNumber(), 1, 2);
+            result.beachwear = Integer(JsonNumber(beachwear), 1, 2);
         }
     }
-    if (entry.HasKey(L"portrait")) {
-        const auto portrait = entry.GetNamedValue(L"portrait");
-        outfit.portraitPath = portrait.ValueType() == JsonValueType::Null
+    if (entry.contains("portrait")) {
+        const auto& portrait = entry.at("portrait");
+        outfit.portraitPath = portrait.is_null()
             ? std::string{} : AssetPath(entry, L"portrait");
     }
-    if (entry.HasKey(L"portraitPose")) {
-        if (entry.GetNamedValue(L"portraitPose").ValueType() == JsonValueType::Null) {
+    if (entry.contains("portraitPose")) {
+        if (entry.at("portraitPose").is_null()) {
             outfit.portraitPose.clear();
         } else {
             auto pose = Text(entry, L"portraitPose", 255);
@@ -368,89 +352,89 @@ void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& 
             outfit.portraitPose = std::move(pose);
         }
     }
-    if (entry.HasKey(L"generatedPortrait")) {
+    if (entry.contains("generatedPortrait")) {
         outfit.generatedPortraitPath = AssetPath(entry, L"generatedPortrait");
     }
-    if (entry.HasKey(L"shopPortrait")) {
-        const auto portrait = entry.GetNamedValue(L"shopPortrait");
-        outfit.shopPortraitPath = portrait.ValueType() == JsonValueType::Null
+    if (entry.contains("shopPortrait")) {
+        const auto& portrait = entry.at("shopPortrait");
+        outfit.shopPortraitPath = portrait.is_null()
             ? std::string{} : AssetPath(entry, L"shopPortrait");
     }
-    if (entry.HasKey(L"acquisition")) {
-        const auto acquisition = entry.GetNamedValue(L"acquisition");
+    if (entry.contains("acquisition")) {
+        const auto& acquisition = entry.at("acquisition");
         result.acquisition = {};
-        if (acquisition.ValueType() != JsonValueType::Null) {
-            const auto sources = acquisition.GetObject();
+        if (!acquisition.is_null()) {
+            const auto& sources = AsObject(acquisition);
             CheckKeys(sources, L"chests", L"shops", L"quests");
             result.acquisition = {ReadSources(sources, L"chests", true), ReadShopOffers(sources),
                                   ReadSources(sources, L"quests")};
         }
     }
-    if (entry.HasKey(L"description")) {
+    if (entry.contains("description")) {
         result.description = Text(entry, L"description", 240);
     }
-    if (entry.HasKey(L"rarity")) {
-        const auto rarity = entry.GetNamedValue(L"rarity");
-        if (rarity.ValueType() == JsonValueType::Null) {
+    if (entry.contains("rarity")) {
+        const auto& rarity = entry.at("rarity");
+        if (rarity.is_null()) {
             result.rarity.reset();
         } else {
-            result.rarity = Integer(rarity.GetNumber(), 1, 5);
+            result.rarity = Integer(JsonNumber(rarity), 1, 5);
         }
     }
-    if (entry.HasKey(L"stats")) {
-        const auto value = entry.GetNamedValue(L"stats");
-        if (value.ValueType() == JsonValueType::Null) {
+    if (entry.contains("stats")) {
+        const auto& value = entry.at("stats");
+        if (value.is_null()) {
             result.modifiers.fill({});
             result.statOverrides.fill(true);
         } else {
-            for (const auto& item : value.GetObject()) {
-                auto key = to_string(item.Key());
+            for (const auto& item : AsObject(value).items()) {
+                auto key = item.key();
                 // Existing sidecars may still use the old derived-stat names.
                 if (key == "attack" || key == "magicAttack") {
                     const bool physical = key == "attack";
-                    if (value.GetObject().HasKey(physical ? L"strength" : L"magic")) continue;
+                    if (value.contains(physical ? "strength" : "magic")) continue;
                     key = physical ? "strength" : "magic";
                 }
                 const auto stat = std::find_if(std::begin(stats), std::end(stats),
                     [&](const auto& candidate) { return key == candidate.key; });
                 Require(stat != std::end(stats), "unknown stat");
-                const auto delta = item.Value();
+                const auto& delta = item.value();
                 auto& modifier = result.modifiers[stat - std::begin(stats)];
                 result.statOverrides[stat - std::begin(stats)] = true;
                 constexpr auto minPercent = (std::numeric_limits<int>::min)();
                 constexpr auto maxPercent = (std::numeric_limits<int>::max)();
-                if (delta.ValueType() == JsonValueType::Number) {
-                    modifier = {Integer(delta.GetNumber(), minPercent, maxPercent)};
+                if (delta.is_number()) {
+                    modifier = {Integer(JsonNumber(delta), minPercent, maxPercent)};
                     continue;
                 }
-                const auto numbers = delta.GetObject();
+                const auto& numbers = AsObject(delta);
                 CheckKeys(numbers, L"flat", L"percent");
-                Require(numbers.HasKey(L"flat") || numbers.HasKey(L"percent"), "empty stat modifier");
-                const auto field = numbers.HasKey(L"percent") ? L"percent" : L"flat";
-                modifier = {Integer(numbers.GetNamedNumber(field), minPercent, maxPercent)};
+                Require(numbers.contains("flat") || numbers.contains("percent"), "empty stat modifier");
+                const auto field = numbers.contains("percent") ? L"percent" : L"flat";
+                modifier = {Integer(JsonNumber(numbers.at(utf::Bytes(field))), minPercent, maxPercent)};
             }
         }
     }
-    if (entry.HasKey(L"materia")) {
-        result.materia = ReadMateria(entry.GetNamedArray(L"materia"));
+    if (entry.contains("materia")) {
+        result.materia = ReadMateria(AsArray(entry.at("materia")));
         result.materiaOverridden = true;
     }
-    if (entry.HasKey(L"progression")) {
+    if (entry.contains("progression")) {
         result.progression.clear();
-        const auto progression = entry.GetNamedValue(L"progression");
-        if (progression.ValueType() != JsonValueType::Null) {
-            const auto upgrades = progression.GetArray();
-            Require(upgrades.Size() <= maxFitRank - 1, "maximum of four FIT rank upgrades");
+        const auto& progression = entry.at("progression");
+        if (!progression.is_null()) {
+            const auto& upgrades = AsArray(progression);
+            Require(upgrades.size() <= maxFitRank - 1, "maximum of four FIT rank upgrades");
             int previousAp = 0;
             for (const auto& value : upgrades) {
-                const auto upgrade = value.GetObject();
+                const auto& upgrade = AsObject(value);
                 CheckKeys(upgrade, L"totalAp", L"materia");
-                const int totalAp = Integer(upgrade.GetNamedNumber(L"totalAp"), 1,
+                const int totalAp = Integer(JsonNumber(upgrade.at("totalAp")), 1,
                                             std::numeric_limits<int>::max());
                 Require(totalAp > previousAp, "FIT rank AP thresholds must increase");
                 RankUpgrade rank{totalAp, std::nullopt};
-                if (upgrade.HasKey(L"materia")) {
-                    rank.materia = ReadMateria(upgrade.GetNamedArray(L"materia"));
+                if (upgrade.contains("materia")) {
+                    rank.materia = ReadMateria(AsArray(upgrade.at("materia")));
                 }
                 result.progression.push_back(std::move(rank));
                 previousAp = totalAp;
@@ -461,24 +445,18 @@ void Apply(const JsonObject& entry, dresscode_catalog::Outfit& outfit, Effects& 
             "FIT progression exceeds maximum rank for starting rarity");
 }
 
-JsonObject ReadProfile(const fs::path& path) {
+Json ReadProfile(const fs::path& path) {
     const auto size = fs::file_size(path);
     Require(size <= kMaxFileBytes, "sidecar exceeds 256 KiB");
     std::ifstream input(path, std::ios::binary);
     std::string bytes(static_cast<std::size_t>(size), '\0');
     Require(static_cast<bool>(input.read(bytes.data(), bytes.size())), "could not read file");
-    std::string_view json(bytes);
-    if (json.substr(0, 3) == "\xef\xbb\xbf") json.remove_prefix(3);
-    const hstring className{name_of<JsonObject>()};
-    IJsonObjectStatics factory{nullptr};
-    check_hresult(RoGetActivationFactory(static_cast<HSTRING>(get_abi(className)),
-        guid_of<IJsonObjectStatics>(), put_abi(factory)));
-    JsonObject file = factory.Parse(to_hstring(json));
+    auto file = ParseJson(bytes);
     CheckKeys(file, L"$schema", L"schemaVersion", L"outfits", L"weapons", L"weaponSkins");
-    Require(file.GetNamedNumber(L"schemaVersion") == 1, "schemaVersion must be 1");
-    Require(file.HasKey(L"outfits") || file.HasKey(L"weapons") || file.HasKey(L"weaponSkins"),
+    Require(JsonNumber(file.at("schemaVersion")) == 1, "schemaVersion must be 1");
+    Require(file.contains("outfits") || file.contains("weapons") || file.contains("weaponSkins"),
             "expected outfits, weapons, or weaponSkins");
-    Require(!file.HasKey(L"weapons") || !file.HasKey(L"weaponSkins"), "choose one weapon array per sidecar");
+    Require(!file.contains("weapons") || !file.contains("weaponSkins"), "choose one weapon array per sidecar");
     return file;
 }
 
@@ -487,18 +465,18 @@ void ReadLayer(const fs::path& path, std::vector<dresscode_catalog::Outfit>& out
     try {
         if (!fs::exists(path)) return;
         const auto file = ReadProfile(path);
-        if (!file.HasKey(L"outfits")) return;
+        if (!file.contains("outfits")) return;
         auto nextOutfits = outfits;
         auto next = effective;
         std::vector<bool> seen(outfits.size());
-        const auto entries = file.GetNamedArray(L"outfits");
+        const auto& entries = AsArray(file.at("outfits"));
         for (const auto& value : entries) {
-            const auto entry = value.GetObject();
-            const bool registration = entry.HasKey(L"registration");
-            Require(registration != entry.HasKey(L"match"), "expected either registration or match");
+            const auto& entry = AsObject(value);
+            const bool registration = entry.contains("registration");
+            Require(registration != entry.contains("match"), "expected either registration or match");
             if (registration) {
                 Require(author, "separate outfit profiles require match");
-                auto outfit = ReadRegistration(entry.GetNamedObject(L"registration"));
+                auto outfit = ReadRegistration(AsObject(entry.at("registration")));
                 Require(std::none_of(nextOutfits.begin(), nextOutfits.end(), [&](const auto& existing) {
                     return outfit.player == existing.player && outfit.name == existing.name &&
                            ((!outfit.meshPath.empty() && outfit.meshPath == existing.meshPath) ||
@@ -507,7 +485,7 @@ void ReadLayer(const fs::path& path, std::vector<dresscode_catalog::Outfit>& out
                 Apply(entry, outfit, next.emplace_back());
                 nextOutfits.push_back(std::move(outfit));
             } else {
-                const auto index = Match(entry.GetNamedObject(L"match"), outfits);
+                const auto index = Match(AsObject(entry.at("match")), outfits);
                 Require(!seen[index], "duplicate outfit entry");
                 seen[index] = true;
                 Apply(entry, nextOutfits[index], next[index]);
@@ -515,45 +493,41 @@ void ReadLayer(const fs::path& path, std::vector<dresscode_catalog::Outfit>& out
         }
         outfits = std::move(nextOutfits);
         effective = std::move(next);
-        const auto message = "Loaded FITS sidecar: " + to_string(path.wstring()) + "\r\n";
-        log(message.c_str());
-    } catch (const hresult_error& error) {
-        const auto message = "Ignored FITS sidecar " + to_string(path.wstring()) +
-            ": invalid JSON or field type (" + to_string(error.message()) + ")\r\n";
+        const auto message = "Loaded FITS sidecar: " + utf::Bytes(path.wstring()) + "\r\n";
         log(message.c_str());
     } catch (const std::exception& error) {
-        const auto message = "Ignored FITS sidecar " + to_string(path.wstring()) + ": " + error.what() + "\r\n";
+        const auto message = "Ignored FITS sidecar " + utf::Bytes(path.wstring()) + ": " + error.what() + "\r\n";
         log(message.c_str());
     }
 }
 
-std::uint8_t WeaponPlayer(const JsonObject& object) {
+std::uint8_t WeaponPlayer(const Json& object) {
     return ProfilePlayer(object, true);
 }
 
-JsonArray WeaponEntries(const JsonObject& file) {
-    if (!file.HasKey(L"weapons") && !file.HasKey(L"weaponSkins")) return JsonArray{};
-    const auto entries = file.GetNamedArray(file.HasKey(L"weapons") ? L"weapons" : L"weaponSkins");
-    Require(entries.Size() <= 256, "weapons exceeds 256 entries");
+Json WeaponEntries(const Json& file) {
+    if (!file.contains("weapons") && !file.contains("weaponSkins")) return Json::array();
+    const auto& entries = AsArray(file.at(file.contains("weapons") ? "weapons" : "weaponSkins"));
+    Require(entries.size() <= 256, "weapons exceeds 256 entries");
     return entries;
 }
 
-void ApplyWeaponProfile(const JsonObject& entry, WeaponSkin& skin) {
+void ApplyWeaponProfile(const Json& entry, WeaponSkin& skin) {
     const auto player = skin.player;
     auto& profile = skin.profile;
-    if (entry.HasKey(L"equippable")) skin.equippable = entry.GetNamedBoolean(L"equippable");
+    if (entry.contains("equippable")) skin.equippable = entry.at("equippable").get<bool>();
     Require(!skin.equippable || player < player_roster::weaponEquipmentCount,
             "guest weapon profiles support appearances only");
-    if (entry.HasKey(L"family")) {
+    if (entry.contains("family")) {
         skin.familyExplicit = true;
         skin.family.clear();
-        if (entry.GetNamedValue(L"family").ValueType() != JsonValueType::Null) {
+        if (!entry.at("family").is_null()) {
             skin.family = Text(entry, L"family", 63);
             Require(skin.family.find_first_not_of(L' ') != std::wstring::npos &&
                     skin.family.find_first_of(L"\r\n\t") == std::wstring::npos, "invalid weapon family label");
         }
     }
-    if (entry.HasKey(L"familyDefault")) skin.familyDefault = entry.GetNamedBoolean(L"familyDefault");
+    if (entry.contains("familyDefault")) skin.familyDefault = entry.at("familyDefault").get<bool>();
     const auto valid = [player](std::string_view id, bool ability = false) {
         return std::any_of(std::begin(stock_weapons::weapons), std::end(stock_weapons::weapons),
             [&](const auto& weapon) {
@@ -561,34 +535,34 @@ void ApplyWeaponProfile(const JsonObject& entry, WeaponSkin& skin) {
             });
     };
     const auto requirement = [&](const wchar_t* key) -> std::string {
-        auto id = ReadSourceId(entry.GetNamedString(key));
+        auto id = ReadSourceId(JsonText(entry.at(utf::Bytes(key))));
         Require(id.find('/') == id.npos && _stricmp(id.c_str(), "None") != 0, "invalid weapon requirement");
         return id;
     };
-    if (entry.HasKey(L"baseWeapon")) {
-        profile.baseWeapon = to_string(Text(entry, L"baseWeapon", 128));
+    if (entry.contains("baseWeapon")) {
+        profile.baseWeapon = utf::Bytes(Text(entry, L"baseWeapon", 128));
         Require(valid(profile.baseWeapon), "unknown baseWeapon for this character");
     }
-    if (entry.HasKey(L"ability")) {
-        profile.ability = to_string(Text(entry, L"ability", 128));
+    if (entry.contains("ability")) {
+        profile.ability = utf::Bytes(Text(entry, L"ability", 128));
         Require(valid(profile.ability, true), "unknown weapon ability for this character");
     }
-    if (entry.HasKey(L"attack")) profile.attack = Integer(entry.GetNamedNumber(L"attack"), 0, 9999);
-    if (entry.HasKey(L"magicAttack")) profile.magicAttack = Integer(entry.GetNamedNumber(L"magicAttack"), 0, 9999);
-    if (entry.HasKey(L"materiaSlots")) {
-        const auto slots = entry.GetNamedObject(L"materiaSlots");
+    if (entry.contains("attack")) profile.attack = Integer(JsonNumber(entry.at("attack")), 0, 9999);
+    if (entry.contains("magicAttack")) profile.magicAttack = Integer(JsonNumber(entry.at("magicAttack")), 0, 9999);
+    if (entry.contains("materiaSlots")) {
+        const auto& slots = AsObject(entry.at("materiaSlots"));
         CheckKeys(slots, L"linkedPairs", L"single");
-        const auto pairs = Integer(slots.GetNamedNumber(L"linkedPairs"), 0, 3);
-        const auto single = Integer(slots.GetNamedNumber(L"single"), 0, 6);
+        const auto pairs = Integer(JsonNumber(slots.at("linkedPairs")), 0, 3);
+        const auto single = Integer(JsonNumber(slots.at("single")), 0, 6);
         Require(2 * pairs + single <= 6, "a weapon supports at most six regular Materia slots");
         profile.materiaSlots = MateriaLayout{static_cast<std::uint8_t>(pairs), static_cast<std::uint8_t>(single)};
     }
-    if (entry.HasKey(L"skills")) {
-        const auto skills = entry.GetNamedArray(L"skills");
-        Require(skills.Size() && skills.Size() <= 10, "expected 1 to 10 weapon skills");
+    if (entry.contains("skills")) {
+        const auto& skills = AsArray(entry.at("skills"));
+        Require(skills.size() && skills.size() <= 10, "expected 1 to 10 weapon skills");
         profile.skills.clear();
         for (const auto& value : skills) {
-            auto id = to_string(value.GetString());
+            auto id = utf::Bytes(JsonText(value));
             // All 49 stock weapons use the ten selectable WeaponUpgrade rows
             // <weapon>_00_0001 through <weapon>_09_0001. Other rows are automatic.
             const std::string_view row = id;
@@ -600,27 +574,26 @@ void ApplyWeaponProfile(const JsonObject& entry, WeaponSkin& skin) {
             profile.skills.push_back(std::move(id));
         }
     }
-    if (entry.HasKey(L"requiredItem")) profile.requiredItem = requirement(L"requiredItem");
-    if (entry.HasKey(L"requiredStoryFlag")) profile.requiredStoryFlag = requirement(L"requiredStoryFlag");
+    if (entry.contains("requiredItem")) profile.requiredItem = requirement(L"requiredItem");
+    if (entry.contains("requiredStoryFlag")) profile.requiredStoryFlag = requirement(L"requiredStoryFlag");
 }
 
 void ApplyWeaponOverrides(const fs::path& path, std::vector<WeaponSkin>& skins) {
     if (path.empty() || !fs::exists(path)) return;
     Require(fs::is_regular_file(path), "expected a regular weapon sidecar file");
-    const Apartment apartment;
     const auto entries = WeaponEntries(ReadProfile(path));
     std::vector<bool> seen(skins.size());
     for (const auto& value : entries) {
-        const auto entry = value.GetObject();
+        const auto& entry = AsObject(value);
         CheckKeys(entry, L"match", L"baseWeapon", L"attack", L"magicAttack", L"ability",
                   L"skills", L"requiredItem", L"requiredStoryFlag", L"materiaSlots",
                   L"equippable", L"family", L"familyDefault");
-        const auto match = entry.GetNamedObject(L"match");
+        const auto& match = AsObject(entry.at("match"));
         CheckKeys(match, L"character", L"id", L"mesh");
         const auto player = WeaponPlayer(match);
-        const bool byId = match.HasKey(L"id");
-        Require(byId != match.HasKey(L"mesh"), "weapon match requires exactly one id or mesh");
-        const auto key = byId ? to_string(Text(match, L"id", 64)) : AssetPath(match, L"mesh");
+        const bool byId = match.contains("id");
+        Require(byId != match.contains("mesh"), "weapon match requires exactly one id or mesh");
+        const auto key = byId ? utf::Bytes(Text(match, L"id", 64)) : AssetPath(match, L"mesh");
         std::size_t selected = skins.size();
         for (std::size_t i = 0; i < skins.size(); ++i) {
             const auto& candidate = skins[i];
@@ -642,11 +615,10 @@ WeaponOverrides LoadWeaponSkins(const fs::path& author, void (*log)(const char*)
     try {
         if (!fs::exists(author)) return std::vector<WeaponSkin>{};
         Require(fs::is_regular_file(author), "expected a regular weapon sidecar file");
-        const Apartment apartment;
         std::vector<WeaponSkin> skins;
         const auto entries = WeaponEntries(ReadProfile(author));
         for (const auto& value : entries) {
-            const auto entry = value.GetObject();
+            const auto& entry = AsObject(value);
             CheckKeys(entry, L"id", L"character", L"name", L"mesh", L"baseMeshes", L"baseWeapon",
                       L"attack", L"magicAttack", L"ability", L"skills", L"requiredItem", L"requiredStoryFlag", L"materiaSlots",
                       L"equippable", L"family", L"familyDefault");
@@ -654,18 +626,18 @@ WeaponOverrides LoadWeaponSkins(const fs::path& author, void (*log)(const char*)
             Require(!id.empty() && std::all_of(id.begin(), id.end(), [](wchar_t ch) {
                 return (ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') || ch == L'-' || ch == L'_';
             }), "invalid weapon skin id");
-            WeaponSkin skin{WeaponPlayer(entry), to_string(id),
+            WeaponSkin skin{WeaponPlayer(entry), utf::Bytes(id),
                             Text(entry, L"name", 255), AssetPath(entry, L"mesh"), {}};
             ApplyWeaponProfile(entry, skin);
             Require(!skin.name.empty(), "weapon skin name must not be empty");
             Require(std::none_of(skins.begin(), skins.end(), [&](const auto& other) {
                 return other.player == skin.player && other.id == skin.id;
             }), "duplicate weapon skin id for this character");
-            if (entry.HasKey(L"baseMeshes")) {
-                const auto meshes = entry.GetNamedArray(L"baseMeshes");
-                Require(meshes.Size() && meshes.Size() <= 32, "expected 1 to 32 base weapon mesh names");
+            if (entry.contains("baseMeshes")) {
+                const auto& meshes = AsArray(entry.at("baseMeshes"));
+                Require(meshes.size() && meshes.size() <= 32, "expected 1 to 32 base weapon mesh names");
                 for (const auto& mesh : meshes) {
-                    auto name = to_string(mesh.GetString());
+                    auto name = utf::Bytes(JsonText(mesh));
                     Require(!name.empty() && name.size() <= 128 &&
                             std::all_of(name.begin(), name.end(), [](char ch) {
                         return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
@@ -677,8 +649,6 @@ WeaponOverrides LoadWeaponSkins(const fs::path& author, void (*log)(const char*)
             skins.push_back(std::move(skin));
         }
         return skins;
-    } catch (const hresult_error& error) {
-        log(("Skipped weapons in " + author.u8string() + ": " + to_string(error.message()) + "\r\n").c_str());
     } catch (const std::exception& error) {
         log(("Skipped weapons in " + author.u8string() + ": " + error.what() + "\r\n").c_str());
     }
@@ -697,7 +667,7 @@ std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::
         auto text = std::string_view(description).substr(first);
         text = text.substr(0, text.find_last_not_of(" \t\r\n.") + 1);
         if (text.size() <= 28 && text.find_first_of(".\r\n") == text.npos) {
-            return to_hstring(text).c_str();
+            return utf::Wide(text);
         }
         constexpr std::string_view colors[] = {
             "PURPLE", "BLUE", "RED", "GREEN", "ORANGE", "YELLOW", "WHITE", "BLACK", "PINK", "CYAN",
@@ -716,7 +686,7 @@ std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::
     };
     std::map<std::pair<std::uint8_t, std::wstring>, unsigned> nameCounts;
     for (const auto& weapon : weapons) {
-        auto name = std::wstring(to_hstring(weapon.name).c_str());
+        auto name = utf::Wide(weapon.name);
         const auto variants = std::count_if(weapons.begin(), weapons.end(), [&](const auto& entry) {
             return entry.player == weapon.player && entry.name == weapon.name;
         });
@@ -750,7 +720,7 @@ std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::
         for (auto& skin : overrides) {
             if (skin.familyExplicit || !skin.family.empty() || skin.baseMeshes.size() != 1 ||
                 skin.mesh.rfind("/Game/RetroFITS/RetroFITS_Weapon_", 0) != 0) continue;
-            const auto suffix = L" (" + std::wstring(to_hstring(skin.baseMeshes.front()).c_str()) + L")";
+            const auto suffix = L" (" + utf::Wide(skin.baseMeshes.front()) + L")";
             if (skin.name.size() > suffix.size() &&
                 skin.name.compare(skin.name.size()-suffix.size(), suffix.size(), suffix) == 0) {
                 skin.family = skin.name.substr(0, skin.name.size()-suffix.size());
@@ -758,8 +728,6 @@ std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::
             }
         }
         return overrides;
-    } catch (const hresult_error& error) {
-        if (log) log(("Skipped weapons in " + player.u8string() + ": " + to_string(error.message()) + "\r\n").c_str());
     } catch (const std::exception& error) {
         if (log) log(("Skipped weapons in " + player.u8string() + ": " + error.what() + "\r\n").c_str());
     }
@@ -853,7 +821,7 @@ std::vector<Effects> Load(const fs::path& author, const fs::path& player,
     std::vector<Effects> effects(outfits.size());
     for (std::size_t i = 0; i < outfits.size(); ++i) {
         if (!outfits[i].variantFamilyKey.empty()) {
-            effects[i].family = to_hstring(outfits[i].variantFamily).c_str();
+            effects[i].family = utf::Wide(outfits[i].variantFamily);
             effects[i].inferredFamilyKey = outfits[i].variantFamilyKey;
             effects[i].familyDefault = outfits[i].variantDefault;
         }
@@ -869,13 +837,8 @@ std::vector<Effects> Load(const fs::path& author, const fs::path& player,
     }
     std::error_code error;
     if (fs::exists(author, error) || fs::exists(player, error)) {
-        try {
-            const Apartment apartment;
-            ReadLayer(author, outfits, effects, true, log);
-            ReadLayer(player, outfits, effects, false, log);
-        } catch (const hresult_error&) {
-            log("Could not initialize the Windows JSON parser for FITS sidecars\r\n");
-        }
+        ReadLayer(author, outfits, effects, true, log);
+        ReadLayer(player, outfits, effects, false, log);
     }
     return effects;
 }
@@ -902,30 +865,30 @@ bool CanUseGeneratedPortrait(std::size_t index, const std::vector<dresscode_cata
 
 static void AppendPortraitJobs(const std::vector<dresscode_catalog::Outfit>& outfits,
                                const std::vector<Effects>& effects, bool captureVariants, bool regenerate,
-                               JsonArray& jobs, JsonArray& unsupported) {
+                               Json& jobs, Json& unsupported) {
     for (std::size_t i = 0; i < outfits.size(); ++i) {
         const auto& outfit = outfits[i];
         const bool replaceGenerated = regenerate && outfit.portraitPath == outfit.generatedPortraitPath;
         if (effects[i].hidden || (!outfit.portraitPath.empty() && !replaceGenerated) ||
             !CanUseGeneratedPortrait(i, outfits, effects, captureVariants)) continue;
-        JsonObject row;
-        row.SetNamedValue(L"name", JsonValue::CreateStringValue(to_hstring(outfit.name)));
+        Json row = Json::object();
+        row["name"] = outfit.name;
         if (outfit.player < std::size(characters)) {
-            row.SetNamedValue(L"character", JsonValue::CreateStringValue(characters[outfit.player].profile));
+            row["character"] = utf::Bytes(characters[outfit.player].profile);
         }
-        row.SetNamedValue(L"asset", JsonValue::CreateStringValue(to_hstring(outfit.AppearanceAsset())));
+        row["asset"] = outfit.AppearanceAsset();
         if (!outfit.portraitProfile.empty()) {
-            row.SetNamedValue(L"profile", JsonValue::CreateStringValue(outfit.portraitProfile));
+            row["profile"] = utf::Bytes(outfit.portraitProfile);
         }
         if (!outfit.actorPath.empty() || outfit.meshPath.empty()) {
-            unsupported.Append(row);
+            unsupported.push_back(std::move(row));
             continue;
         }
-        row.SetNamedValue(L"mesh", JsonValue::CreateStringValue(to_hstring(outfit.meshPath)));
+        row["mesh"] = outfit.meshPath;
         if (!outfit.portraitPose.empty()) {
-            row.SetNamedValue(L"portraitPose", JsonValue::CreateStringValue(outfit.portraitPose));
+            row["portraitPose"] = utf::Bytes(outfit.portraitPose);
         }
-        jobs.Append(row);
+        jobs.push_back(std::move(row));
     }
 }
 
@@ -936,22 +899,19 @@ bool ExportPortraitDemo(const fs::path& root,
                         const std::vector<Effects>& portraitEffects, bool captureVariants, bool regenerate) {
     const auto path = root / L".retrofits-portrait-demo.json";
 
-    const Apartment apartment;
-    JsonArray jobs;
-    JsonArray unsupported;
+    Json manifest = Json::object();
+    auto& jobs = manifest["outfits"] = Json::array();
+    auto& unsupported = manifest["unsupported"] = Json::array();
     AppendPortraitJobs(outfits, effects, captureVariants, regenerate, jobs, unsupported);
     AppendPortraitJobs(portraitOutfits, portraitEffects, captureVariants, regenerate, jobs, unsupported);
-    JsonObject manifest;
-    manifest.SetNamedValue(L"outfits", jobs);
-    manifest.SetNamedValue(L"unsupported", unsupported);
     const auto pending = root / L".retrofits-portrait-demo.tmp";
     std::ofstream output(pending, std::ios::binary);
-    output << to_string(manifest.Stringify()) << '\n';
+    output << manifest.dump() << '\n';
     output.close();
     if (!output || !MoveFileExW(pending.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         throw std::runtime_error("Could not export the portrait demo catalog");
     }
-    return jobs.Size() != 0;
+    return jobs.size() != 0;
 }
 
 }

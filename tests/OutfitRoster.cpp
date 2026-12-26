@@ -6,6 +6,7 @@
 #include "../src/OutfitEffects.h"
 #include "../src/OutfitTicker.h"
 #include "../src/PlayerRoster.h"
+#include "../src/third_party/nlohmann/json.hpp"
 #include <cassert>
 #include <cstring>
 #include <fstream>
@@ -505,6 +506,20 @@ int main() {
     assert(outfits[0].player == 7 && !effects[0].equippable);
     assert(outfits[1].player == 8 && effects[1].equippable);
     assert(outfits[2].player >= player_roster::outfitCount && outfits[3].player >= player_roster::outfitCount);
+    const auto demo = file.parent_path() / file.stem();
+    assert(fs::create_directory(demo));
+    auto portraits = outfits;
+    portraits[2].name = u8"\u96ea \"Portrait\"";
+    portraits[2].portraitPose = L"\u661f";
+    assert(outfit_effects::ExportPortraitDemo(demo, portraits, effects, {}, {}, true, false));
+    const auto catalog = demo / ".retrofits-portrait-demo.json";
+    const auto jobs = nlohmann::json::parse(std::ifstream(catalog));
+    assert(jobs.at("unsupported").size() == 2 && jobs.at("outfits").size() == 2);
+    const auto& job = jobs.at("outfits").at(0);
+    assert(job.at("name") == portraits[2].name && job.at("portraitPose") == u8"\u661f");
+    assert(job.at("mesh") == "/Test/V.V");
+    fs::remove(catalog);
+    fs::remove(demo);
     std::ofstream(file) << R"({"schemaVersion":1,"outfits":[
         {"match":{"character":"sephiroth","name":"Guest"},"equippable":true},
         {"match":{"character":"zack","name":"Guest"},"equippable":false}

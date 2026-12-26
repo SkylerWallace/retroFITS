@@ -34,7 +34,7 @@ cl /nologo /std:c++17 /EHsc /O2 /MT /W4 /wd4191 /LD ^
     ..\src\OutfitCache.cpp ..\src\CacheMaintenance.cpp ..\src\Startup.cpp ..\src\ModContainers.cpp ..\src\MeshCompatibility.cpp ..\src\OutfitEffects.cpp ..\src\ShopOwnership.cpp ^
     ..\src\AddressMap.cpp ..\src\NativePortrait.cpp ..\src\PortraitCover.cpp ^
     ..\src\third_party\rebirth_addr\rebirth_addr.cpp DwmImports.obj retroFITS.res %RETROFITS_STOCK_RESOURCE% ^
-    /link portrait-target\release\retrofits_portraits.lib bcrypt.lib runtimeobject.lib user32.lib windowsapp.lib ^
+    /link portrait-target\release\retrofits_portraits.lib bcrypt.lib user32.lib ^
     advapi32.lib gdi32.lib kernel32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib ^
     /DEF:..\src\RebirthImports.def /OUT:D3DCompiler_43.dll /IMPLIB:D3DCompiler_43.lib
 set "RETROFITS_RESULT=%errorlevel%"
