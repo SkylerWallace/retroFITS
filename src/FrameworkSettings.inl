@@ -7,7 +7,7 @@ int Read(int* values, uint32_t count) noexcept {
     FitsOptions options{};
     const int flags = ReadFitsFlags();
     if (!values || count != Count || flags < 0 || !ReadFitsPreferences(&options)) return 0;
-    values[Sort] = options.byName;
+    values[Sort] = options.sort;
     values[Favorites] = options.favoritesFirst;
     values[Loveless] = !!(flags & FitsLoveless);
     values[Portraits] = !!(flags & FitsForcePortraits);
@@ -23,8 +23,10 @@ int Flags(const int* values) {
 
 int Save(const int* before, const int* after, uint32_t count) noexcept {
     if (!before || !after || count != Count) return 0;
-    for (unsigned i = 0; i < Count; ++i)
-        if (unsigned(before[i]) > (i==Unlock ? 2u : 1u) || unsigned(after[i]) > (i==Unlock ? 2u : 1u)) return 0;
+    for (unsigned i = 0; i < Count; ++i) {
+        const unsigned maxValue = i == Sort || i == Unlock ? 2u : 1u;
+        if (unsigned(before[i]) > maxValue || unsigned(after[i]) > maxValue) return 0;
+    }
     return SaveFitsSettings({before[Sort], before[Favorites]}, {after[Sort], after[Favorites]},
                             Flags(before), Flags(after));
 }
@@ -49,15 +51,14 @@ int Open(int choice, const wchar_t*, wchar_t*, uint32_t) noexcept {
 }
 
 constexpr const wchar_t* unlockModes[] = {L"Off", L"Appearance Only", L"Appearance & Stats"};
-constexpr const wchar_t* sort[] = {L"Rarity", L"Name"};
 constexpr const wchar_t* toggle[] = {L"Off", L"On"};
 constexpr const wchar_t* clear[] = {L"Cancel", L"On Restart", L"Recapture Now"};
 constexpr const wchar_t* location[] = {L"Keep Current", L"Browse and Move Files", L"Browse and Leave Files",
                                       L"Default and Move Files", L"Default and Leave Files"};
 constexpr const wchar_t* open[] = {L"Choose Folder", L"Converted Outfits", L"Generated Screenshots"};
 constexpr RF_PageField fields[] = {
-    {L"sort", L"Outfit Sort", L"Order outfits in FITS and the Changing Room. The FITS sort shortcut updates this preference.",
-     RF_PAGE_DROPDOWN, sort, 2, 0},
+    {L"sort", L"Outfit Sort", L"Name sorts outfits and variants alphabetically. Dresscode keeps variants in their original slot order.",
+     RF_PAGE_DROPDOWN, outfit_effects::sortNames, ARRAYSIZE(outfit_effects::sortNames), 0},
     {L"favoritesFirst", L"Favorites First", L"Show favorites before other outfits. Turning this off keeps your favorites.",
      RF_PAGE_TOGGLE, toggle, 2, 1},
     {L"loveless", L"Loveless Outfits Override", L"Keep selected outfits when characters enter the LOVELESS play.",

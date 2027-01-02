@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DresscodeCatalog.h"
+#include "FitsOptions.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -284,11 +285,21 @@ struct Effects {
     bool materiaOverridden = false;
     std::wstring family;
     std::string inferredFamilyKey;
+    bool familyExplicit = false;
     bool familyDefault = false;
     Passives passives;
 
     bool SameFamily(const Effects& other) const {
         return !family.empty() && family == other.family && inferredFamilyKey == other.inferredFamilyKey;
+    }
+
+    // Keep the displayed group name separate from the family used for AP,
+    // stats, and ownership. A profile can also explicitly ungroup a slot.
+    bool UsesDresscodeName(const dresscode_catalog::Outfit& outfit) const {
+        return !familyExplicit && !outfit.modName.empty() && (!family.empty() || displayName.empty());
+    }
+    const std::wstring& OutfitLabel(const dresscode_catalog::Outfit& outfit) const {
+        return UsesDresscodeName(outfit) ? outfit.modName : family;
     }
 };
 
@@ -318,9 +329,12 @@ bool IsOutfitUnlocked(const std::vector<Effects>& effects, std::size_t index, bo
 struct FamilyRow {
     std::wstring family;
     std::vector<std::size_t> variants;
-};
+    std::wstring dresscodeLabel;
 
-enum class SortMode { Rarity, Name };
+    const std::wstring& Label() const {
+        return dresscodeLabel.empty() ? family : dresscodeLabel;
+    }
+};
 
 // Sort displayed rows, after resolving localized labels and grouping variants.
 struct MenuOrder {
@@ -328,14 +342,19 @@ struct MenuOrder {
     std::wstring name;
     bool isDefault = false;
     bool favorite = false;
+    std::size_t catalogOrder = 0;
 
+    void UseDresscode(const std::vector<dresscode_catalog::Outfit>& outfits, std::size_t index,
+                      const FamilyRow* group = nullptr);
     bool Before(const MenuOrder& other, SortMode mode) const;
 };
 
-// Candidates are unlocked outfit indices in picker order.
+// Candidates are unlocked outfit indices in picker order. Menus supply a
+// slot label for disambiguation. Shops group solely by ownership family.
 std::vector<FamilyRow> GroupVariants(const std::vector<dresscode_catalog::Outfit>& outfits,
                                     const std::vector<Effects>& effects,
-                                    const std::vector<std::size_t>& candidates);
+                                    const std::vector<std::size_t>& candidates,
+                                    std::wstring (*label)(const dresscode_catalog::Outfit&) = nullptr);
 
 ResolvedProgression ResolveProgression(const Effects& effects, std::uint64_t totalAp);
 void ApplyDefaultProgression(Effects& effects);
@@ -353,6 +372,6 @@ bool ExportPortraitDemo(const std::filesystem::path& root,
 std::vector<Effects> Load(const std::filesystem::path& author,
                           const std::filesystem::path& player,
                           std::vector<dresscode_catalog::Outfit>& outfits,
-                          void (*log)(const char*));
+                          void (*log)(const char*), const std::filesystem::path& manifest = {});
 
 }

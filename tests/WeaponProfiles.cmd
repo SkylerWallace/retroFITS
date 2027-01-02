@@ -9,12 +9,10 @@ if errorlevel 1 exit /b 1
 if not exist build\weapon-tests mkdir build\weapon-tests
 cl /nologo /std:c++17 /EHsc /MT /W4 /UNDEBUG /Fo:build\weapon-tests\ /Fe:build\WeaponProfiles.exe tests\WeaponProfiles.cpp src\OutfitEffects.cpp user32.lib
 if errorlevel 1 exit /b 1
-build\WeaponProfiles.exe
-if errorlevel 1 exit /b 1
+build\WeaponProfiles.exe || exit /b 1
 cl /nologo /std:c++17 /EHsc /MT /W4 /UNDEBUG /Fo:build\weapon-tests\ /Fe:build\WeaponData.exe tests\WeaponData.cpp
 if errorlevel 1 exit /b 1
-build\WeaponData.exe
-if errorlevel 1 exit /b 1
+build\WeaponData.exe || exit /b 1
 cl /nologo /std:c++17 /EHsc /MT /W4 /UNDEBUG /Fo:build\weapon-tests\ /Fe:build\WeaponInventory.exe tests\WeaponInventory.cpp
 if errorlevel 1 exit /b 1
 build\WeaponInventory.exe

@@ -17,7 +17,7 @@ using Bytes = std::vector<std::uint8_t>;
 
 // One cooked export with create/serialize commands, as used by ReadWardrobe.
 Bytes WardrobePackage(bool config, bool alternateCase, bool stringKeys, bool fullPaths,
-                      bool invalidMap = false) {
+                      bool invalidMap = false, const char* modName = nullptr) {
     Bytes data(64);
     auto put = [&](std::size_t offset, auto value) {
         std::memcpy(data.data() + offset, &value, sizeof(value));
@@ -33,10 +33,12 @@ Bytes WardrobePackage(bool config, bool alternateCase, bool stringKeys, bool ful
         data.push_back(0);
     };
     const std::string_view names[] = {
-        config ? (alternateCase ? "/Pack/Metadata/DA_ModConfig" : "/Pack/MetaData/DA_ModConfig") : "/Pack/ModActor",
-        config ? "DA_ModConfig" : "Default__ModActor_C", "None", "MapProperty", "ArrayProperty",
+        modName ? (alternateCase ? "/Pack/Metadata/DA_ModMetaData" : "/Pack/MetaData/DA_ModMetaData") :
+            config ? (alternateCase ? "/Pack/Metadata/DA_ModConfig" : "/Pack/MetaData/DA_ModConfig") : "/Pack/ModActor",
+        modName ? "DA_ModMetaData" : config ? "DA_ModConfig" : "Default__ModActor_C", "None", "MapProperty", "ArrayProperty",
         "NameProperty", "StrProperty", "IntProperty", "StructProperty", "SlotToggles",
         "ExampleMeshPaths", "WhitelistMeshNames", "Body", "ModConfiguration", "hidehat", "Label",
+        "MetaData", "FriendlyName_4_ABC",
     };
     for (auto text : names) {
         append(std::uint8_t{0});
@@ -60,13 +62,19 @@ Bytes WardrobePackage(bool config, bool alternateCase, bool stringKeys, bool ful
         append(0);
         append(0);
         if (inner) name(inner);
+        if (type == 8) data.resize(data.size() + 16);
         if (mapValue) name(mapValue);
         data.push_back(0);
         const auto start = data.size();
         write();
         put(size, unsigned(data.size() - start));
     };
-    if (config) {
+    if (modName) {
+        property(16, 8, 16, 0, [&] {
+            property(17, 6, 0, 0, [&] { string(modName); });
+            name(2);
+        });
+    } else if (config) {
         property(13, 3, 5, 8, [&] {
             append(0); append(1); name(14);
             property(15, 6, 0, 0, [&] { string("Hide Hat"); });
@@ -128,7 +136,9 @@ Bytes Registration(bool weapon) {
         "Name", "StrProperty", "SkeletalMeshData", "PlayerType", "EnumProperty",
         "SkeletalMesh", "SoftObjectProperty", "EPlayerType::ZACK", "SEPHIROTH",
         "CAITSITH", "VINCENT", "/Example/Body.Body", "Mod Type", "ByteProperty",
-        "E_ModType", "E_ModType::NewEnumerator2",
+        "E_ModType", "E_ModType::NewEnumerator2", "AdditionalData", "CustomData", "MapProperty",
+        "NameProperty", "GroupKey", "ConfigType", "UDE_ModConfigType", "UDE_ModConfigType::NewEnumerator3",
+        "DefaultString",
     };
     auto put = [&](std::size_t offset, auto value) {
         std::memcpy(data.data() + offset, &value, sizeof(value));
@@ -159,6 +169,7 @@ Bytes Registration(bool weapon) {
         append(0);
         append(0);
         if (inner >= 0) name(inner);
+        if (type == 23) name(3);
         if (type == 3) data.resize(data.size() + 16);
         append(std::uint8_t{0});
         const auto start = data.size();
@@ -180,6 +191,18 @@ Bytes Registration(bool weapon) {
                 property(7, 3, 0, [&] {
                     property(8, 9, 0, [&] { name(player); });
                     property(10, 11, -1, [&] { name(16); append(0); });
+                    name(0);
+                });
+                if (player == 12) property(21, 3, 0, [&] {
+                    property(22, 23, 24, [&] {
+                        append(0); append(1); name(25);
+                        property(26, 18, 27, [&] { name(28); });
+                        property(29, 6, -1, [&] {
+                            append(5);
+                            data.insert(data.end(), {'Z', 'a', 'c', 'k', 0});
+                        });
+                        name(0);
+                    });
                     name(0);
                 });
                 name(0);
@@ -223,6 +246,78 @@ static void CheckMenuOrder() {
     rows[2].favorite = false;
     sort(SortMode::Name);
     assert(rows[2].name == L"Zulu" && rows.back().name == L"Wild Surf");
+}
+
+static void CheckDresscodeOrder(const std::filesystem::path& manifest) {
+    using namespace outfit_effects;
+    using namespace dresscode_catalog;
+    std::ofstream(manifest) << R"({"FriendlyName":"Descriptor Name"})";
+    const auto label = [](const Outfit& outfit) { return std::wstring(outfit.name.begin(), outfit.name.end()); };
+    for (bool alternateCase : {false, true}) {
+        Wardrobe wardrobe;
+        auto metadata = WardrobePackage(false, alternateCase, false, false, false, " AA_Outfit_demo ");
+        ReadWardrobe(metadata, wardrobe);
+        ReadWardrobe(WardrobePackage(true, false, false, false), wardrobe);
+        assert(wardrobe.modName == L"AA_Outfit_demo" && !wardrobe.settings.empty());
+        metadata.pop_back();
+        Wardrobe bad;
+        ReadWardrobe(metadata, bad);
+        assert(bad.modName.empty());
+        std::vector<Outfit> outfits(4);
+        const char* names[]{"Purple", "Blue", "Red", "Black"};
+        for (std::size_t i = 0; i < outfits.size(); ++i) {
+            outfits[i].name = names[i];
+            outfits[i].modName = wardrobe.modName;
+            outfits[i].variantFamily = names[0];
+            outfits[i].variantFamilyKey = "Pack:colors";
+        }
+        outfits[3].variantDefault = true;
+        auto effects = Load({}, {}, outfits, nullptr, manifest);
+        effects[1].hidden = true;
+        const auto groups = GroupVariants(outfits, effects, {0, 1, 2, 3}, label);
+        assert(groups.size() == 1);
+        const auto& group = groups.front();
+        assert(group.Label() == L"AA_Outfit_demo" && group.family == L"Purple");
+        assert(group.variants.front() == 3);
+        MenuOrder root{5, group.Label()};
+        assert(root.Before({1, L"Beach"}, SortMode::Name));
+        assert(root.Before({5, L"Beach"}, SortMode::Rarity));
+        root.UseDresscode(outfits, group.variants.front(), &group);
+        assert(root.catalogOrder == 1 && root.Before({1, L"Beach"}, SortMode::Dresscode));
+        assert(!root.Before({1, L"Beach", false, true}, SortMode::Dresscode));
+        std::vector<MenuOrder> variants;
+        for (auto i : group.variants) {
+            MenuOrder key{int(5 - i), label(outfits[i])};
+            key.UseDresscode(outfits, i);
+            variants.push_back(key);
+        }
+        std::stable_sort(variants.begin(), variants.end(),
+            [](const auto& a, const auto& b) { return a.Before(b, SortMode::Dresscode); });
+        assert(variants.size() == 3 && variants[0].catalogOrder == 1 &&
+               variants[1].catalogOrder == 3 && variants[2].catalogOrder == 4);
+        outfits[3].modName = L"Purple";
+        const auto keyed = GroupVariants(outfits, effects, {0, 2, 3}, label);
+        assert(keyed.size() == 2 && keyed[0].Label() == L"AA_Outfit_demo" && keyed[1].Label() == L"Purple");
+        assert(keyed[1].family.empty() && GroupVariants(outfits, effects, {0, 2, 3}).size() == 1);
+        outfits[3].modName = wardrobe.modName;
+        effects[3].family.clear();
+        const auto split = GroupVariants(outfits, effects, {0, 1, 2, 3}, label);
+        assert(split.size() == 2 && split[0].Label() == L"AA_Outfit_demo - Purple");
+        assert(split[1].family.empty() && split[1].Label() == L"AA_Outfit_demo - Black");
+        effects[0].familyExplicit = effects[2].familyExplicit = true;
+        effects[3].displayName = L"My override";
+        const auto named = GroupVariants(outfits, effects, {0, 2, 3}, label);
+        assert(named[0].Label() == L"Purple" && named[1].Label().empty());
+    }
+    std::vector<Outfit> single(1);
+    single[0].name = "Slot zero";
+    const auto effects = Load({}, {}, single, nullptr, manifest);
+    const auto rows = GroupVariants(single, effects, {0}, label);
+    assert(rows[0].family.empty() && rows[0].Label() == L"Descriptor Name");
+    single[0].modName.clear();
+    std::ofstream(manifest) << "invalid";
+    Load({}, {}, single, nullptr, manifest);
+    assert(single[0].modName == manifest.stem().wstring());
 }
 
 static void CheckBoothPortraits() {
@@ -447,6 +542,7 @@ int main() {
     auto entries = dresscode_catalog::Read(Registration(false));
     auto& outfits = entries.outfits;
     assert(outfits.size() == 5 && entries.weapons.empty());
+    assert(outfits[0].modName == L"Zack" && outfits[1].modName.empty() && outfits[3].modName == L"Zack");
     assert(outfits[0].player == 7 && outfits[1].player == 8 && outfits[2].player == 6);
     assert(outfits[0].variantDefault && outfits[1].variantDefault);
     assert(!outfits[3].variantDefault && !outfits[4].variantDefault);
@@ -459,6 +555,7 @@ int main() {
     for (std::size_t i = 0; i < outfits.size(); ++i) assert(weapons.weapons[i].player == outfits[i].player);
 
     const auto file = fs::path("build") / ("outfit-roster-" + std::to_string(GetCurrentProcessId()) + ".json");
+    CheckDresscodeOrder(file);
     const auto log = [](const char* line) { std::cout << line; };
     const auto caitAsset = outfits[2].AppearanceAsset();
     assert(outfits[2].player == player_roster::caitSith);

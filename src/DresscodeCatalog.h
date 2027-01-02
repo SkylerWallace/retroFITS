@@ -25,6 +25,7 @@ struct Wardrobe {
     std::vector<Mesh> meshes;
     std::vector<std::string> colors;
     std::string colorKey, colorSlot, controller;
+    std::wstring modName;
 
     bool TargetsMesh(std::string_view path) const;
 };
@@ -48,6 +49,7 @@ struct Outfit {
     std::string generatedPortraitPath;
     bool portraitInherited = false;
     std::string moogleMeshPath;
+    std::wstring modName;
 
     const std::string& AppearanceAsset() const {
         return actorPath.empty() ? meshPath : actorPath;

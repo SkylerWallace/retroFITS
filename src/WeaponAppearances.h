@@ -4,6 +4,7 @@
 #include "StockWeapons.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cwchar>
 #include <cstring>
 #include <string>
@@ -57,6 +58,97 @@ inline std::wstring Donor(const std::wstring& mesh, const std::vector<std::wstri
 } // namespace loose_weapon
 
 namespace weapon_looks {
+
+// A glow controller registers its colors with the world under the weapon's mesh
+// component, and only unregistering the controller releases them. Two registered
+// controllers on one weapon therefore alternate their colors, even if one no
+// longer ticks or lists a mesh. Keep one at a time and rebuild it per mesh.
+struct GlowSwap {
+    std::uint64_t actor{};
+    std::uint64_t controller{};
+    std::uint64_t equipped{};
+    std::uint64_t replacement{};
+    std::uint64_t overrides{};
+    bool active{};
+
+    // Call once the replacement mesh is showing. Null settings mean no glow.
+    template<class Engine>
+    bool Apply(Engine& engine, void* target, void* settings) {
+        void*& slot = engine.Controller(target);
+        if (!active) {
+            if (!slot && !settings) return true;
+            actor = engine.Weak(target);
+            equipped = engine.Weak(slot ? engine.Settings(slot) : nullptr);
+            overrides = engine.Weak(engine.Override(target));
+            active = true;
+        }
+        if (auto* old = slot) {
+            slot = nullptr;
+            engine.Destroy(target, old);
+        }
+        if (!settings) return true;
+        auto* previous = engine.Override(target);
+        engine.Override(target) = settings;
+        auto* added = engine.Create(target, settings);
+        if (!added) {
+            engine.Override(target) = previous;
+            return false;
+        }
+        slot = added;
+        controller = engine.Weak(added);
+        replacement = engine.Weak(settings);
+        return true;
+    }
+
+    // Call before changing the mesh again. A controller or override the game
+    // has installed in the meantime belongs to the game.
+    template<class Engine>
+    void Release(Engine& engine) {
+        auto* target = active ? engine.Object(actor) : nullptr;
+        if (target) {
+            if (auto* added = controller ? engine.Object(controller) : nullptr) {
+                void*& slot = engine.Controller(target);
+                if (slot == added) slot = nullptr;
+                engine.Destroy(target, added);
+            }
+            auto* settings = replacement ? engine.Object(replacement) : nullptr;
+            if (settings && engine.Override(target) == settings)
+                engine.Override(target) = overrides ? engine.Object(overrides) : nullptr;
+        }
+        controller = replacement = 0;
+    }
+
+    // Call after Release, once the equipped mesh is showing.
+    template<class Engine>
+    bool Restore(Engine& engine, void* settings) {
+        auto* target = active ? engine.Object(actor) : nullptr;
+        *this = {};
+        if (!target || !settings) return true;
+        void*& slot = engine.Controller(target);
+        if (!slot) slot = engine.Create(target, settings);
+        return slot != nullptr;
+    }
+};
+
+// A missing preview binding should fall back to a mesh swap once, without
+// tearing down and rebuilding the fallback on every menu tick.
+struct PreviewRequest {
+    std::uint64_t failed{};
+
+    template<class Restore, class Request>
+    bool Show(std::uint64_t item, std::uint64_t current, Restore restore, Request request) {
+        if (!item) {
+            failed = 0;
+            return false;
+        }
+        if (item != current && item == failed) return false;
+        restore();
+        failed = 0;
+        if (item == current || request(item)) return true;
+        failed = item;
+        return false;
+    }
+};
 
 // One per player. The catalog only grows during registration. Retain an
 // index, never a pointer to a skin, actor, or component that could be replaced.

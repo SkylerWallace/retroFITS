@@ -232,8 +232,14 @@ static void CheckCache(const Path& folder, Target target) {
     const int before = conversions;
     assert(run(Mode::Convert, "hit") == cached && before == conversions);
     assert(inspections == initial && fs::is_regular_file(index));
-    Write(index, Bytes{1,2,3}); // Bad metadata must not discard a healthy archive.
+    auto old = startup::records::ReadRecord(index, 1024 * 1024);
+    assert(old.substr(0, 5) == "RFI3/");
+    old[3] = '2';
+    startup::records::Publish(index, old);
+    assert(run(Mode::Convert, "hit") == cached && inspections == initial + 1 && conversions == before);
     assert(run(Mode::Convert, "hit") == cached && inspections == initial + 1);
+    Write(index, Bytes{1,2,3}); // Bad metadata must not discard a healthy archive.
+    assert(run(Mode::Convert, "hit") == cached && inspections == initial + 2);
     const auto unrelated = cache / "neighbor/keep.txt";
     fs::create_directories(unrelated.parent_path());
     Write(unrelated, Bytes{31});

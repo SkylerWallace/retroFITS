@@ -79,6 +79,15 @@ typedef struct RF_StyledSettingsPage {
     void (*style)(const wchar_t* path, const wchar_t* id, RF_RowStyle* out);
 } RF_StyledSettingsPage;
 
+// Optional V2 extension. Set base.base.base.size to sizeof(RF_TabbedSettingsPage).
+// The style callback may be null. A nonzero result requests tabs for a page
+// of two or more links. Link IDs route to children, labels name the tabs,
+// and optional row icons decorate them. Always support ordinary link traversal.
+typedef struct RF_TabbedSettingsPage {
+    RF_StyledSettingsPage base;
+    int (*tabs)(const wchar_t* path);
+} RF_TabbedSettingsPage;
+
 typedef int (*RF_RegisterPage)(const RF_SettingsPage* page);
 int RF_RegisterSettingsPage(const RF_SettingsPage* page);
 

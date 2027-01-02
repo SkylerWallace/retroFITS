@@ -315,6 +315,7 @@ void Apply(const Json& entry, dresscode_catalog::Outfit& outfit, Effects& result
     }
     if (entry.contains("family")) {
         const auto& family = entry.at("family");
+        result.familyExplicit = true;
         if (!result.inferredFamilyKey.empty() && !entry.contains("familyDefault")) {
             result.familyDefault = false;
         }
@@ -445,13 +446,28 @@ void Apply(const Json& entry, dresscode_catalog::Outfit& outfit, Effects& result
             "FIT progression exceeds maximum rank for starting rarity");
 }
 
-Json ReadProfile(const fs::path& path) {
+Json ReadJsonFile(const fs::path& path) {
     const auto size = fs::file_size(path);
     Require(size <= kMaxFileBytes, "sidecar exceeds 256 KiB");
     std::ifstream input(path, std::ios::binary);
     std::string bytes(static_cast<std::size_t>(size), '\0');
     Require(static_cast<bool>(input.read(bytes.data(), bytes.size())), "could not read file");
-    auto file = ParseJson(bytes);
+    return ParseJson(bytes);
+}
+
+std::wstring PluginName(const fs::path& manifest) {
+    try {
+        const auto name = Text(ReadJsonFile(manifest), L"FriendlyName", 256);
+        const auto first = name.find_first_not_of(L" \t\r\n");
+        if (first != name.npos) return name.substr(first, name.find_last_not_of(L" \t\r\n") - first + 1);
+    } catch (const std::exception&) {
+        // The optional display name must never prevent a pack from loading.
+    }
+    return manifest.stem().wstring();
+}
+
+Json ReadProfile(const fs::path& path) {
+    auto file = ReadJsonFile(path);
     CheckKeys(file, L"$schema", L"schemaVersion", L"outfits", L"weapons", L"weaponSkins");
     Require(JsonNumber(file.at("schemaVersion")) == 1, "schemaVersion must be 1");
     Require(file.contains("outfits") || file.contains("weapons") || file.contains("weaponSkins"),
@@ -734,36 +750,56 @@ std::vector<WeaponSkin> ResolveWeaponSkins(const std::vector<dresscode_catalog::
     return {};
 }
 
+void MenuOrder::UseDresscode(const std::vector<dresscode_catalog::Outfit>& outfits, std::size_t index,
+                             const FamilyRow* group) {
+    // Imports append Character Data in array order. A preferred preview may
+    // have been rotated to the front of the group without moving the catalog.
+    if (group && !group->variants.empty())
+        index = *std::min_element(group->variants.begin(), group->variants.end());
+    if (index >= outfits.size() || outfits[index].modName.empty()) return;
+    name = outfits[index].modName;
+    catalogOrder = index + 1;
+}
+
 bool MenuOrder::Before(const MenuOrder& other, SortMode mode) const {
     if (isDefault != other.isDefault) return isDefault;
     if (favorite != other.favorite) return favorite;
     if (mode == SortMode::Rarity && rarity != other.rarity)
         return rarity && (!other.rarity || *rarity < *other.rarity);
-    return CompareStringOrdinal(name.c_str(), -1, other.name.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    const auto comparison = CompareStringOrdinal(name.c_str(), -1, other.name.c_str(), -1, TRUE);
+    if (mode == SortMode::Dresscode && comparison == CSTR_EQUAL) return catalogOrder < other.catalogOrder;
+    return comparison == CSTR_LESS_THAN;
 }
 
 std::vector<FamilyRow> GroupVariants(const std::vector<dresscode_catalog::Outfit>& outfits,
                                     const std::vector<Effects>& effects,
-                                    const std::vector<std::size_t>& candidates) {
+                                    const std::vector<std::size_t>& candidates,
+                                    std::wstring (*label)(const dresscode_catalog::Outfit&)) {
     std::vector<FamilyRow> rows;
     for (const auto index : candidates) {
         const auto& effect = effects[index];
         if (effect.hidden) {
             continue;
         }
+        const auto& outfit = outfits[index];
+        const bool useMod = label && effect.UsesDresscodeName(outfit);
         if (!effect.family.empty()) {
             const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& candidate) {
                 return effect.SameFamily(effects[candidate.variants.front()]) &&
-                    outfits[candidate.variants.front()].player == outfits[index].player;
+                    (!label || effect.OutfitLabel(outfit) == candidate.Label()) &&
+                    outfits[candidate.variants.front()].player == outfit.player;
             });
             if (row != rows.end()) {
                 row->variants.push_back(index);
                 continue;
             }
         }
-        rows.push_back({effect.family, {index}});
+        rows.push_back({effect.family, {index}, useMod ? outfit.modName : std::wstring{}});
     }
+    std::map<std::wstring, std::size_t> modRows;
+    for (const auto& row : rows) if (!row.dresscodeLabel.empty()) ++modRows[row.dresscodeLabel];
     for (auto& row : rows) {
+        const auto& first = outfits[row.variants.front()];
         if (row.variants.size() == 1) {
             row.family.clear();
         } else {
@@ -772,6 +808,11 @@ std::vector<FamilyRow> GroupVariants(const std::vector<dresscode_catalog::Outfit
             if (preferred != row.variants.end()) {
                 std::rotate(row.variants.begin(), preferred, preferred + 1);
             }
+        }
+        // Keep separate families in the same pack distinguishable.
+        if (!row.dresscodeLabel.empty() && modRows[row.dresscodeLabel] > 1) {
+            const auto detail = row.family.empty() ? label(first) : row.family;
+            if (!detail.empty() && detail != row.dresscodeLabel) row.dresscodeLabel += L" - " + detail;
         }
     }
     return rows;
@@ -817,7 +858,17 @@ void ApplyDefaultProgression(Effects& effects) {
 
 std::vector<Effects> Load(const fs::path& author, const fs::path& player,
                           std::vector<dresscode_catalog::Outfit>& outfits,
-                          void (*log)(const char*)) {
+                          void (*log)(const char*), const fs::path& manifest) {
+    // Only the original cooked registrations belong to Dresscode. Profiles
+    // can append independent outfits below.
+    if (!manifest.empty()) {
+        std::wstring fallback;
+        for (auto& outfit : outfits) {
+            if (!outfit.modName.empty()) continue;
+            if (fallback.empty()) fallback = PluginName(manifest);
+            outfit.modName = fallback;
+        }
+    }
     std::vector<Effects> effects(outfits.size());
     for (std::size_t i = 0; i < outfits.size(); ++i) {
         if (!outfits[i].variantFamilyKey.empty()) {

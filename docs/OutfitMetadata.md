@@ -511,10 +511,19 @@ Materia. Set `stats` to `null` to clear all inherited stat modifiers or
 The family shares one AP total and uses the progression defined on its base
 entry. A progression field on another family member has no effect.
 
-Set `"familyDefault": true` on one variant to display it first and use it
-for the family preview when no member is currently equipped. If the preferred
+Set `"familyDefault": true` on one variant to use it for the family
+preview when no member is currently equipped. If the preferred
 variant is hidden or locked, the first available member is used. This setting
 does not change the family's base stats, ownership key, or AP progression.
+
+All sort modes use the same Dresscode group names. The menu checks the
+string `GroupKey` in `AdditionalData.CustomData`, the `FriendlyName` in
+`DA_ModMetaData`, the plugin descriptor's `FriendlyName`, and the plugin
+filename without its extension, in that order. Underscores are preserved.
+Explicit profile families, including `"family": null`, and standalone
+`displayName` overrides take priority. Inside a group, each variant keeps
+its own name. **Outfit Sort → Dresscode** preserves the cooked **Character
+Data** array order even when a later slot supplies the preview.
 
 Only unlocked, visible candidates can form a group. If just one variant is
 available, it stays a standalone row. Player overrides can omit `family` to

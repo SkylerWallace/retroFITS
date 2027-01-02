@@ -254,9 +254,12 @@ Lookup Discovery::Read(const Path& prepared, mod_containers::Report& report) con
         rest.remove_prefix(value.size());
         return true;
     };
-    if (!consume("RFI2/") || !consume(file.filename().u8string())) return Lookup::Miss;
+    // Older records lack mod metadata. Still check their source identity
+    // before reusing the converted archive for a fresh inspection.
+    const bool legacy = consume("RFI2/");
+    if ((!legacy && !consume("RFI3/")) || !consume(file.filename().u8string())) return Lookup::Miss;
     if (!consume(sourceStamp)) return Lookup::SourceChanged;
-    if (!consume(PreparedStamp(prepared, source[2]))) return Lookup::Miss;
+    if (legacy || !consume(PreparedStamp(prepared, source[2]))) return Lookup::Miss;
     mod_containers::Report parsed;
     if (!Deserialize(rest, parsed.characterRegistrations) ||
         !Deserialize(rest, parsed.wardrobePackages) || !rest.empty()) return Lookup::Miss;
@@ -268,7 +271,7 @@ void Discovery::Save(const Path& prepared, const mod_containers::Report& report)
     if (sourceStamp.empty() || Triple(source) != sourceStamp) return;
     const auto stamp = PreparedStamp(prepared, source[2]);
     if (stamp.empty()) return;
-    auto data = "RFI2/" + file.filename().u8string() + sourceStamp + stamp;
+    auto data = "RFI3/" + file.filename().u8string() + sourceStamp + stamp;
     if (Serialize(data, report.characterRegistrations) && Serialize(data, report.wardrobePackages))
         Publish(file, data);
 }

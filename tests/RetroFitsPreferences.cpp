@@ -9,8 +9,7 @@ namespace modular_outfit {
 std::wstring path;
 const std::wstring& SettingsPath() { return path; }
 }
-enum class SortMode { Rarity, Name };
-SortMode& OutfitSortMode() { static SortMode mode{}; return mode; }
+using outfit_effects::SortMode;
 void Log(const char*) {}
 #include "FrameworkPreferences.inl"
 #include "third_party/reFramework/SettingsPage.h"
@@ -27,20 +26,20 @@ int wmain(int argc, wchar_t** argv) {
     assert(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES);
     FitsOptions defaults{}, loaded{};
     assert(!ReadFitsPreferences(nullptr));
-    assert(ReadFitsPreferences(&defaults) && defaults.byName==0 && defaults.favoritesFirst==1);
+    assert(ReadFitsPreferences(&defaults) && defaults.sort==0 && defaults.favoritesFirst==1);
     assert(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES);
     assert(WritePrivateProfileStringW(L"Favorites",L"Cloud",L"17",path));
     assert(CommitFitsPreferences(defaults,{1,0}));
     assert(OutfitSortMode()==SortMode::Name && !FavoritesFirst());
-    assert(ReadFitsPreferences(&loaded) && loaded.byName==1 && loaded.favoritesFirst==0);
+    assert(ReadFitsPreferences(&loaded) && loaded.sort==1 && loaded.favoritesFirst==0);
     assert(!CommitFitsPreferences(defaults,defaults)); // stale snapshot
-    assert(!CommitFitsPreferences(loaded,{2,0}));
+    assert(!CommitFitsPreferences(loaded,{3,0}));
     assert(SetFileAttributesW(path,FILE_ATTRIBUTE_READONLY));
     assert(!CommitFitsPreferences(loaded,defaults));
     assert(OutfitSortMode()==SortMode::Name && !FavoritesFirst());
     assert(SetFileAttributesW(path,FILE_ATTRIBUTE_NORMAL));
     assert(CommitFitsPreferences(loaded,defaults));
-    assert(ReadFitsPreferences(&loaded) && !loaded.byName && loaded.favoritesFirst);
+    assert(ReadFitsPreferences(&loaded) && !loaded.sort && loaded.favoritesFirst);
     assert(GetPrivateProfileIntW(L"Favorites",L"Cloud",0,path)==17);
     assert(!KeepLovelessOverride() && !ReadFitsFlags());
     assert(SaveFitsSettings(defaults,defaults,0,1) && KeepLovelessOverride() && ReadFitsFlags()==1);
@@ -64,6 +63,16 @@ int wmain(int argc, wchar_t** argv) {
     assert(page.preferences==5 && page.count==8 && !wcscmp(page.id,L"retrofits"));
     int values[5]{};
     assert(page.read(values,5) && !values[0] && values[1] && !values[4]);
+    assert(page.fields[0].count==3 && !wcscmp(page.fields[0].choices[2],L"Dresscode"));
+    assert(NextSort(SortMode::Rarity)==SortMode::Name && NextSort(SortMode::Name)==SortMode::Dresscode &&
+           NextSort(SortMode::Dresscode)==SortMode::Rarity);
+    const int dresscode[]={2,1,0,0,0};
+    assert(page.save(values,dresscode,5) && OutfitSortMode()==SortMode::Dresscode);
+    wchar_t sort[16]{};
+    GetPrivateProfileStringW(L"OutfitMenu",L"Sort",L"",sort,ARRAYSIZE(sort),path);
+    assert(!wcscmp(sort,L"Dresscode"));
+    assert(ReadFitsPreferences(&loaded) && loaded.sort==2 && loaded.favoritesFirst);
+    assert(!page.save(values,values,5) && page.save(dresscode,values,5));
     assert(page.fields[4].count==3 && (page.fields[4].flags & RF_PAGE_CONFIRM_NONDEFAULT));
     const int looks[]={0,1,0,0,1};
     assert(page.save(values,looks,5) && UnlockAppearances() && !UnlockModdedOutfits());

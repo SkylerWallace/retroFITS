@@ -3096,7 +3096,7 @@ int PreparePluginArchive(const NativePakPath* filename, PendingArchive& pending)
                                     if constexpr (target == mesh_compatibility::Target::Rebirth104) {
                                         effects = outfit_effects::Load(folder / L"retroFITS.json",
                                             end / L"Mods" / L".retroprofiles" / (plugin + L".json"),
-                                            imported.outfits, Log);
+                                            imported.outfits, Log, folder / (plugin + L".uplugin"));
                                         ApplyOutfitFamilyEffects(imported.outfits, effects);
                                     }
                                     std::vector<outfit_effects::WeaponSkin> skins;
@@ -3762,7 +3762,7 @@ void ReadOutfitPacks() {
                     continue;
                 }
                 auto effects = outfit_effects::Load(
-                    author, profiles / (plugin + L".json"), imported.outfits, Log);
+                    author, profiles / (plugin + L".json"), imported.outfits, Log, manifest);
                 auto packSkins = outfit_effects::ResolveWeaponSkins(imported.weapons, skins,
                     profiles / (plugin + L".json"), Log);
                 if (imported.outfits.empty() && packSkins.empty()) {
@@ -3842,7 +3842,7 @@ std::uint64_t OutfitDefinitionSpec(std::uint64_t spec) {
 
 GameArray<wchar_t> EquippedOutfitText(const OutfitChoice& choice) {
     if (choice.custom && choice.custom <= importedEffects.size()) {
-        const auto& family = importedEffects[choice.custom - 1].family;
+        const auto& family = importedEffects[choice.custom - 1].OutfitLabel(importedOutfits[choice.custom - 1]);
         if (!family.empty()) {
             const auto length = static_cast<int>(family.size() + 1);
             return {family.c_str(), length, length};
@@ -6142,19 +6142,17 @@ constexpr std::size_t stock = static_cast<std::size_t>(-1);
 constexpr std::uint8_t weaponPickerReady = 0x17;
 constexpr std::uint8_t appearancePickerReady = 0x23;
 
+struct WeaponEmissive {
+    weapon_looks::GlowSwap glow;
+    std::uint64_t meshComponent{};
+    std::vector<std::uint64_t> materials;
+};
+
 struct AppliedMesh {
     std::uint64_t component{};
     std::uint64_t original{};
     std::uint64_t replacement{};
-};
-
-struct PreviewEmissive {
-    std::uint64_t actor{};
-    std::uint64_t addedComponent{};
-    std::uint64_t meshComponent{};
-    std::uint64_t settings{};
-    std::uint64_t overrideSettings{};
-    std::vector<std::uint64_t> materials;
+    WeaponEmissive emissive;
 };
 
 struct StaticPreview {
@@ -6192,12 +6190,13 @@ struct Picker {
     std::size_t draft = stock;
     AppliedMesh preview;
     StaticPreview staticPreview;
-    PreviewEmissive emissive;
     std::vector<VisibilityChange> visibility;
     std::uint64_t swordPanel{};
     float swordPanelOpacity{};
     bool swordPanelReady{};
     bool requestedGuestPreview{};
+    weapon_looks::PreviewRequest nativePreview;
+    std::uint64_t originalPreviewItem{};
     SwordFraming framing;
     struct Row {
         std::uint64_t widget{};
@@ -6659,23 +6658,39 @@ bool SetWeaponMesh(void* component, void* mesh) {
     return ObjectProperty(component, "SkeletalMesh") == mesh;
 }
 
-bool ReplaceMesh(void* component, AppliedMesh& applied, void* original, void* desired) {
-    if (ObjectProperty(component, "SkeletalMesh") == desired) {
-        if (desired == original) applied = {};
-        return true;
+void* MeshEmissiveSettings(void* mesh);
+void ReleaseWeaponEmissive(WeaponEmissive& state, bool restoreMaterials);
+void ApplyWeaponEmissive(WeaponEmissive& state, void* actor, void* mesh);
+void RestoreWeaponEmissive(WeaponEmissive& state, void* settings);
+
+bool ReplaceMesh(void* actor, void* component, AppliedMesh& applied, void* original, void* desired) {
+    auto* current = ObjectProperty(component, "SkeletalMesh");
+    if (current == desired && desired != original) return true;
+    // Native equipment changes can reuse a component with a new mesh. Never
+    // replay the old weapon's materials or glow onto that new mesh.
+    const auto equippedGlow = [&] {
+        auto& glow = applied.emissive.glow;
+        if (!glow.active || TrackedWeakObject(applied.original) != original) return MeshEmissiveSettings(original);
+        return glow.equipped ? TrackedWeakObject(glow.equipped) : nullptr;
+    };
+    ReleaseWeaponEmissive(applied.emissive, current && TrackedWeakObject(applied.replacement) == current);
+    if (current != desired && !SetWeaponMesh(component, desired)) {
+        RestoreWeaponEmissive(applied.emissive, current == original ? equippedGlow() : MeshEmissiveSettings(current));
+        return false;
     }
-    if (!SetWeaponMesh(component, desired)) return false;
     if (desired == original) {
+        RestoreWeaponEmissive(applied.emissive, equippedGlow());
         applied = {};
     } else {
         SetTrackedWeakObject(applied.component, component);
         SetTrackedWeakObject(applied.original, original);
         SetTrackedWeakObject(applied.replacement, desired);
+        if (actor) ApplyWeaponEmissive(applied.emissive, actor, desired);
     }
     return true;
 }
 
-bool Apply(void* component, AppliedMesh& applied, std::size_t selection) {
+bool Apply(void* actor, void* component, AppliedMesh& applied, std::size_t selection) {
     auto* original = BaseMesh(component, applied);
     if (!original) return false;
     auto* desired = original;
@@ -6692,18 +6707,23 @@ bool Apply(void* component, AppliedMesh& applied, std::size_t selection) {
             }
         }
     }
-    return ReplaceMesh(component, applied, original, desired) && accepted;
+    return ReplaceMesh(actor, component, applied, original, desired) && accepted;
 }
 
-bool UpdateMesh(void* component, AppliedMesh& applied, std::size_t selection) {
+bool UpdateMesh(void* actor, AppliedMesh& applied, std::size_t selection) {
+    auto* component = MeshComponent(actor);
     auto* previous = applied.component ? TrackedWeakObject(applied.component) : nullptr;
-    if (previous && previous != component) Apply(previous, applied, stock);
-    if (!previous) applied = {};
-    return Apply(component, applied, selection);
+    if (applied.component && (!previous || previous != component)) {
+        if (previous) Apply(nullptr, previous, applied, stock);
+        ReleaseWeaponEmissive(applied.emissive, false);
+        RestoreWeaponEmissive(applied.emissive, MeshEmissiveSettings(ObjectProperty(component, "SkeletalMesh")));
+        applied = {};
+    }
+    return Apply(actor, component, applied, selection);
 }
 
 bool UpdateMenu(std::uint8_t player, std::size_t selection) {
-    return UpdateMesh(WeaponComponent(player, MenuWorld(), true), menuMeshes[player], selection);
+    return UpdateMesh(WeaponActor(player, MenuWorld(), true), menuMeshes[player], selection);
 }
 
 void* NativeWeaponPreview(void* window, void* world) {
@@ -6730,6 +6750,7 @@ void* NativeWeaponPreview(void* window, void* world) {
 }
 
 void* MeshEmissiveSettings(void* mesh) {
+    if (!mesh) return nullptr;
     auto* property = modular_outfit::FindProperty(Field<void*>(mesh, 0x10), "AssetUserData", "ArrayProperty");
     if (!property) return nullptr;
     const auto entries = Field<GameArray<void*>>(mesh, Field<int>(property, 0x4C));
@@ -6774,7 +6795,7 @@ auto PreviewObjectArray(void* object, const char* name) -> GameArray<void*>* {
         Field<int>(property, 0x4C)) : nullptr;
 }
 
-void* AddPreviewEmissive(void* actor, void* meshComponent, void* settings, void** actorComponent) {
+void* AddWeaponEmissive(void* actor, void* meshComponent, void* settings, void** actorComponent) {
     auto* finish = modular_outfit::FindNativeFunction(actor, "FinishAddComponent", 64);
     auto* getMeshes = modular_outfit::FindNativeFunction(actor, "K2_GetComponentsByClass", 24);
     if (!finish || !getMeshes) return nullptr;
@@ -6792,7 +6813,7 @@ void* AddPreviewEmissive(void* actor, void* meshComponent, void* settings, void*
     struct { void* type; GameArray<void*> result{}; } params{Field<void*>(meshComponent, 0x10)};
     modular_outfit::ProcessEvent(actor, getMeshes, &params);
     // Transfer the engine-allocated array to the new component. That component
-    // owns the storage and releases it when the preview is removed.
+    // owns the storage and releases it when the component is removed.
     *meshes = params.result;
     if (!meshes->data || meshes->count != 1 || meshes->data[0] != meshComponent) {
         DestroyPreviewComponent(actor, component);
@@ -6825,72 +6846,67 @@ void RestorePreviewMaterials(void* component, std::vector<std::uint64_t>& origin
     }
 }
 
-void RestorePreviewEmissive() {
-    if (!picker.emissive.actor) return;
-    auto* actor = TrackedWeakObject(picker.emissive.actor);
-    if (actor) {
-        auto request = CostumeSpec("RetroFITSWeaponPreview");
-        if (auto* reset = modular_outfit::FindNativeFunction(actor, "ResetDirectEmissiveColor", 8)) {
-            modular_outfit::ProcessEvent(actor, reset, &request);
-        }
-        if (auto* added = TrackedWeakObject(picker.emissive.addedComponent)) {
-            DestroyPreviewComponent(actor, added);
-            if (auto** slot = ObjectPropertySlot(actor, "EmissiveColorComponent")) *slot = nullptr;
-        } else if (auto* component = ObjectProperty(actor, "EmissiveColorComponent")) {
-            if (auto** slot = ObjectPropertySlot(component, "EmissiveColorSettings")) {
-                *slot = TrackedWeakObject(picker.emissive.settings);
-            }
-        }
-        if (auto** slot = ObjectPropertySlot(actor, "OverrideEmissiveColorSettings")) {
-            *slot = TrackedWeakObject(picker.emissive.overrideSettings);
-        }
-        if (auto* component = TrackedWeakObject(picker.emissive.meshComponent)) {
-            RestorePreviewMaterials(component, picker.emissive.materials);
-        }
+struct GlowEngine {
+    std::uint64_t Weak(void* object) {
+        std::uint64_t handle{};
+        if (object) SetTrackedWeakObject(handle, object);
+        return handle;
     }
-    picker.emissive = {};
+    void* Object(std::uint64_t handle) { return TrackedWeakObject(handle); }
+    void*& Controller(void* actor) { return *ObjectPropertySlot(actor, "EmissiveColorComponent"); }
+    void*& Override(void* actor) { return *ObjectPropertySlot(actor, "OverrideEmissiveColorSettings"); }
+    void* Settings(void* controller) { return ObjectProperty(controller, "EmissiveColorSettings"); }
+    // Destroying the component unregisters it, which is the game's own path
+    // for releasing the colors it registered for the mesh.
+    void Destroy(void* actor, void* controller) { DestroyPreviewComponent(actor, controller); }
+    void* Create(void* actor, void* settings) {
+        return AddWeaponEmissive(actor, MeshComponent(actor), settings, &Controller(actor));
+    }
+};
+
+void ReleaseWeaponEmissive(WeaponEmissive& state, bool restoreMaterials) {
+    GlowEngine engine;
+    state.glow.Release(engine);
+    if (restoreMaterials) {
+        if (auto* component = state.meshComponent ? TrackedWeakObject(state.meshComponent) : nullptr)
+            RestorePreviewMaterials(component, state.materials);
+    }
+    state.meshComponent = 0;
+    state.materials.clear();
 }
 
-void PreviewEmissiveSettings(void* actor, void* mesh) {
-    auto* settings = MeshEmissiveSettings(mesh);
-    if (!settings) return;
-    auto** actorComponent = ObjectPropertySlot(actor, "EmissiveColorComponent");
-    auto** overrideSettings = ObjectPropertySlot(actor, "OverrideEmissiveColorSettings");
+void RestoreWeaponEmissive(WeaponEmissive& state, void* settings) {
+    GlowEngine engine;
+    if (!state.glow.Restore(engine, settings)) Log("Could not restore the equipped weapon's glow\r\n");
+    state = {};
+}
+
+void ApplyWeaponEmissive(WeaponEmissive& state, void* actor, void* mesh) {
+    auto** controller = ObjectPropertySlot(actor, "EmissiveColorComponent");
     auto* apply = modular_outfit::FindNativeFunction(actor, "SetDirectEmissiveColor", 20);
-    if (!actorComponent || !overrideSettings || !apply ||
-        !modular_outfit::FindNativeFunction(actor, "ResetDirectEmissiveColor", 8)) return;
     auto* meshComponent = MeshComponent(actor);
     const auto* materials = PreviewObjectArray(meshComponent, "OverrideMaterials");
-    if (!materials || materials->count < 0 || materials->count > 64 ||
-        (materials->count && !materials->data)) return;
-    picker.emissive.materials.resize(materials->count);
+    if (!controller || !ObjectPropertySlot(actor, "OverrideEmissiveColorSettings") || !apply || !materials ||
+        materials->count < 0 || materials->count > 64 || (materials->count && !materials->data) ||
+        !modular_outfit::FindNativeFunction(actor, "K2_DestroyComponent", 8)) return;
+    // Only retire a controller dedicated to this weapon. It can be rebuilt.
+    if (*controller) {
+        const auto* meshes = PreviewObjectArray(*controller, "Meshes");
+        if (!meshes || !meshes->data || meshes->count != 1 || meshes->data[0] != meshComponent) return;
+    }
+    state.materials.resize(materials->count);
     for (int i = 0; i < materials->count; ++i) {
-        SetTrackedWeakObject(picker.emissive.materials[i], materials->data[i]);
+        SetTrackedWeakObject(state.materials[i], materials->data[i]);
     }
-    SetTrackedWeakObject(picker.emissive.overrideSettings, *overrideSettings);
-    *overrideSettings = settings;
-    if (!*actorComponent) {
-        auto* added = AddPreviewEmissive(actor, meshComponent, settings, actorComponent);
-        if (!added) {
-            *overrideSettings = TrackedWeakObject(picker.emissive.overrideSettings);
-            picker.emissive = {};
-            return;
-        }
-        SetTrackedWeakObject(picker.emissive.addedComponent, added);
-    } else {
-        auto** componentSettings = ObjectPropertySlot(*actorComponent, "EmissiveColorSettings");
-        if (!componentSettings) {
-            *overrideSettings = TrackedWeakObject(picker.emissive.overrideSettings);
-            picker.emissive = {};
-            return;
-        }
-        SetTrackedWeakObject(picker.emissive.settings, *componentSettings);
-        *componentSettings = settings;
+    SetTrackedWeakObject(state.meshComponent, meshComponent);
+    GlowEngine engine;
+    if (!state.glow.Apply(engine, actor, MeshEmissiveSettings(mesh))) {
+        Log("Could not apply the weapon appearance's glow\r\n");
+        return;
     }
-    SetTrackedWeakObject(picker.emissive.actor, actor);
-    SetTrackedWeakObject(picker.emissive.meshComponent, meshComponent);
+    if (!state.glow.controller) return;
     struct { std::uint64_t request, settingsId; float intensity; } params{
-        CostumeSpec("RetroFITSWeaponPreview"), 0, 1.0f,
+        CostumeSpec("RetroFITSWeaponAppearance"), 0, 1.0f,
     };
     modular_outfit::ProcessEvent(actor, apply, &params);
 }
@@ -7207,12 +7223,24 @@ void ShowSkinOnStaticPreview(void* actor, void* root, void* mesh) {
 
 void RestorePreview() {
     RestoreSwordFraming();
-    RestorePreviewEmissive();
     if (picker.staticPreview.actor) RestoreStaticPreview(picker.staticPreview);
     UpdateMesh(nullptr, picker.preview, stock);
 }
 
+bool RequestWeaponPreview(void* window, std::uint64_t item);
+
 void TickPreview(void* window, void* world) {
+    // Stock rows have their own native preview actors, including material,
+    // animation, and lighting setup. Cosmetic-only meshes have no item ID.
+    if (picker.nested && !player_roster::IsGuest(picker.player)) {
+        const auto look = picker.draft == stock ? EquippedItem(picker.player) : picker.draft;
+        const auto* vanilla = look == stock ? nullptr : weaponSkins[look].vanilla;
+        const auto item = vanilla ? CostumeSpec(vanilla->id) :
+            look == stock ? CurrentSlot(picker.player) : 0;
+        if (picker.nativePreview.Show(item, Field<std::uint64_t>(window, 0x420),
+            [] { if (picker.preview.component || picker.staticPreview.actor) RestorePreview(); },
+            [window](auto key) { return RequestWeaponPreview(window, key); })) return;
+    }
     auto* actor = NativeWeaponPreview(window, world);
     auto* component = MeshComponent(actor);
     if (!component) {
@@ -7238,11 +7266,7 @@ void TickPreview(void* window, void* world) {
         ? BaseMesh(WeaponComponent(picker.player, world, true), menuMeshes[picker.player])
         : SkinMesh(weaponSkins[look]);
     if (!desired) desired = original;
-    if (ObjectProperty(component, "SkeletalMesh") == desired) return;
-    RestorePreviewEmissive();
-    if (ReplaceMesh(component, preview, original, desired) && picker.draft != stock && desired != original) {
-        PreviewEmissiveSettings(actor, desired);
-    }
+    ReplaceMesh(actor, component, preview, original, desired);
 }
 
 bool IsOpen(void* window) {
@@ -7346,15 +7370,14 @@ void TickWeaponSkins() {
         const bool hasSelection = !equippedWeaponSkins[player].empty() ||
             (hasInventory && !equippedWeaponItems[player].empty());
         const auto equipped = hasSelection ? Appearance(player) : stock;
-        // Guests can lack a separate inventory preview actor. Preview on the
-        // party model while keeping the field model on the confirmed look.
+        // Guests can lack a separate inventory preview actor.
         const auto displayed = preview && picker.nested && picker.player == player &&
             player_roster::IsGuest(player) ? picker.draft : equipped;
         if (displayed != stock || menuMeshes[player].component) {
-            UpdateMesh(WeaponComponent(player, menu, true), menuMeshes[player], displayed);
+            UpdateMesh(WeaponActor(player, menu, true), menuMeshes[player], displayed);
         }
         if (equipped != stock || fieldMeshes[player].component) {
-            UpdateMesh(WeaponComponent(player, field, false), fieldMeshes[player], equipped);
+            UpdateMesh(WeaponActor(player, field, false), fieldMeshes[player], equipped);
         }
     }
     if (preview) TickPreview(window, menu);
@@ -7728,7 +7751,7 @@ void AppendFitsToShopProducts(void* productNames, int count) {
                 }
                 const auto& outfit = importedOutfits[i];
                 const auto* player = player_roster::characters[outfit.player].menu;
-                const auto& family = importedEffects[i].family;
+                const auto& family = importedEffects[i].OutfitLabel(outfit);
                 const auto text = (family.empty() ? CustomLabel(outfit) : family) +
                     L" (" + std::wstring(player, player + std::strlen(player)) + L")";
                 const auto length = static_cast<int>(text.size() + 1);
@@ -8159,16 +8182,6 @@ const outfit_effects::Effects* OutfitEffects(const OutfitChoice& choice);
 
 using outfit_effects::SortMode;
 
-SortMode& OutfitSortMode() {
-    static SortMode mode = [] {
-        const auto path = modular_outfit::SettingsPath();
-        wchar_t value[16]{};
-        if (!path.empty()) GetPrivateProfileStringW(L"OutfitMenu", L"Sort", L"", value, ARRAYSIZE(value), path.c_str());
-        return _wcsicmp(value, L"Name") == 0 ? SortMode::Name : SortMode::Rarity;
-    }();
-    return mode;
-}
-
 #include "FrameworkPreferences.inl"
 #include "FrameworkSettings.inl"
 
@@ -8199,13 +8212,17 @@ bool OutfitFavorite(const std::wstring& key) {
     return item->second;
 }
 
-outfit_effects::MenuOrder OutfitOrder(const OutfitChoice& choice, void* textWidget, const std::wstring& family = {}) {
+outfit_effects::MenuOrder OutfitOrder(const OutfitChoice& choice, void* textWidget,
+                                      const outfit_effects::FamilyRow* group = nullptr) {
     const auto* effects = OutfitEffects(choice);
     const auto* costume = choice.custom ? nullptr : FindCostume(choice.spec);
-    const auto* label = family.empty() ? choice.label : family.c_str();
+    const auto* label = group && !group->Label().empty() ? group->Label().c_str() : choice.label;
     // The native $costume_change keys need the menu's localization context.
-    return {effects ? effects->rarity : std::nullopt, ResolveGameText(label, textWidget),
-            costume && costume->isDefault, OutfitFavorite(FavoriteKey(choice))};
+    outfit_effects::MenuOrder key{effects ? effects->rarity : std::nullopt, ResolveGameText(label, textWidget),
+                                  costume && costume->isDefault, OutfitFavorite(FavoriteKey(choice))};
+    if (choice.custom && OutfitSortMode() == SortMode::Dresscode && (!group || !group->dresscodeLabel.empty()))
+        key.UseDresscode(importedOutfits, choice.custom - 1, group);
+    return key;
 }
 
 // Resolve game text once per row. Keep choices, families, and item IDs together
@@ -8429,7 +8446,7 @@ void SetOutfitListOptions(void* window, OutfitDialog options) {
                 rows.back().family.family = choice.label;
         }
     }
-    for (auto& group : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates)) {
+    for (auto& group : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates, CustomLabel)) {
         const auto index = group.variants.front();
         OutfitChoice choice{0, 0, index + 1, {}};
         const auto name = CustomLabel(importedOutfits[index]);
@@ -8440,7 +8457,7 @@ void SetOutfitListOptions(void* window, OutfitDialog options) {
         rows.push_back({choice, std::move(group)});
     }
     SortOutfitRows(rows, [title = Field<void*>(window, 0x520)](const Row& row) {
-        return OutfitOrder(row.choice, title, row.family.family);
+        return OutfitOrder(row.choice, title, &row.family);
     });
     outfitList.families.clear();
     outfitList.rootChoices.clear();
@@ -8478,10 +8495,18 @@ const outfit_effects::FamilyRow* PickerFamily(int index) {
     return &outfitList.families[index];
 }
 
+// A standalone outfit can show its mod name without becoming a submenu.
+const wchar_t* PickerRowLabel(int index) {
+    if (outfitList.openFamily >= 0 || static_cast<std::size_t>(index) >= outfitList.families.size())
+        return nullptr;
+    const auto& label = outfitList.families[index].Label();
+    return label.empty() ? nullptr : label.c_str();
+}
+
 GameArray<wchar_t> PickerOutfitText(int index) {
-    if (const auto* family = PickerFamily(index)) {
-        const auto size = static_cast<int>(family->family.size() + 1);
-        return {family->family.c_str(), size, size};
+    if (const auto* label = PickerRowLabel(index)) {
+        const int size = lstrlenW(label) + 1;
+        return {label, size, size};
     }
     return OutfitText(outfitList.options.choices[index]);
 }
@@ -8573,7 +8598,7 @@ void ReorderOutfits(void* window) {
 void ToggleOutfitSort() {
     FitsOptions before{};
     if (!ReadFitsPreferences(&before) ||
-        !CommitFitsPreferences(before, {1 - before.byName, before.favoritesFirst}))
+        !CommitFitsPreferences(before, {int(NextSort(OutfitSortMode())), before.favoritesFirst}))
         Log("Could not save outfit sort preference\r\n");
 }
 
@@ -8618,8 +8643,9 @@ void FindOutfitFooter() {
 }
 
 std::wstring OutfitShortcutHints(const OutfitChoice& choice) {
-    std::wstring hints = OutfitSortMode() == SortMode::Rarity
-        ? L"<button=triangle>\u00a0Sort by Name  " : L"<button=triangle>\u00a0Sort by Rarity  ";
+    std::wstring hints = L"<button=triangle>\u00a0Sort by ";
+    hints += outfit_effects::sortNames[int(NextSort(OutfitSortMode()))];
+    hints += L"  ";
     const auto key = FavoriteKey(choice);
     if (!key.empty()) hints += OutfitFavorite(key)
         ? L"<button=R1>\u00a0Unfavorite  " : L"<button=R1>\u00a0Favorite  ";
@@ -8863,7 +8889,7 @@ bool GuestSwordRow(void* window, int index) {
     return index == 0 && player_roster::IsGuest(picker.player) && Inventory(window).count == 0;
 }
 
-std::size_t GuestPreviewSlot() {
+std::size_t WeaponPreviewSlot() {
     // Use the same virtual call as OnEquipIdListSelectedItem after it has
     // resolved the inventory index to an item name. Check the argument setup
     // and slot before invoking it independently of the native list.
@@ -8876,17 +8902,18 @@ std::size_t GuestPreviewSlot() {
     return offset == (legacyRuntime ? 0x4E8u : 0x4F0u) ? offset / sizeof(void*) : 0;
 }
 
-void RequestGuestSwordPreview(void* window) {
-    static const auto slot = GuestPreviewSlot();
-    if (!slot || !IsType(window, "EndEquipWindow")) {
-        Log("Guest weapon preview binding unavailable\r\n");
-        return;
-    }
+bool RequestWeaponPreview(void* window, std::uint64_t item) {
+    static const auto slot = WeaponPreviewSlot();
+    if (!slot || !item || !IsType(window, "EndEquipWindow")) return false;
     using Preview = void(*)(void*, const std::uint64_t*, bool);
     const auto preview = reinterpret_cast<Preview>(Field<void**>(window, 0)[slot]);
-    const auto item = CostumeSpec(picker.player == player_roster::sephiroth ? "W_SWD_0001" : "W_TSW_9001");
     preview(window, &item, false);
-    if (Field<std::uint64_t>(window, 0x420) != item) Log("Guest weapon preview item unavailable\r\n");
+    return Field<std::uint64_t>(window, 0x420) == item;
+}
+
+void RequestGuestSwordPreview(void* window) {
+    const auto item = CostumeSpec(picker.player == player_roster::sephiroth ? "W_SWD_0001" : "W_TSW_9001");
+    if (!RequestWeaponPreview(window, item)) Log("Guest weapon preview item unavailable\r\n");
 }
 
 int AppearanceRow(void* window) {
@@ -9000,6 +9027,8 @@ void MaintainPicker(void* window) {
 void BackToWeapons(void* window) {
     RestorePreview();
     SetAppearanceMode(window, false);
+    if (picker.originalPreviewItem && Field<std::uint64_t>(window, 0x420) != picker.originalPreviewItem)
+        RequestWeaponPreview(window, picker.originalPreviewItem);
     picker.draft = stock;
     picker.choices.clear();
     picker.families.clear();
@@ -9042,6 +9071,8 @@ void Open(void* window) {
          std::to_string(picker.choices.size()-1) + " rows\r\n").c_str());
     const auto match = std::find(picker.choices.begin(), picker.choices.end(), equipped);
     const auto selected = match == picker.choices.end() ? 0 : static_cast<int>(match - picker.choices.begin());
+    picker.originalPreviewItem = Field<std::uint64_t>(window, 0x420);
+    picker.nativePreview = {};
     SetAppearanceMode(window, true);
     picker.draft = picker.choices[selected];
     HideGearDetails(window);
@@ -9226,8 +9257,8 @@ void SetupEquipmentPickerRow(void* window, void* row, int index) {
         SetPickerItemIcon(outfitList.visibility, icon, kSettingsIconLayer, kSettingsIcon);
     } else {
         const auto& choice = outfitList.options.choices[index];
-        const auto* family = PickerFamily(index);
-        auto text = family ? ResolveGameText(family->family.c_str(), label) : PickerChoiceName(choice, label);
+        const auto* rowLabel = PickerRowLabel(index);
+        auto text = rowLabel ? ResolveGameText(rowLabel, label) : PickerChoiceName(choice, label);
         if (text.empty()) text = PickerOutfitText(index).data;
         else if (outfitList.openFamily < 0 && OutfitFavorite(FavoriteKey(choice))) text.insert(0, L"\u2605 ");
         BindPickerName(row, index, label, std::move(text));
@@ -11552,7 +11583,7 @@ void SortBoothRows(void* menu) {
     SortOutfitRows(changingRoom.rows, [title](const auto& row) {
         auto base = row.choice;
         if (!row.family.variants.empty()) base.custom = row.family.variants.front() + 1;
-        return OutfitOrder(base, title, row.family.family);
+        return OutfitOrder(base, title, &row.family);
     });
 }
 
@@ -11631,7 +11662,7 @@ void* AppendChangingRoomOutfits(void* menu, const std::uint64_t* name) {
             (!(changingRoom.allowLooks && !beachwear && UnlockAppearances()) && !IsCustomOutfitUnlocked(i))) continue;
         candidates.push_back(i);
     }
-    for (auto& family : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates)) {
+    for (auto& family : outfit_effects::GroupVariants(importedOutfits, importedEffects, candidates, CustomLabel)) {
         const auto activeVariant = std::find_if(family.variants.begin(), family.variants.end(),
             [&](std::size_t i) { return active.custom == i + 1; });
         const auto look = wardrobe.looks[player].custom;
@@ -11810,7 +11841,7 @@ void HighlightChangingRoomOutfit(void* menu, int index) {
     if (!row) return;
     const auto& choice = row->choice;
     if (UsesModelOverride(choice)) {
-        const auto& family = row->family.family;
+        const auto& family = row->family.Label();
         const int labelSize = static_cast<int>(family.size() + 1);
         const auto label = family.empty() ? OutfitText(choice)
                                           : GameArray<wchar_t>{family.c_str(), labelSize, labelSize};
@@ -12059,7 +12090,8 @@ void RunBoothCommand(void* menu, int index, const changing_room::Command& comman
             buttons.push_back({L"Helmet Off", {Action::Options, bare}});
             buttons.push_back({L"Helmet On", {Action::Options, helmet}});
         }
-        if (!row->family.family.empty()) message = row->family.family;
+        const auto& label = row->family.Label();
+        if (!label.empty()) message = label;
         break;
     }
     case Action::Options: {

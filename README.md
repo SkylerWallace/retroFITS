@@ -17,6 +17,8 @@ retroFITS adds outfit and weapon customization to FINAL FANTASY VII REBIRTH. Ope
 3. Install `retroFITS.zip` with Vortex or extract it into the game folder that contains `End`. The ZIP contains only `End\Mods\retroFITS\D3DCompiler_43.dll`. Keep both DLLs in their own folders.
 4. Launch Rebirth and open **Options → Mods → retroFITS** for settings and the **Outfit Editor**.
 
+**Upgrading from standalone 1.2.0** — A renamed copy such as `d3d9.dll` can prevent reLink from loading outfit packs. Close the game and uninstall the old package through your mod manager. For manual installs, run [DisableStandaloneFits.ps1](tools/DisableStandaloneFits.ps1) with `-GameRoot "path to the game folder"` to check alternate DLL names. Add `-Disable` to rename verified matches reversibly. Other mods use the same names, so check the hash before moving a DLL manually.
+
 **Upgrading from the previous layout** — Close the game and move the old `End\Binaries\Win64\reFramework\Mods\retroFITS` folder outside the game before installing. For Vortex, uninstall the old package through Vortex and deploy the new one. Keep the framework DLL and `retroFITS.ini` beside the game executable. Duplicate mod IDs block startup of both copies.
 
 In the Default profile, retroFITS starts before outfit packs on the first launch and after updates. If you turned off **retroFITS**, it stays off. Remove packs that require conversion before disabling or uninstalling the loader.
@@ -61,7 +63,13 @@ Choose **FITS → Outfit Appearance** to wear an unlocked outfit or variant whil
 
 Long names in **FITS** and **Outfit Appearance** end in `...`. Highlight a row with your keyboard or controller for half a second to scroll the full name from right to left. Moving the highlight restores the shortened name.
 
-In **FITS** and **Outfit Appearance**, use **Sort by Name** or **Sort by Rarity** in the bottom button guide. The default outfit stays first. Rarity order runs from Common to Legendary, then unrated outfits, with names in alphabetical order within each group. Your choice is saved in `retroFITS.ini`.
+In **FITS**, **Outfit Appearance**, and changing rooms, use the sort shortcut or choose **Options → Mods → retroFITS → Outfit Sort**. The default outfit stays first. Your choice is saved in `retroFITS.ini`.
+
+- **Rarity** (default) runs from Common to Legendary, then unrated outfits, with names in alphabetical order within each group.
+- **Name** sorts outfit labels and variants alphabetically.
+- **Dresscode** lists outfits alphabetically and keeps Dresscode variants in the author's **Character Data** slot order.
+
+All three modes use the same outfit names. Dresscode groups use the author's **GroupKey** or the mod's **Friendly Name**. Open a group to see individual variant names. Explicit retroFITS profile names take priority.
 
 Highlight an outfit or variant group and use **Favorite** to pin it just below the default outfit. Starred outfits follow the selected sort order. Use **Unfavorite** to unpin one. Favorites are shared between both lists and saved across sessions.
 
@@ -99,6 +107,8 @@ Highlight a FIT to see its description, AP progression, and any stat changes, Ma
 On both Steam versions, retroFITS generates missing portraits for supported outfits at the title menu. It keeps included artwork and reuses cached portraits on later launches.
 
 Open **Options → Mods → retroFITS** to enable the mod and adjust its settings. In free roam, **hold Pause** (Menu on Xbox or Esc on keyboard) to open live settings. Choose **Outfit Editor**, a character, and an outfit to change stats, Materia, and combat passives.
+
+In **Outfit Editor**, switch character tabs with **Q** and **E**. In Options, you can also click a tab or use **LB** and **RB**. In live settings, use **LT** and **RT**. Finish or cancel the current edit before switching. Older versions of reLink show a character list.
 
 <a href="docs/screenshots/live-mods.png"><img src="docs/screenshots/live-mods.png" alt="Live retroFITS settings in Costa del Sol with Outfit Editor at the bottom" width="640"></a>
 

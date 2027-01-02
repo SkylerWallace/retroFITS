@@ -4,6 +4,7 @@
 
 #include "DresscodeCatalog.h"
 #include "PlayerRoster.h"
+#include "Utf.h"
 
 #include <algorithm>
 #include <array>
@@ -189,6 +190,52 @@ std::uint8_t Player(std::string_view name) {
     return 0xff;
 }
 
+std::string_view TrimVariantName(std::string_view name) {
+    constexpr std::string_view whitespace = " \t\r\n";
+    const auto first = name.find_first_not_of(whitespace);
+    if (first == name.npos) return {};
+    return name.substr(first, name.find_last_not_of(whitespace) - first + 1);
+}
+
+std::wstring ModLabel(std::string_view name) {
+    const auto label = TrimVariantName(name);
+    if (label.empty() || label.size() > 1024 || label.find('\0') != label.npos) return {};
+    return utf::Wide(label);
+}
+
+// Dresscode allows a string GroupKey in AdditionalData.CustomData to
+// override the plugin's FriendlyName for an individual registration.
+std::wstring ReadGroupKey(Tagged additional) {
+    std::wstring group;
+    try {
+        Properties(additional, [&](Tag tag, Tagged map) {
+            if (!IsField(tag.name, "CustomData") || tag.type != "MapProperty" ||
+                tag.inner != "NameProperty" || tag.mapValue != "StructProperty") return;
+            if (map.bytes.Take<std::uint32_t>() != 0) return;
+            const auto count = map.bytes.Take<std::uint32_t>();
+            Require(count <= 4096);
+            for (unsigned i = 0; i < count; ++i) {
+                const auto key = map.Name();
+                bool isString = false;
+                std::string text;
+                Properties(map, [&](Tag field, Tagged value) {
+                    if (key != "GroupKey") return;
+                    if (IsField(field.name, "ConfigType") &&
+                        (field.type == "ByteProperty" || field.type == "EnumProperty"))
+                        isString = value.Name() == "UDE_ModConfigType::NewEnumerator3";
+                    if (IsField(field.name, "DefaultString") && field.type == "StrProperty")
+                        text = value.String();
+                });
+                if (isString) group = ModLabel(text);
+            }
+        });
+    } catch (const std::exception&) {
+        // Optional custom data should never prevent an outfit from loading.
+        return {};
+    }
+    return group;
+}
+
 Outfit Entry(Tagged& entry) {
     Outfit outfit{};
     outfit.player = 0xff;
@@ -207,6 +254,8 @@ Outfit Entry(Tagged& entry) {
                     outfit.portraitPath = field.SoftPath();
                 }
             });
+        } else if (IsField(root.name, "AdditionalData")) {
+            outfit.modName = ReadGroupKey(value);
         } else if (IsField(root.name, "SkeletalMeshData")) {
             Properties(value, [&](Tag tag, Tagged& field) {
                 if ((tag.type == "NameProperty" || tag.type == "EnumProperty" ||
@@ -240,13 +289,6 @@ std::string PluginLabel(std::string_view asset) {
         label += asset[i] == '_' ? ' ' : asset[i];
     }
     return label;
-}
-
-std::string_view TrimVariantName(std::string_view name) {
-    constexpr std::string_view whitespace = " \t\r\n";
-    const auto first = name.find_first_not_of(whitespace);
-    if (first == name.npos) return {};
-    return name.substr(first, name.find_last_not_of(whitespace) - first + 1);
 }
 
 std::string_view VariantNameStem(std::string_view name) {
@@ -563,8 +605,10 @@ void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe) 
         // Match the metadata path constructed by RML's GetModConfigDA.
         const bool configPackage = relativePath == "/MetaData/DA_ModConfig" ||
                                    relativePath == "/Metadata/DA_ModConfig";
+        const bool metadataPackage = relativePath == "/MetaData/DA_ModMetaData" ||
+                                     relativePath == "/Metadata/DA_ModMetaData";
         const bool actorPackage = relativePath == "/ModActor";
-        if (!configPackage && !actorPackage) return;
+        if (!configPackage && !metadataPackage && !actorPackage) return;
         const auto count = (bundles - exports) / 72;
         Require(count && count <= 4096 && std::size_t{graph - bundles} >= count * 16 + 8);
         const auto commands = graph - count * 16;
@@ -585,7 +629,15 @@ void ReadWardrobe(const std::vector<std::uint8_t>& package, Wardrobe& wardrobe) 
             Require(size <= package.size() - offset);
             Tagged payload{{package, offset, offset + static_cast<std::size_t>(size)}, names};
             offset = payload.bytes.end;
-            if (configPackage && name == "DA_ModConfig") {
+            if (metadataPackage && name == "DA_ModMetaData") {
+                Properties(payload, [&](Tag tag, Tagged value) {
+                    if (tag.name != "MetaData" || tag.type != "StructProperty") return;
+                    Properties(value, [&](Tag field, Tagged item) {
+                        if (!IsField(field.name, "FriendlyName") || field.type != "StrProperty") return;
+                        next.modName = ModLabel(item.String());
+                    });
+                });
+            } else if (configPackage && name == "DA_ModConfig") {
                 Properties(payload, [&](Tag tag, Tagged value) {
                     if (tag.name != "ModConfiguration" || tag.type != "MapProperty" ||
                         tag.inner != "NameProperty") return;

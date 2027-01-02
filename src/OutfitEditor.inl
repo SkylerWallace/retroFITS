@@ -53,7 +53,8 @@ std::vector<Entry> Outfits(int player) {
         const auto& fit=importedEffects[i];
         if (outfit.player!=player || !fit.equippable || fit.hidden) continue;
         auto label=CustomLabel(outfit);
-        if (!fit.family.empty() && label!=fit.family) label=fit.family + L" - " + label;
+        const auto& family=fit.OutfitLabel(outfit);
+        if (!family.empty() && label!=family) label=family + L" - " + label;
         if (label.empty() || label.front()==L'$') label=L"Imported FIT";
         for (auto& c:label) if (c<L' ' || c==L'<') c=L' ';
         if (std::any_of(entries.begin(),entries.end(),[&](const auto& row){return row.label==label.substr(0,64);}))
@@ -91,8 +92,10 @@ int Describe(const wchar_t* route, RF_EmitRow emit, void* context) noexcept {
             return emit(context,&row);
         };
         if (!*route) {
-            for (int i=0;i<kPlayerCount;++i)
+            for (int i=0;i<kPlayerCount;++i) {
+                if (Outfits(i).empty()) continue;
                 if (!link(player_roster::characters[i].profile,players[i],L"Customize this character's equippable FITs.")) return 0;
+            }
             return RF_TREE_OK;
         }
         Page page(route);
@@ -198,7 +201,13 @@ bool Register(const RF_DualHost* host) {
         page.base.base.size=sizeof(page);
         return page;
     }();
-    enabled=host->registerPage(&styled.base.base) || host->registerPage(&descriptor.base);
+    static const RF_TabbedSettingsPage tabbed=[] {
+        RF_TabbedSettingsPage page{styled,[](const wchar_t* path) -> int { return path && !*path; }};
+        page.base.base.base.size=sizeof(page);
+        return page;
+    }();
+    enabled=host->registerPage(&tabbed.base.base.base) || host->registerPage(&styled.base.base) ||
+        host->registerPage(&descriptor.base);
     return enabled || host->registerPage(&fitsSettings::page);
 }
 

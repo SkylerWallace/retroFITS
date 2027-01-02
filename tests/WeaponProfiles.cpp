@@ -3,14 +3,103 @@
 #include "../src/OutfitEffects.h"
 #include "../src/StockWeapons.h"
 #include "../src/WeaponAppearances.h"
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 
 namespace {
+// Models the world registry. A controller's colors stay bound to the weapon
+// until that controller is destroyed, whatever else happens to it.
+struct FakeGlow {
+    int actor{}, green{}, purple{};
+    std::array<int, 32> components{};
+    std::size_t created{};
+    std::vector<std::pair<void*, void*>> registered; // controller, settings
+    void* controller{};
+    void* overrides{};
+    bool fail{};
+
+    std::uint64_t Weak(void* p) { return reinterpret_cast<std::uintptr_t>(p); }
+    void* Object(std::uint64_t h) { return reinterpret_cast<void*>(static_cast<std::uintptr_t>(h)); }
+    void*& Controller(void*) { return controller; }
+    void*& Override(void*) { return overrides; }
+    void* Settings(void* p) {
+        for (auto& row : registered) if (row.first == p) return row.second;
+        return nullptr;
+    }
+    void Destroy(void*, void* p) {
+        const auto row = std::find_if(registered.begin(), registered.end(), [&](auto& r) { return r.first == p; });
+        assert(row != registered.end());
+        registered.erase(row);
+    }
+    void* Create(void*, void* settings) {
+        if (fail) return nullptr;
+        assert(registered.empty()); // Two bindings on one weapon flicker.
+        registered.push_back({&components[created++], settings});
+        return registered.back().first;
+    }
+    bool Shows(void* settings) const {
+        return settings ? registered.size() == 1 && registered[0].first == controller &&
+            registered[0].second == settings : registered.empty() && !controller;
+    }
+};
+
+void CheckGlow() {
+    using weapon_looks::GlowSwap;
+    // Every pairing of two glowing weapons and a plain one, applied, then canceled.
+    for (int equipped = 0; equipped < 3; ++equipped) for (int look = 0; look < 3; ++look) {
+        FakeGlow game;
+        void* settings[]{&game.green, &game.purple, nullptr};
+        if (settings[equipped]) game.controller = game.Create(&game.actor, settings[equipped]);
+        GlowSwap swap;
+        assert(swap.Apply(game, &game.actor, settings[look]) && game.Shows(settings[look]));
+        // Browse to another look before canceling. The equipped glow is remembered.
+        swap.Release(game);
+        assert(game.Shows(nullptr));
+        assert(swap.Apply(game, &game.actor, &game.purple) && game.Shows(&game.purple));
+        assert(game.overrides == &game.purple);
+        swap.Release(game);
+        assert(swap.Restore(game, game.Object(swap.equipped)) && !swap.active);
+        assert(game.Shows(settings[equipped]) && !game.overrides);
+    }
+    // The game equips a new weapon while a look is applied.
+    FakeGlow game;
+    game.controller = game.Create(&game.actor, &game.green);
+    GlowSwap swap;
+    assert(swap.Apply(game, &game.actor, &game.purple));
+    game.Destroy(&game.actor, game.controller);
+    swap.controller = 0; // The weak handle no longer resolves.
+    game.controller = game.Create(&game.actor, &game.green);
+    game.overrides = &game.green;
+    auto* native = game.controller;
+    swap.Release(game);
+    assert(swap.Restore(game, &game.purple) && game.controller == native);
+    assert(game.Shows(&game.green) && game.overrides == &game.green);
+    // A failed registration leaves no stale binding, and canceling recovers.
+    game.fail = true;
+    assert(!swap.Apply(game, &game.actor, &game.purple));
+    assert(game.Shows(nullptr) && game.overrides == &game.green);
+    game.fail = false;
+    swap.Release(game);
+    assert(swap.Restore(game, game.Object(swap.equipped)) && game.Shows(&game.green));
+}
+
 void CheckAppearances() {
     using namespace player_roster;
+    weapon_looks::PreviewRequest preview;
+    int restores = 0, requests = 0;
+    const auto restore = [&] { ++restores; };
+    const auto request = [&](std::uint64_t item) { ++requests; return item != 3; };
+    assert(preview.Show(2, 1, restore, request));
+    assert(preview.Show(2, 2, restore, request) && requests == 1);
+    assert(preview.Show(1, 2, restore, request) && requests == 2);
+    assert(!preview.Show(3, 1, restore, request));
+    assert(!preview.Show(3, 1, restore, request) && restores == 4 && requests == 3);
+    assert(!preview.Show(0, 1, restore, request));
+    assert(preview.Show(3, 3, restore, request) && restores == 5 && requests == 3);
     // A new catalog entry can change Zack's preferred mesh even if his
     // saved skin is unchanged. Equipment changes also affect the fallback.
     weapon_looks::SelectionCache selection;
@@ -74,6 +163,7 @@ void Write(const std::filesystem::path& path, const std::string& json) {
 }
 
 int main() {
+    CheckGlow();
     CheckAppearances();
     using namespace outfit_effects;
     namespace fs = std::filesystem;

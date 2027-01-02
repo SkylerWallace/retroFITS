@@ -900,7 +900,8 @@ Report ConvertPackages(Container& source, Decompress decode, mesh_compatibility:
             return std::search(inspection.begin(), inspection.end(), name.begin(), name.end()) != inspection.end();
         };
         const bool wardrobe = chunk.length <= 2 * 1024 * 1024 &&
-            (hasName("ModConfiguration") || hasName("SlotToggles") || hasName("ColorMaterials"));
+            (hasName("ModConfiguration") || hasName("SlotToggles") || hasName("ColorMaterials") ||
+             hasName("/DA_ModMetaData"));
         if (!mesh && !registration && !wardrobe) continue;
         Require(chunk.length <= maxAsset, "Mod asset exceeds the supported size");
         Bytes storage;

@@ -45,8 +45,15 @@ bool UnlockModdedOutfits() {
 FitsOptions LoadFitsPreferences(const wchar_t* path) {
     wchar_t sort[16]{};
     GetPrivateProfileStringW(L"OutfitMenu", L"Sort", L"Rarity", sort, ARRAYSIZE(sort), path);
-    return {_wcsicmp(sort, L"Name") == 0,
-            GetPrivateProfileIntW(L"OutfitMenu", L"FavoritesFirst", 1, path) != 0};
+    int mode = 0;
+    for (int i = 0; i < int(ARRAYSIZE(outfit_effects::sortNames)); ++i)
+        if (!_wcsicmp(sort, outfit_effects::sortNames[i])) mode = i;
+    return {mode, GetPrivateProfileIntW(L"OutfitMenu", L"FavoritesFirst", 1, path) != 0};
+}
+
+SortMode& OutfitSortMode() {
+    static SortMode mode = static_cast<SortMode>(LoadFitsPreferences(modular_outfit::SettingsPath().c_str()).sort);
+    return mode;
 }
 
 bool& FavoritesFirst() {
@@ -59,7 +66,7 @@ int ReadFitsPreferences(FitsOptions* out) noexcept {
         const auto path = modular_outfit::SettingsPath();
         if (!out || path.empty()) return 0;
         const auto values = LoadFitsPreferences(path.c_str());
-        OutfitSortMode() = values.byName ? SortMode::Name : SortMode::Rarity;
+        OutfitSortMode() = static_cast<SortMode>(values.sort);
         FavoritesFirst() = values.favoritesFirst != 0;
         *out = values;
         return 1;
@@ -74,19 +81,19 @@ int CommitFitsPreferences(FitsOptions before, FitsOptions next) noexcept {
         if (flags != INVALID_FILE_ATTRIBUTES &&
             (flags & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return 0;
         const auto disk = LoadFitsPreferences(path.c_str());
-        if (disk.byName != before.byName || disk.favoritesFirst != before.favoritesFirst) return 0;
-        const auto sort = [&](int name) {
-            return WritePrivateProfileStringW(L"OutfitMenu", L"Sort", name ? L"Name" : L"Rarity", path.c_str());
+        if (disk.sort != before.sort || disk.favoritesFirst != before.favoritesFirst) return 0;
+        const auto sort = [&](int mode) {
+            return WritePrivateProfileStringW(L"OutfitMenu", L"Sort", outfit_effects::sortNames[mode], path.c_str());
         };
-        const bool changeSort = before.byName != next.byName;
-        if (changeSort && !sort(next.byName)) return 0;
+        const bool changeSort = before.sort != next.sort;
+        if (changeSort && !sort(next.sort)) return 0;
         if (before.favoritesFirst != next.favoritesFirst &&
             !WritePrivateProfileStringW(L"OutfitMenu", L"FavoritesFirst",
                                         next.favoritesFirst ? L"1" : L"0", path.c_str())) {
-            if (changeSort && !sort(before.byName)) Log("FITS sort rollback failed. Reopen Options.\r\n");
+            if (changeSort && !sort(before.sort)) Log("FITS sort rollback failed. Reopen Options.\r\n");
             return 0;
         }
-        OutfitSortMode() = next.byName ? SortMode::Name : SortMode::Rarity;
+        OutfitSortMode() = static_cast<SortMode>(next.sort);
         FavoritesFirst() = next.favoritesFirst != 0;
         Log("FITS menu preferences saved\r\n");
         return 1;

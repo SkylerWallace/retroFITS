@@ -231,6 +231,9 @@ ImportedContainer ReadCatalog(const std::filesystem::path& tocPath, const mod_co
         for (const auto& package : report.wardrobePackages) {
             dresscode_catalog::ReadWardrobe(package, *wardrobe);
         }
+        for (auto& outfit : imported.outfits) {
+            if (outfit.modName.empty()) outfit.modName = wardrobe->modName;
+        }
         const bool palette = !wardrobe->colorKey.empty() && !wardrobe->colorSlot.empty() &&
             wardrobe->colors.size() >= 2;
         if (!wardrobe->settings.empty() && !wardrobe->controller.empty() &&

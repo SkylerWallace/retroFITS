@@ -28,6 +28,14 @@ https://github.com/SkylerWallace/reFramework/releases/latest
    Outfit Editor. The Default profile starts retroFITS before outfit packs.
    If you disabled retroFITS, it stays off after an update.
 
+Upgrading from standalone retroFITS 1.2.0
+An old copy in End\Binaries\Win64 can block reLink even if it was renamed
+to d3d9.dll or another proxy name. Close the game. If a mod manager owns
+the old package, uninstall it there. For manual installs, move only files
+matching this SHA-256 outside the game folder. Other mods use these names.
+64646BBB2928BCCCC75D1E68F8905BA9F2FB14982F84FA632C65B6FAD14E3CE9
+Keep reLink in Win64 and the current retroFITS DLL in End\Mods\retroFITS.
+
 Upgrading from the previous layout
 Move End\Binaries\Win64\reFramework\Mods\retroFITS outside the game
 before installing the new ZIP. If Vortex manages the old package,
