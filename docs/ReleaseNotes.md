@@ -1,3 +1,17 @@
+# retroFITS 2.0.5
+
+- **Weapon Appearance glow.** Fixed rapid flickering between two colors when both the equipped weapon and the selected look glow, such as Slipstream Saber with the Umbral Blade look.
+- **Dresscode sorting.** Choose **Dresscode** under **Outfit Sort** to keep variants in the author's original order. The sort shortcut now cycles through Rarity, Name, and Dresscode.
+- **Outfit group names.** Dresscode groups now use the author's group name or the mod's friendly name in all three sort modes. Names set in a retroFITS profile take priority.
+- **Outfit Editor tabs.** Switch characters with tabs on versions of reLink that support them. Older versions show a character list.
+- **Upgrading from standalone 1.2.0.** Added [DisableStandaloneFits.ps1](https://github.com/SkylerWallace/retroFITS/blob/main/tools/DisableStandaloneFits.ps1) to find and disable old copies that can block reLink.
+
+## Installation and compatibility
+
+**[reLink](https://github.com/SkylerWallace/reLink/releases/latest) 2.1.3 or later is required.** Close Rebirth and install both ZIPs in the game folder that contains `End`. Keep your existing settings and outfit packs. See the [installation guide](https://github.com/SkylerWallace/retroFITS/blob/main/docs/Install.txt) for upgrades and troubleshooting.
+
+The glow fix was checked in game on Steam 1.005. It has not been checked on Steam 1.004.
+
 # retroFITS 2.0.4
 
 - **Steam Deck and Linux.** Fixed a Proton compatibility issue affecting outfit and weapon profiles and portrait generation. retroFITS now reads and writes JSON without relying on Windows Runtime.
